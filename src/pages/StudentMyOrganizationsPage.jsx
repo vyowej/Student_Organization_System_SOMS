@@ -50,7 +50,6 @@ export default function StudentMyOrganizationsPage() {
     <div className="student-my-organizations-page">
       <PageHeader
         description="Review your organization memberships and application statuses."
-        eyebrow="UNIDOS STUDENT PORTAL"
         title="My Organizations"
       />
       <SearchBar label="Search my organizations" onChange={setSearch} placeholder="Search by organization, acronym or position…" sticky value={search} />

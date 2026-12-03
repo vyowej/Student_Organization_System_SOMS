@@ -15,6 +15,11 @@ try {
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {
+  extractActorUserId,
+  resolveActorContext,
+  requireOfficerPermission,
+} = require('../officerPermissions');
+const {
   notifyUser,
   notifyAdmins,
   recordAuditLog,
@@ -155,6 +160,8 @@ router.post('/', async (req, res) => {
       lastName,
       suffix,
       title,
+      academic_rank,
+      academicRank,
       email,
       password,
       employee_number,
@@ -175,7 +182,7 @@ router.post('/', async (req, res) => {
     const lName = String(last_name || lastName || '').trim();
     const mName = String(middle_name || middleName || '').trim() || null;
     const sfx = String(suffix || '').trim() || null;
-    const advTitle = String(title || '').trim() || null;
+    const advTitle = String(title || academic_rank || academicRank || '').trim() || null;
 
     if (!cleanEmail || !fName || !lName) {
       return res.status(400).json({ error: 'First name, last name, and institutional email are required.' });
@@ -499,6 +506,15 @@ router.post('/requests', async (req, res) => {
       });
     }
 
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [requested_by]),
+      organizationId: orgIdNum,
+      permission: 'requestGovernanceChanges',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     // Look up the active adviser for the organization to populate current_adviser_id
     const currentAdvRes = await db.query(
       'SELECT adviser_id FROM organization_advisers WHERE organization_id = $1 AND ended_at IS NULL',
@@ -601,6 +617,13 @@ router.put('/requests/:id/review', async (req, res) => {
   const normalizedStatus = String(status || '').toUpperCase();
   if (!['APPROVED', 'REJECTED', 'CANCELLED'].includes(normalizedStatus)) {
     return res.status(400).json({ error: "status must be 'APPROVED', 'REJECTED', or 'CANCELLED'" });
+  }
+
+  const reviewActor = await resolveActorContext(extractActorUserId(req, [reviewed_by]), null);
+  if (!reviewActor || reviewActor.inactive || (!reviewActor.isAdmin && !reviewActor.isCoordinator)) {
+    return res.status(403).json({
+      error: 'Action restricted: Reviewing adviser change requests is reserved for Student Affairs Admin.',
+    });
   }
 
   let client;

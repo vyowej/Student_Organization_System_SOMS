@@ -1935,7 +1935,6 @@ function AdminDashboard({ data }) {
     <div className="admin-page">
       <PageHeader
         description="Global administrative oversight across all organizations, prepared adviser accounts, officer councils, events, and approvals."
-        eyebrow="UNIDOS GLOBAL ADMINISTRATION"
         title="Admin Dashboard"
       >
         <div className="admin-metrics-grid">
@@ -2310,7 +2309,6 @@ export default function AdminPortalPage() {
             { label: 'Users & Advisers' },
           ]}
           description="Manage global Admin, Prepared Faculty Adviser, Coordinator, and Organization Officer accounts."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Users & Adviser Accounts"
         />
         <FilterBar search={search} setSearch={setSearch}>
@@ -2623,7 +2621,6 @@ export default function AdminPortalPage() {
             { label: 'Organizations' },
           ]}
           description="Global oversight of accreditation, prepared advisers, and institutional standing for all campus organizations."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Organizations"
         />
         <FilterBar search={search} setSearch={setSearch}>
@@ -2790,7 +2787,6 @@ export default function AdminPortalPage() {
             { label: 'Organization Applications' },
           ]}
           description="Review recognition submissions and accreditation documents."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Organization Applications"
         />
         <FilterBar search={search} setSearch={setSearch}>
@@ -2855,7 +2851,6 @@ export default function AdminPortalPage() {
             { label: 'Campus Events' },
           ]}
           description="Global Admin access over all campus events, compliance files, participant caps, and publication."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Campus Events"
         />
         <FilterBar search={search} setSearch={setSearch}>
@@ -2986,7 +2981,6 @@ export default function AdminPortalPage() {
             { label: 'Approval Center' },
           ]}
           description="Global approval queue for cross-campus organization applications, adviser change requests, event proposals, and compliance documents."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Approval Center"
         />
         <FilterBar search={search} setSearch={setSearch}>
@@ -3078,7 +3072,6 @@ export default function AdminPortalPage() {
             { label: 'Documents' },
           ]}
           description="Global Admin review access across all organization compliance documents and reports."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Documents"
         />
         <FilterBar search={search} setSearch={setSearch}>
@@ -3220,7 +3213,6 @@ export default function AdminPortalPage() {
             { label: 'Reports' },
           ]}
           description="Export institutional records for administrative compliance review."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Reports"
         >
           <div className="admin-metrics-grid">
@@ -3601,7 +3593,6 @@ export default function AdminPortalPage() {
             { label: 'Analytics' },
           ]}
           description="Reconciled institutional metrics across organizations, officer councils, events, and verified check-ins using clean 1-month intervals."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="Analytics"
         >
           <div className="admin-metrics-grid">
@@ -3702,7 +3693,6 @@ export default function AdminPortalPage() {
             { label: 'System Settings' },
           ]}
           description="Update academic period, organization categories, and notification preferences."
-          eyebrow="UNIDOS ADMINISTRATION"
           title="System Settings"
         />
         <Card className="admin-section-card admin-settings-form">
@@ -3824,9 +3814,12 @@ export default function AdminPortalPage() {
           message="Are you sure you want to save these system settings? They apply to every user."
           onCancel={() => setSaveSettingsOpen(false)}
           onConfirm={async () => {
-            await data.saveAdminSettings(settings)
+            const ok = await data.saveAdminSettings(settings)
             setSaveSettingsOpen(false)
-            showToast('System settings saved.', 'success')
+            showToast(
+              ok ? 'System settings saved.' : 'Unable to save system settings. Verify administrator access and try again.',
+              ok ? 'success' : 'error'
+            )
           }}
           open={saveSettingsOpen}
           title="Save system settings"

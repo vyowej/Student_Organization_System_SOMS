@@ -148,7 +148,6 @@ export default function StudentAttendancePage() {
     <div className="student-attendance-page">
       <PageHeader
         description="Verify your attendance at campus events using organizer-provided codes and review your complete participation history."
-        eyebrow="UNIDOS STUDENT PORTAL"
         title="Event Attendance & History"
       >
         <section aria-label="Attendance summary" className="attendance-summary">

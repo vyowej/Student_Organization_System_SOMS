@@ -6,9 +6,11 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Input from '../components/ui/Input.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import { useToast } from '../components/ui/useToast.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { validateUploadFile } from '../data/fileDownload.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 function toDateInputValue(value) {
   const parsed = value ? new Date(value) : null
@@ -38,11 +40,20 @@ function toDisplayTime(value) {
 export default function OfficerEventFormPage() {
   const [searchParams] = useSearchParams()
   const editId = searchParams.get('edit')
-  const { adminOrganizations = [], currentUser, officerEvents = [], saveOfficerEvent } = useOutletContext()
+  const {
+    adminOrganizations = [],
+    currentUser,
+    officerEvents = [],
+    officerMembers = [],
+    officerPermissions: contextPermissions,
+    saveOfficerEvent,
+  } = useOutletContext()
   const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
   const organization =
     adminOrganizations?.find((item) => String(item.id) === String(orgId)) ||
     adminOrganizations[0] || { name: 'Your Organization' }
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
+  const { can } = officerPermissions
 
   const existing = officerEvents.find((event) => String(event.id) === String(editId))
   const initialDateValue = toDateInputValue(existing?.startDatetime || existing?.date)
@@ -93,6 +104,10 @@ export default function OfficerEventFormPage() {
   }
 
   async function submit(status, confirmed = false) {
+    if (status === 'SUBMITTED' && !can.submitEvents) {
+      setError('Formal submission for Faculty Adviser review is reserved for the Vice President. Save your work as a draft instead.')
+      return
+    }
     const trimmedCap = String(capacity).trim()
     const numericCapacity = trimmedCap === '' ? null : parseInt(trimmedCap, 10)
     if (!title.trim() || !date || !location.trim() || !description.trim()) {
@@ -163,6 +178,32 @@ export default function OfficerEventFormPage() {
     navigate('/officer/events')
   }
 
+  if (!can.accessEventForm) {
+    return (
+      <div className="officer-page">
+        <PageHeader
+          breadcrumbs={[
+            { label: 'Officer Dashboard', to: '/officer/dashboard' },
+            { label: 'Organization Events', to: '/officer/events' },
+            { label: existing ? 'Edit Event Proposal' : 'Create Event Proposal' },
+          ]}
+          description={`Event proposal authoring for ${organization.name}.`}
+          title={existing ? 'Edit Event Proposal' : 'Create Event Proposal'}
+        />
+        <PositionAccessNotice
+          actionSummary="Creating and editing event proposals are not permitted for your current position."
+          officerPermissions={officerPermissions}
+          requiredRole="the Vice President (full creation & submission) or Committee Chairperson (draft preparation)"
+        />
+        <Card className="officer-page-card">
+          <Button onClick={() => navigate('/officer/events')} variant="secondary">
+            Back to Organization Events
+          </Button>
+        </Card>
+      </div>
+    )
+  }
+
   return (
     <div className="officer-page">
       <PageHeader
@@ -176,9 +217,15 @@ export default function OfficerEventFormPage() {
             ? 'Address the adviser’s feedback, verify your compliance document attachment, and resubmit for review.'
             : `Create an event proposal for ${organization.name}. Attach your compliance document and set the maximum participant limit.`
         }
-        eyebrow={organization.name}
         title={existing ? 'Edit Event Proposal' : 'Create Event Proposal'}
       />
+      {!can.submitEvents && (
+        <PositionAccessNotice
+          actionSummary="As Committee Chairperson, you can create and save Draft event proposals. Once ready, the Vice President reviews and submits the proposal to your Faculty Adviser."
+          officerPermissions={officerPermissions}
+          tone="info"
+        />
+      )}
       {existing?.revisionNote && (
         <div className="officer-revision-note">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
@@ -321,10 +368,14 @@ export default function OfficerEventFormPage() {
               >
                 Cancel
               </Button>
-              <Button onClick={() => submit('DRAFT')} variant="secondary">Save Draft</Button>
-              <Button onClick={() => submit('SUBMITTED')} variant="primary">
-                {existing ? 'Save and Resubmit' : 'Submit Proposal'}
+              <Button onClick={() => submit('DRAFT')} variant={can.submitEvents ? 'secondary' : 'primary'}>
+                Save Draft
               </Button>
+              {can.submitEvents && (
+                <Button onClick={() => submit('SUBMITTED')} variant="primary">
+                  {existing ? 'Save and Resubmit' : 'Submit Proposal'}
+                </Button>
+              )}
             </div>
           </div>
         </form>

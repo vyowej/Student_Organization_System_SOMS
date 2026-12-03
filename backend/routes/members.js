@@ -10,6 +10,10 @@ const router = express.Router();
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {
+  extractActorUserId,
+  requireOfficerPermission,
+} = require('../officerPermissions');
+const {
   notifyUser,
   notifyAdvisersForOrg,
   recordAuditLog,
@@ -285,6 +289,17 @@ router.post('/', async (req, res) => {
     }
 
     const { position: memberPosition, custom_title: customTitle } = normalizePositionAndTitle(position, custom_title);
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.added_by, req.body?.officer_id, req.body?.actor_user_id]),
+      organizationId: orgIdNum,
+      permission: 'enrollOfficers',
+      allowAdviser: true,
+      targetAssignPosition: memberPosition,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     const resolvedCommittee = committee !== undefined
       ? (committee ? String(committee).trim() : null)
       : (DEFAULT_POSITION_COMMITTEES[memberPosition] || null);
@@ -357,6 +372,19 @@ router.put('/:id/position', async (req, res) => {
       return res.status(404).json({ error: 'Membership record not found' });
     }
     const current = existingRes.rows[0];
+
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.updated_by, req.body?.actor_user_id]),
+      organizationId: current.organization_id,
+      permission: 'manageOfficerHierarchy',
+      allowAdviser: true,
+      targetMember: current,
+      queryable: client,
+    });
+    if (!permCheck.allowed) {
+      await client.query('ROLLBACK');
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
 
     // Lock parent organization row so concurrent single-seat promotions serialize cleanly
     await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [current.organization_id]);
@@ -468,6 +496,20 @@ router.delete('/:id', async (req, res) => {
     }
     const fullBefore = await db.query(`${MEMBER_SELECT_QUERY} WHERE om.id = $1`, [id]);
     const memRow = fullBefore.rows[0];
+    if (!memRow) {
+      return res.status(404).json({ error: 'Membership record not found' });
+    }
+
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.removed_by, req.body?.actor_user_id]),
+      organizationId: memRow.organization_id,
+      permission: 'manageOfficerHierarchy',
+      allowAdviser: true,
+      targetMember: memRow,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
 
     const result = await db.query(
       `UPDATE organization_members
@@ -708,13 +750,52 @@ router.put('/applications/:id/review', async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    let reviewerId = null;
-    if (reviewed_by) {
-      const numId = Number(reviewed_by);
-      if (Number.isInteger(numId) && numId > 0) {
-        const u = await client.query('SELECT id FROM users WHERE id = $1', [numId]);
-        if (u.rows.length > 0) reviewerId = numId;
+    const existingAppRes = await client.query(
+      `SELECT oa.*, s.user_id AS applicant_user_id
+         FROM organization_applications oa
+         JOIN students s ON s.id = oa.applicant_id
+        WHERE oa.id = $1
+        FOR UPDATE OF oa`,
+      [id]
+    );
+    if (existingAppRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Application not found' });
+    }
+    const existingApp = existingAppRes.rows[0];
+    const actorUserId = extractActorUserId(req, [reviewed_by]);
+    const isApplicantSelfCancel =
+      normalizedStatus === 'CANCELLED' &&
+      actorUserId &&
+      Number(existingApp.applicant_user_id) === Number(actorUserId);
+
+    const assignedPosPreview = normalizedStatus === 'APPROVED'
+      ? (position ? normalizePositionAndTitle(position, custom_title) : { position: 'OTHER_OFFICER', custom_title: 'Committee Officer' })
+      : null;
+
+    if (!isApplicantSelfCancel) {
+      if (actorUserId && Number(existingApp.applicant_user_id) === Number(actorUserId)) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'You cannot review or approve your own membership application.' });
       }
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: existingApp.organization_id,
+        permission: 'reviewApplications',
+        allowAdviser: true,
+        targetAssignPosition: assignedPosPreview ? assignedPosPreview.position : null,
+        queryable: client,
+      });
+      if (!permCheck.allowed) {
+        await client.query('ROLLBACK');
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    }
+
+    let reviewerId = null;
+    if (actorUserId) {
+      const u = await client.query('SELECT id FROM users WHERE id = $1', [actorUserId]);
+      if (u.rows.length > 0) reviewerId = actorUserId;
     }
     const remarks = review_remarks || reason || null;
 
@@ -729,17 +810,12 @@ router.put('/applications/:id/review', async (req, res) => {
       [id, normalizedStatus, reviewerId, remarks]
     );
 
-    if (appResult.rows.length === 0) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Application not found' });
-    }
-
     const app = appResult.rows[0];
     await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [app.organization_id]);
 
     let memberRecord = null;
     if (normalizedStatus === 'APPROVED') {
-      const assignedPos = position ? normalizePositionAndTitle(position, custom_title) : { position: 'OTHER_OFFICER', custom_title: 'Committee Officer' };
+      const assignedPos = assignedPosPreview || { position: 'OTHER_OFFICER', custom_title: 'Committee Officer' };
       const assignedCommittee = req.body.committee
         ? String(req.body.committee).trim()
         : (DEFAULT_POSITION_COMMITTEES[assignedPos.position] || null);

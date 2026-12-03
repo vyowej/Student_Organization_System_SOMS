@@ -452,7 +452,7 @@ export default function StudentOrganizationDetailsPage() {
                             <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || organization.name).slice(0, 5)}</span>
                             <div>
                               <strong>{organization.name}</strong>
-                              <time>{announcement.datePosted ?? announcement.date}</time>
+                              <time>{announcement.date || announcement.datePosted}</time>
                             </div>
                           </div>
                           <Badge tone="crimson">Official Announcement</Badge>
@@ -575,7 +575,7 @@ export default function StudentOrganizationDetailsPage() {
                           <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || organization.name).slice(0, 3)}</span>
                           <div>
                             <strong>{organization.name}</strong>
-                            <time>{announcement.datePosted ?? announcement.date}</time>
+                            <time>{announcement.date || announcement.datePosted}</time>
                           </div>
                         </div>
                         <Badge tone="crimson">Official Announcement</Badge>

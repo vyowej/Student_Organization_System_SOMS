@@ -454,7 +454,6 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
           { label: 'Audit Logs' },
         ]}
         description="Monitor, inspect, and export system-wide user actions, security events, and governance decisions."
-        eyebrow="UNIDOS ADMINISTRATION"
         title="Audit Log Tracker"
       >
         <div className="admin-metrics-grid log-tracker-metrics">

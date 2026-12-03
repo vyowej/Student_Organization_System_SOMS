@@ -10,6 +10,10 @@ const db = require('../db');
 const fs = require('fs');
 const path = require('path');
 const { recordAuditLog } = require('../notificationsHelper');
+const {
+  extractActorUserId,
+  requireOfficerPermission,
+} = require('../officerPermissions');
 
 // ============================================================
 // ATTENDANCE SESSION CODE MANAGER (IN-MEMORY + FILE BACKED)
@@ -679,16 +683,26 @@ router.post('/check-in', async (req, res) => {
       return res.status(400).json({ error: 'Valid event_id and student_id or student_number are required' });
     }
 
-    const eventCheck = await db.query('SELECT id FROM events WHERE id = $1', [eventIdNum]);
+    const eventCheck = await db.query('SELECT id, organization_id FROM events WHERE id = $1', [eventIdNum]);
     if (eventCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
     const recordedByNum = Number(recorded_by);
     const safeRecordedBy = Number.isInteger(recordedByNum) && recordedByNum > 0 ? recordedByNum : null;
-
     const rawMethod = String(method || 'QR_SCAN').toUpperCase();
     const checkInMethod = ['QR_SCAN', 'MANUAL', 'SELF_CHECKIN'].includes(rawMethod) ? rawMethod : 'QR_SCAN';
+
+    if (checkInMethod !== 'SELF_CHECKIN') {
+      const permCheck = await requireOfficerPermission({
+        actorUserId: extractActorUserId(req, [recorded_by]),
+        organizationId: eventCheck.rows[0].organization_id,
+        permission: 'recordAttendance',
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    }
 
     const result = await db.query(
       `INSERT INTO attendance (event_id, student_id, method, verified_by, recorded_by, scanned_at, checked_in_at)
@@ -779,9 +793,17 @@ router.post('/event/:event_id/code', async (req, res) => {
     if (!eventIdNum) {
       return res.status(400).json({ error: 'Valid event_id is required' });
     }
-    const eventCheck = await db.query('SELECT id FROM events WHERE id = $1', [eventIdNum]);
+    const eventCheck = await db.query('SELECT id, organization_id FROM events WHERE id = $1', [eventIdNum]);
     if (eventCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Event not found' });
+    }
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.user_id]),
+      organizationId: eventCheck.rows[0].organization_id,
+      permission: 'manageAttendanceSession',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
     }
     const { action, active } = req.body;
     const current = getOrCreateEventCode(eventIdNum);
@@ -962,9 +984,18 @@ router.post('/manual-toggle', async (req, res) => {
       return res.status(400).json({ error: 'Valid event_id and student_id are required' });
     }
 
-    const eventCheck = await db.query('SELECT id FROM events WHERE id = $1', [eventIdNum]);
+    const eventCheck = await db.query('SELECT id, organization_id FROM events WHERE id = $1', [eventIdNum]);
     if (eventCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Event not found' });
+    }
+
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [recorded_by]),
+      organizationId: eventCheck.rows[0].organization_id,
+      permission: 'recordAttendance',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
     }
 
     const recordedByNum = Number(recorded_by);

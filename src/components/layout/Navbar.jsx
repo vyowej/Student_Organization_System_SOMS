@@ -210,6 +210,7 @@ export default function Navbar({
   isMenuOpen,
   organizations = [],
   activeOrganizationId = '',
+  officerPositionLabel = '',
   onSelectOrganization = () => {},
 }) {
   const { currentUser, logout, setActiveRole } = useAuth()
@@ -218,7 +219,7 @@ export default function Navbar({
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
   const roleLabel = role === 'Organization Officer'
-    ? 'UNIDOS Organization Officer'
+    ? (officerPositionLabel ? `UNIDOS Officer · ${officerPositionLabel}` : 'UNIDOS Organization Officer')
     : role === 'Organization Adviser'
       ? (currentUser?.isCoordinator ? 'UNIDOS Adviser & Coordinator' : 'UNIDOS Adviser Portal')
       : 'UNIDOS Global Admin'

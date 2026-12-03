@@ -79,7 +79,6 @@ export default function StudentNotificationsPage() {
     <div className="student-page">
       <PageHeader
         description="Updates about your organization memberships, event registrations, and campus activities."
-        eyebrow="UNIDOS STUDENT PORTAL"
         title="Notifications"
       />
 

@@ -126,7 +126,6 @@ export default function AdviserReportsPage() {
           { label: 'Activity Reports' },
         ]}
         description="Review, verify, and monitor activity reports submitted by your assigned organizations."
-        eyebrow="UNIDOS · FACULTY ADVISER"
         title="Activity & Accomplishment Reports"
       >
         <section aria-label="Report summary" className="adviser-report-summary-grid">

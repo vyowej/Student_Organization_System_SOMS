@@ -7,12 +7,14 @@ import Card from '../components/ui/Card.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import ProfileCover from '../components/layout/ProfileCover.jsx'
+import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import Icon from '../components/ui/Icon.jsx'
 import { formatDisplayName } from '../data/displayName.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
 import { organizationCategories } from '../data/studentEvents.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 const editableFields = ['name', 'acronym', 'category', 'mission', 'vision']
 const documentTypes = ['Constitution & By-Laws', 'Accreditation Document', 'Officer Roster', 'Event Proposal', 'Safety Plan', 'Financial Statement', 'Accomplishment Report', 'Other']
@@ -57,11 +59,15 @@ export default function OfficerOrganizationProfilePage() {
     officerMembers = [],
     officerMemberCount = 0,
     officerMembershipRequests = [],
+    officerPermissions: contextPermissions,
     updateOfficerOrganizationProfile = async () => false,
   } = useOutletContext() || {}
   const { showToast } = useToast()
   const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
   const organization = adminOrganizations.find((item) => String(item.id) === String(orgId)) || adminOrganizations[0]
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
+  const { can, allowedDocTypes } = officerPermissions
+  const uploadableTypes = allowedDocTypes.length > 0 ? allowedDocTypes : documentTypes
 
   const categories = useMemo(() => {
     const fromSettings = (adminSettings?.organizationCategories || []).filter((c) => c !== 'All')
@@ -73,7 +79,7 @@ export default function OfficerOrganizationProfilePage() {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [formError, setFormError] = useState('')
   const [profileForm, setProfileForm] = useState(null)
-  const [documentForm, setDocumentForm] = useState({ title: '', type: documentTypes[0], file: null })
+  const [documentForm, setDocumentForm] = useState({ title: '', type: uploadableTypes[0] || documentTypes[0], file: null })
 
   if (!organization) {
     return <EmptyState title="Organization profile unavailable" description="The organization assigned to this officer account could not be found." />
@@ -158,9 +164,15 @@ export default function OfficerOrganizationProfilePage() {
       return
     }
     setUploadOpen(false)
-    setDocumentForm({ title: '', type: documentTypes[0], file: null })
+    setDocumentForm({ title: '', type: uploadableTypes[0] || documentTypes[0], file: null })
     setFormError('')
     showToast('Document submitted for adviser review.', 'success', undoAction(undo))
+  }
+
+  function openUpload() {
+    setFormError('')
+    setDocumentForm({ title: '', type: uploadableTypes[0] || documentTypes[0], file: null })
+    setUploadOpen(true)
   }
 
   const status = organization.accreditationStatus ?? organization.status
@@ -257,8 +269,8 @@ export default function OfficerOrganizationProfilePage() {
       <ProfileCover
         actions={(
           <>
-            <Button onClick={openEdit}><Icon name="edit" /> Edit Profile</Button>
-            <Link className="button button-secondary" to="/officer/members">Members</Link>
+            {can.editOrgProfile && <Button onClick={openEdit}><Icon name="edit" /> Edit Profile</Button>}
+            <Link className="button button-secondary" to="/officer/members">Officers &amp; Council</Link>
           </>
         )}
         avatarText={organization.acronym}
@@ -266,6 +278,7 @@ export default function OfficerOrganizationProfilePage() {
           <>
             <Badge tone={statusTone(status)}>{status}</Badge>
             <Badge tone="crimson">{organization.category}</Badge>
+            <Badge tone="neutral">{officerPermissions.displayTitle}</Badge>
           </>
         )}
         eyebrow={`${organization.category} · ${organization.acronym}`}
@@ -289,7 +302,9 @@ export default function OfficerOrganizationProfilePage() {
               <li><span aria-hidden="true"><Icon name="requests" /></span><div><strong>{pendingRequests.length}</strong> pending requests</div></li>
               <li><span aria-hidden="true"><Icon name="adviser" /></span><div>Adviser <strong>{organization.adviser}</strong></div></li>
             </ul>
-            <Button className="fb-wide-button" onClick={openEdit} variant="secondary">Edit details</Button>
+            {can.editOrgProfile && (
+              <Button className="fb-wide-button" onClick={openEdit} variant="secondary">Edit details</Button>
+            )}
           </Card>
 
           <Card className="fb-card">
@@ -310,24 +325,33 @@ export default function OfficerOrganizationProfilePage() {
           <Card className="fb-card">
             <SectionHeading action={<button className="fb-link-button" onClick={() => setActiveTab('documents')} type="button">See all</button>} title="Documents" />
             <p className="fb-muted">{documents.length + (organization.documents?.length ?? 0)} files on record for this organization.</p>
-            <Button className="fb-wide-button" onClick={() => { setFormError(''); setUploadOpen(true) }} variant="secondary"><Icon name="plus" /> Upload Document</Button>
+            {can.uploadAnyDocuments && (
+              <Button className="fb-wide-button" onClick={openUpload} variant="secondary"><Icon name="plus" /> Upload Document</Button>
+            )}
           </Card>
         </aside>
 
         <div className="fb-feed">
           {activeTab === 'posts' && (
             <>
-              <Card className="fb-card fb-composer">
-                <div className="fb-composer-row">
-                  <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || 'ORG').slice(0, 5)}</span>
-                  <Link className="fb-composer-input" to="/officer/announcements">Share an update with your members…</Link>
-                </div>
-                <div className="fb-composer-actions">
-                  <Link to="/officer/announcements"><Icon name="announcement" /> Announcement</Link>
-                  <Link to="/officer/events/create"><Icon name="event" /> Event</Link>
-                  <button onClick={() => { setFormError(''); setUploadOpen(true) }} type="button"><Icon name="upload" /> Document</button>
-                </div>
-              </Card>
+              {(can.manageAnnouncements || can.accessEventForm || can.uploadAnyDocuments) && (
+                <Card className="fb-card fb-composer">
+                  <div className="fb-composer-row">
+                    <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || 'ORG').slice(0, 5)}</span>
+                    <Link
+                      className="fb-composer-input"
+                      to={can.manageAnnouncements ? '/officer/announcements' : can.accessEventForm ? '/officer/events/create' : '/officer/documents'}
+                    >
+                      Quick actions for {officerPermissions.displayTitle}…
+                    </Link>
+                  </div>
+                  <div className="fb-composer-actions">
+                    {can.manageAnnouncements && <Link to="/officer/announcements"><Icon name="announcement" /> Announcement</Link>}
+                    {can.accessEventForm && <Link to="/officer/events/create"><Icon name="event" /> {can.submitEvents ? 'Event' : 'Draft Event'}</Link>}
+                    {can.uploadAnyDocuments && <button onClick={openUpload} type="button"><Icon name="upload" /> Document</button>}
+                  </div>
+                </Card>
+              )}
 
               {announcements.length ? announcements.slice(0, 4).map((announcement, index) => (
                 <Card className="fb-card fb-post" key={`${announcement.title}-${index}`}>
@@ -352,7 +376,18 @@ export default function OfficerOrganizationProfilePage() {
 
           {activeTab === 'about' && (
             <Card className="fb-card">
-              <SectionHeading title="About" action={<Button onClick={openEdit} variant="secondary">Edit Information</Button>} />
+              <SectionHeading
+                title="About"
+                action={can.editOrgProfile ? <Button onClick={openEdit} variant="secondary">Edit Information</Button> : null}
+              />
+              {!can.editOrgProfile && (
+                <PositionAccessNotice
+                  actionSummary="Editing official organization identity, mission, and vision details is an executive governance duty."
+                  compact
+                  officerPermissions={officerPermissions}
+                  requiredRole="the President"
+                />
+              )}
               <dl className="officer-org-info-grid">
                 <div><dt>Official Name</dt><dd>{organization.name}</dd></div>
                 <div><dt>Acronym</dt><dd>{organization.acronym}</dd></div>
@@ -382,7 +417,9 @@ export default function OfficerOrganizationProfilePage() {
             <Card className="fb-card">
               <SectionHeading title="Official Documents" action={<Link className="officer-org-text-link" to="/officer/documents">View Documents <Icon name="arrow-right" size={13} /></Link>} />
               {documentList}
-              <Button className="officer-org-section-action" onClick={() => { setFormError(''); setUploadOpen(true) }} variant="secondary"><Icon name="plus" /> Upload Document</Button>
+              {can.uploadAnyDocuments && (
+                <Button className="officer-org-section-action" onClick={openUpload} variant="secondary"><Icon name="plus" /> Upload Document</Button>
+              )}
             </Card>
           )}
         </div>
@@ -404,7 +441,7 @@ export default function OfficerOrganizationProfilePage() {
       <Modal onClose={() => setUploadOpen(false)} open={uploadOpen} size="md" title="Upload Organization Document">
         <form className="officer-org-form" onSubmit={uploadDocument}>
           <label>Document Name<input onChange={(event) => setDocumentForm((current) => ({ ...current, title: event.target.value }))} required value={documentForm.title} /></label>
-          <label>Document Type<select onChange={(event) => setDocumentForm((current) => ({ ...current, type: event.target.value }))} value={documentForm.type}>{documentTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
+          <label>Document Type<select onChange={(event) => setDocumentForm((current) => ({ ...current, type: event.target.value }))} value={documentForm.type}>{uploadableTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
           <label>Choose File<input accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" onChange={(event) => setDocumentForm((current) => ({ ...current, file: event.target.files?.[0] ?? null }))} required type="file" /></label>
           <p className="officer-org-upload-note">Files up to 5 MB (PDF, DOC, DOCX, JPG, PNG) are submitted to your organization records for adviser review.</p>
           {formError && <p className="auth-error" role="alert">{formError}</p>}

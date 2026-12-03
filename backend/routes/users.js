@@ -16,6 +16,10 @@ try {
 }
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
+const {
+  extractActorUserId,
+  requireOfficerPermission,
+} = require('../officerPermissions');
 const { notifyAdmins, notifyUser, recordAuditLog } = require('../notificationsHelper');
 
 function formatYearLevelLabel(yearNum) {
@@ -185,19 +189,23 @@ async function buildUserProfile(target) {
     const effectiveMemberships = activeOfficerMemberships.length > 0 ? activeOfficerMemberships : activeMemberships;
 
     organizationRoles = effectiveMemberships.map((m) => ({
+      id: m.id,
       organizationId: m.organization_id,
       organizationName: m.organization_name,
       organizationAcronym: m.organization_acronym,
-      position: m.custom_title || (m.position === 'MEMBER' ? 'Committee Officer' : m.position),
+      rawPosition: m.position,
+      position: m.custom_title || (m.position === 'MEMBER' ? 'Committee Member' : m.position),
       customTitle: m.custom_title,
       committee: m.committee || null,
-      positions: [m.custom_title || (m.position === 'MEMBER' ? 'Committee Officer' : m.position)],
+      positions: [m.custom_title || (m.position === 'MEMBER' ? 'Committee Member' : m.position)],
     }));
 
     allMemberships = memberRes.rows.map((m) => ({
+      id: m.id,
       organizationId: m.organization_id,
       organizationName: m.organization_name,
       organizationAcronym: m.organization_acronym,
+      rawPosition: m.position,
       position: m.position,
       customTitle: m.custom_title,
       committee: m.committee || null,
@@ -868,6 +876,23 @@ router.post('/register', async (req, res) => {
     const resolvedCorData = cor_file_data || corFileData || null;
     if (require_cor && !resolvedCorName) {
       return res.status(400).json({ error: 'Certificate of Registration (COR) upload is required.' });
+    }
+
+    const preTargetOrgId = resolvePositiveInt(organization_id || organizationId) || 0;
+    if ((direct_enroll || directEnroll) && preTargetOrgId > 0) {
+      const validPosList = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER', 'MEMBER'];
+      const rawPosCheck = String(position || 'OTHER_OFFICER').trim().toUpperCase().replace(/[\s.-]+/g, '_');
+      const targetPosCheck = rawPosCheck === 'PIO' ? 'PRO' : (validPosList.includes(rawPosCheck) ? rawPosCheck : 'OTHER_OFFICER');
+      const permCheck = await requireOfficerPermission({
+        actorUserId: extractActorUserId(req, [req.body?.enrolled_by, req.body?.actor_user_id]),
+        organizationId: preTargetOrgId,
+        permission: 'enrollOfficers',
+        allowAdviser: true,
+        targetAssignPosition: targetPosCheck,
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
     }
 
     const saltRounds = 10;

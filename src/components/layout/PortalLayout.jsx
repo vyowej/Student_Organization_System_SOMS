@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { roleNavigation } from '../../data/navigation.js'
+import { getOfficerPermissions } from '../../data/officerPermissions.js'
 import { usePortalData } from '../../context/usePortalData.js'
 import { useAuth } from '../../context/useAuth.js'
 import Navbar from './Navbar.jsx'
@@ -97,6 +98,13 @@ export default function PortalLayout({ role }) {
     return sharedPortalData.captureUndo()
   }
 
+  const activeOrganizationId = currentUser?.organizationId || sharedPortalData.adminOrganizations?.[0]?.id || ''
+
+  const officerPermissions = useMemo(
+    () => getOfficerPermissions(currentUser, activeOrganizationId, sharedPortalData.officerMembers),
+    [currentUser, activeOrganizationId, sharedPortalData.officerMembers],
+  )
+
   const outletContext = {
     ...sharedPortalData,
     captureUndo,
@@ -109,6 +117,7 @@ export default function PortalLayout({ role }) {
     cancelRegistration,
     studentRegistrations: sharedPortalData.studentRegistrations,
     currentUser,
+    officerPermissions,
   }
 
   const currentNotifications = role === 'Organization Officer'
@@ -201,11 +210,12 @@ export default function PortalLayout({ role }) {
   return (
     <div className={`app-shell portal-layout${menuOpen ? ' sidebar-open' : ''}`}>
       <Navbar
-        activeOrganizationId={currentUser?.organizationId || sharedPortalData.adminOrganizations?.[0]?.id || ''}
+        activeOrganizationId={activeOrganizationId}
         isMenuOpen={menuOpen}
         notificationCount={unreadNotificationCount}
         notificationLink={navigation.notifications}
         notifications={roleNotifications}
+        officerPositionLabel={role === 'Organization Officer' ? officerPermissions.shortLabel : ''}
         onMarkAllNotificationsRead={() => sharedPortalData.markAllNotificationsRead?.()}
         onMarkNotificationRead={(item) => markNotificationRead(item.id)}
         onMenuClick={() => setMenuOpen((open) => !open)}

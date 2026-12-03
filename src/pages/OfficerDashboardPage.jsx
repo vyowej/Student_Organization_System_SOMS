@@ -15,6 +15,7 @@ import Icon from '../components/ui/Icon.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { officerEventStatuses } from '../data/navigation.js'
 import { formatDisplayName, formatGreetingName, getTimeGreeting } from '../data/displayName.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 const metricItems = [
   { key: 'members', label: 'Total Officers', tone: 'crimson' },
@@ -68,17 +69,22 @@ export default function OfficerDashboardPage() {
     captureUndo = () => () => {},
     officerEvents = [],
     officerMemberCount = 0,
+    officerMembers = [],
     officerMembershipRequests = [],
     officerNotifications = [],
+    officerPermissions: contextPermissions,
     rejectOfficerMembershipRequest = async () => false,
     currentUser,
   } = useOutletContext() || {}
   const organization = adminOrganizations.find(
     (item) => String(item.id) === String(currentUser?.organizationId)
   ) || adminOrganizations[0]
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
+  const { can, assignableRoles } = officerPermissions
   const { showToast } = useToast()
   const [selectedRequest, setSelectedRequest] = useState(null)
   const [requestToApprove, setRequestToApprove] = useState(null)
+  const [approvePosition, setApprovePosition] = useState('OTHER_OFFICER')
   const [requestToReject, setRequestToReject] = useState(null)
   const [rejectionReason, setRejectionReason] = useState('')
 
@@ -116,7 +122,7 @@ export default function OfficerDashboardPage() {
     if (!requestToApprove) return
     const request = requestToApprove
     const undo = captureUndo()
-    const res = await approveOfficerMembershipRequest(request.id)
+    const res = await approveOfficerMembershipRequest(request.id, approvePosition)
     const ok = typeof res === 'object' ? Boolean(res?.ok) : Boolean(res)
     if (!ok) {
       showToast(res?.error || 'Unable to approve application.', 'error')
@@ -124,6 +130,7 @@ export default function OfficerDashboardPage() {
     }
     showToast(`${formatDisplayName(request)} is now an active officer.`, 'success', undoAction(undo))
     setRequestToApprove(null)
+    setApprovePosition('OTHER_OFFICER')
   }
 
   async function reject() {
@@ -135,22 +142,78 @@ export default function OfficerDashboardPage() {
     setRejectionReason('')
   }
 
+  const quickActions = [
+    can.manageOfficerHierarchy && { to: '/officer/members', icon: 'members', label: 'Manage Hierarchy' },
+    can.editOrgProfile && { to: '/officer/settings', icon: 'settings', label: 'Org Profile & Governance' },
+    can.reviewApplications && { to: '/officer/membership-requests', icon: 'requests', label: 'Review Applications' },
+    can.accessEventForm && {
+      to: '/officer/events/create',
+      icon: 'event',
+      label: can.submitEvents ? 'Create Event' : 'Draft Event Proposal',
+    },
+    can.editEventBudget && !can.accessEventForm && { to: '/officer/events', icon: 'event', label: 'Review Event Budgets' },
+    can.uploadAnyDocuments && {
+      to: '/officer/documents',
+      icon: 'document',
+      label: can.uploadFinancialDocs && !can.uploadSecretariatDocs ? 'Upload Financial Doc' : 'Upload Document',
+    },
+    (can.manageAttendanceSession || can.recordAttendance || can.exportAttendance) && {
+      to: '/officer/attendance',
+      icon: 'check-circle',
+      label: can.manageAttendanceSession ? 'Attendance Station' : can.recordAttendance ? 'Check-In Desk' : 'Audit Attendance CSV',
+    },
+    can.submitReports && { to: '/officer/reports', icon: 'reports', label: 'Submit Audit Report' },
+    can.manageAnnouncements && { to: '/officer/announcements', icon: 'announcement', label: 'Post Announcement' },
+    can.editOrgContact && !can.editOrgProfile && { to: '/officer/settings', icon: 'mail', label: 'Contact & Social Channels' },
+  ].filter(Boolean)
+
+  if (quickActions.length === 0) {
+    quickActions.push(
+      { to: '/officer/organization', icon: 'organization', label: 'Organization Profile' },
+      { to: '/officer/members', icon: 'members', label: 'Officer Council' },
+      { to: '/officer/events', icon: 'event', label: 'View Events' },
+      { to: '/officer/documents', icon: 'document', label: 'Shared Documents' },
+    )
+  }
+
   return (
     <div className="officer-dashboard fb-page">
       <ProfileCover
         actions={(
           <>
-            <Link className="button button-primary" to="/officer/organization">Manage organization</Link>
-            <Link className="button button-secondary" to="/officer/events/create">＋ Create Event</Link>
+            <Link className="button button-primary" to={can.editOrgProfile ? '/officer/settings' : '/officer/organization'}>
+              {can.editOrgProfile ? 'Manage Organization' : 'Organization Profile'}
+            </Link>
+            {can.accessEventForm && (
+              <Link className="button button-secondary" to="/officer/events/create">
+                ＋ {can.submitEvents ? 'Create Event' : 'Draft Event'}
+              </Link>
+            )}
+            {!can.accessEventForm && can.manageAnnouncements && (
+              <Link className="button button-secondary" to="/officer/announcements">＋ Post Announcement</Link>
+            )}
+            {!can.accessEventForm && !can.manageAnnouncements && can.uploadAnyDocuments && (
+              <Link className="button button-secondary" to="/officer/documents">
+                ＋ {can.uploadFinancialDocs && !can.uploadSecretariatDocs ? 'Upload Financial Statement' : 'Upload Document'}
+              </Link>
+            )}
+            {!can.accessEventForm && !can.manageAnnouncements && !can.uploadAnyDocuments && can.submitReports && (
+              <Link className="button button-secondary" to="/officer/reports">＋ Submit Report</Link>
+            )}
           </>
         )}
         avatarText={organization?.acronym ?? 'ORG'}
-        badges={<Badge tone="crimson">Organization Officer</Badge>}
+        badges={(
+          <>
+            <Badge tone="crimson">{officerPermissions.displayTitle}</Badge>
+            <Badge tone={officerPermissions.isAdminOverride ? 'info' : 'neutral'}>{officerPermissions.tierLabel}</Badge>
+          </>
+        )}
         eyebrow={`${getTimeGreeting()}, ${formatGreetingName(currentUser)}!`}
         label="Your organization"
         logo={organization?.logo}
         showCover={false}
-        subtitle="Manage your organization, officer hierarchy, activities, and submissions."
+        subtitle={`${officerPermissions.domain} · ${officerPermissions.committee}`}
         title={organization?.name ?? 'Your Organization'}
       />
 
@@ -172,19 +235,49 @@ export default function OfficerDashboardPage() {
               ))}
             </section>
           </Card>
+
+          <Card className="fb-card officer-authority-card">
+            <div className="fb-card-heading">
+              <div>
+                <span className="officer-panel-eyebrow">POSITION AUTHORITY</span>
+                <h2>{officerPermissions.displayTitle}</h2>
+              </div>
+              <Badge tone={officerPermissions.isAdminOverride ? 'info' : 'crimson'}>
+                {officerPermissions.isAdminOverride ? 'Override' : `Rank ${officerPermissions.rank}`}
+              </Badge>
+            </div>
+            <p className="officer-authority-summary">{officerPermissions.summary}</p>
+            <ul className="officer-authority-list">
+              {officerPermissions.grantedLabels.map((item) => (
+                <li key={item}>
+                  <Icon name="check" size={13} strokeWidth={2.5} />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+            <Link className="officer-org-text-link" to="/officer/settings">
+              View full permissions matrix <Icon name="arrow-right" size={13} />
+            </Link>
+          </Card>
         </aside>
 
         <div className="fb-feed">
           <Card className="fb-card fb-composer">
             <div className="fb-composer-row">
               <span aria-hidden="true" className="fb-mini-avatar">{(organization?.acronym ?? 'ORG').slice(0, 5)}</span>
-              <Link className="fb-composer-input" to="/officer/announcements">What would you like to do today?</Link>
+              <Link className="fb-composer-input" to={quickActions[0]?.to || '/officer/organization'}>
+                Quick actions authorized for {officerPermissions.displayTitle}
+              </Link>
             </div>
-            <div aria-label="Quick actions" className="fb-composer-actions fb-composer-actions-4">
-              <Link to="/officer/announcements"><Icon name="announcement" size={16} /> Post Announcement</Link>
-              <Link to="/officer/events/create"><Icon name="event" size={16} /> Create Event</Link>
-              <Link to="/officer/members"><Icon name="members" size={16} /> Officer Council</Link>
-              <Link to="/officer/documents"><Icon name="document" size={16} /> Upload Document</Link>
+            <div
+              aria-label="Quick actions"
+              className={`fb-composer-actions${quickActions.length >= 4 ? ' fb-composer-actions-4' : ''}`}
+            >
+              {quickActions.slice(0, 4).map((action) => (
+                <Link key={action.label} to={action.to}>
+                  <Icon name={action.icon} size={16} /> {action.label}
+                </Link>
+              ))}
             </div>
           </Card>
 
@@ -219,8 +312,14 @@ export default function OfficerDashboardPage() {
                   <div className="officer-request-actions-wrap">
                     <Badge tone="warning">Pending</Badge>
                     <div className="officer-request-actions">
-                      <Button onClick={() => setRequestToApprove(request)} variant="primary">Approve</Button>
-                      <Button onClick={() => { setRequestToReject(request); setRejectionReason('') }} variant="secondary">Reject</Button>
+                      {can.reviewApplications ? (
+                        <>
+                          <Button onClick={() => setRequestToApprove(request)} variant="primary">Approve</Button>
+                          <Button onClick={() => { setRequestToReject(request); setRejectionReason('') }} variant="secondary">Reject</Button>
+                        </>
+                      ) : (
+                        <span className="officer-readonly-label">VP review</span>
+                      )}
                       <Button aria-label={`View ${formatDisplayName(request)}'s application`} onClick={() => setSelectedRequest(request)} variant="secondary">View</Button>
                     </div>
                   </div>
@@ -260,7 +359,11 @@ export default function OfficerDashboardPage() {
               )}
             </div>
             <div className="officer-panel-actions">
-              <Link className="button button-primary" to="/officer/events/create">Create Event</Link>
+              {can.accessEventForm && (
+                <Link className="button button-primary" to="/officer/events/create">
+                  {can.submitEvents ? 'Create Event' : 'Draft Event'}
+                </Link>
+              )}
               <Link className="button button-secondary" to="/officer/events">View Events</Link>
             </div>
           </Card>
@@ -303,10 +406,24 @@ export default function OfficerDashboardPage() {
         <div className="officer-modal-actions"><Button onClick={() => setSelectedRequest(null)} variant="secondary">Close</Button></div>
       </Modal>
 
-      <Modal onClose={() => setRequestToApprove(null)} open={Boolean(requestToApprove)} size="sm" title="Approve Officer Application?" tone="success">
+      <Modal onClose={() => { setRequestToApprove(null); setApprovePosition('OTHER_OFFICER') }} open={Boolean(requestToApprove)} size="sm" title="Approve Officer Application?" tone="success">
         <p>{requestToApprove && formatDisplayName(requestToApprove)} will become an active officer of {organization?.name ?? 'this organization'}.</p>
+        <label className="officer-modal-field">
+          <span>Assign Officer Position</span>
+          <select
+            className="input"
+            onChange={(event) => setApprovePosition(event.target.value)}
+            value={approvePosition}
+          >
+            {assignableRoles.map((role) => (
+              <option key={role.code} value={role.code}>
+                Rank {role.rank}: {role.title}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="officer-modal-actions">
-          <Button onClick={() => setRequestToApprove(null)} variant="secondary">Cancel</Button>
+          <Button onClick={() => { setRequestToApprove(null); setApprovePosition('OTHER_OFFICER') }} variant="secondary">Cancel</Button>
           <Button onClick={approve} variant="primary">Approve</Button>
         </div>
       </Modal>

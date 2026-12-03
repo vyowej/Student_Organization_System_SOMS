@@ -45,7 +45,6 @@ export function PortalNotFoundPage({ home = '/officer/dashboard', portalLabel = 
           { label: 'Page Not Found' },
         ]}
         description={`No page exists at "${pathname}". Use the link below to return to your workspace.`}
-        eyebrow="404 · PAGE NOT FOUND"
         title="Page Not Found"
       />
       <Card style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'flex-start' }}>

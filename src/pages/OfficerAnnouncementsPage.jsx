@@ -7,8 +7,10 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { formatDisplayName } from '../data/displayName.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 const statusOptions = ['All', 'PUBLISHED', 'DRAFT', 'ARCHIVED']
 const emptyAnnouncements = []
@@ -30,12 +32,16 @@ export default function OfficerAnnouncementsPage() {
     adminOrganizations = [],
     captureUndo,
     currentUser,
+    officerMembers = [],
+    officerPermissions: contextPermissions,
     saveOfficerAnnouncement,
     archiveOfficerAnnouncement,
     deleteOfficerAnnouncement,
   } = useOutletContext()
   const { showToast } = useToast()
   const organization = adminOrganizations.find((item) => String(item.id) === String(currentUser?.organizationId)) || adminOrganizations[0]
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
+  const { can } = officerPermissions
   const announcements = organization?.announcements ?? emptyAnnouncements
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
@@ -134,9 +140,16 @@ export default function OfficerAnnouncementsPage() {
           { label: 'Announcements' },
         ]}
         description={`Create and manage announcements for ${organization?.name || 'your organization'}'s members.`}
-        eyebrow={organization?.name || 'ORGANIZATION COMMUNICATIONS'}
         title="Announcements"
       />
+
+      {!can.manageAnnouncements && (
+        <PositionAccessNotice
+          actionSummary="Creating, editing, publishing, archiving, and deleting organization announcements are communications duties."
+          officerPermissions={officerPermissions}
+          requiredRole="the Public Information Officer (PIO)"
+        />
+      )}
 
       <div className="officer-stats-grid">
         <Card className="officer-stat-card">
@@ -220,13 +233,15 @@ export default function OfficerAnnouncementsPage() {
             </select>
           </label>
         </div>
-        <Button className="officer-announcements-create-btn" onClick={openCreate} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <svg aria-hidden="true" fill="none" height="15" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="15">
-            <line x1="12" x2="12" y1="5" y2="19" />
-            <line x1="5" x2="19" y1="12" y2="12" />
-          </svg>
-          Create Announcement
-        </Button>
+        {can.manageAnnouncements && (
+          <Button className="officer-announcements-create-btn" onClick={openCreate} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <svg aria-hidden="true" fill="none" height="15" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="15">
+              <line x1="12" x2="12" y1="5" y2="19" />
+              <line x1="5" x2="19" y1="12" y2="12" />
+            </svg>
+            Create Announcement
+          </Button>
+        )}
       </div>
 
       {filteredAnnouncements.length ? (
@@ -251,9 +266,13 @@ export default function OfficerAnnouncementsPage() {
                 <span>Last updated <strong>{dateLabel(announcement.lastUpdated ?? announcement.datePosted)}</strong></span>
                 <div className="officer-announcement-actions">
                   <Button onClick={() => setViewingAnnouncement(announcement)} variant="ghost">View</Button>
-                  <Button onClick={() => openEdit(announcement)} variant="secondary">Edit</Button>
-                  {announcement.status !== 'ARCHIVED' && <Button onClick={() => setConfirmAction({ action: 'archive', announcement })} variant="secondary">Archive</Button>}
-                  <Button onClick={() => setConfirmAction({ action: 'delete', announcement })} variant="danger">Delete</Button>
+                  {can.manageAnnouncements && (
+                    <>
+                      <Button onClick={() => openEdit(announcement)} variant="secondary">Edit</Button>
+                      {announcement.status !== 'ARCHIVED' && <Button onClick={() => setConfirmAction({ action: 'archive', announcement })} variant="secondary">Archive</Button>}
+                      <Button onClick={() => setConfirmAction({ action: 'delete', announcement })} variant="danger">Delete</Button>
+                    </>
+                  )}
                 </div>
               </div>
             </Card>
@@ -263,14 +282,23 @@ export default function OfficerAnnouncementsPage() {
         <EmptyState title="No matching announcements" description="Try another search term or status filter." />
       ) : (
         <Card className="officer-announcements-empty">
-          <EmptyState title="No announcements yet" description="Create your first announcement to keep your organization members informed." />
-          <Button onClick={openCreate} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <svg aria-hidden="true" fill="none" height="15" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="15">
-              <line x1="12" x2="12" y1="5" y2="19" />
-              <line x1="5" x2="19" y1="12" y2="12" />
-            </svg>
-            Create Announcement
-          </Button>
+          <EmptyState
+            title="No announcements yet"
+            description={
+              can.manageAnnouncements
+                ? 'Create your first announcement to keep your organization members informed.'
+                : 'No announcements have been published by the Public Information Officer (PIO) yet.'
+            }
+          />
+          {can.manageAnnouncements && (
+            <Button onClick={openCreate} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <svg aria-hidden="true" fill="none" height="15" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" viewBox="0 0 24 24" width="15">
+                <line x1="12" x2="12" y1="5" y2="19" />
+                <line x1="5" x2="19" y1="12" y2="12" />
+              </svg>
+              Create Announcement
+            </Button>
+          )}
         </Card>
       )}
 

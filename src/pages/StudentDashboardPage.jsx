@@ -91,7 +91,6 @@ export default function StudentDashboardPage() {
       <div className="page-hero page-hero-student">
         <section aria-labelledby="student-welcome-title" className="student-welcome dashboard-enter">
           <div>
-            <span className="student-dashboard-eyebrow">UNIDOS Student Portal</span>
             <h1 id="student-welcome-title">{getTimeGreeting()}, {formatGreetingName(currentUser)}!</h1>
             <p>Stay connected with your organizations, events, and campus activities.</p>
           </div>

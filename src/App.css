@@ -5228,7 +5228,7 @@
 }
 
 .student-welcome h1 {
-  margin: 10px 0 7px;
+  margin: 0 0 7px;
   color: #302b31;
   font-family: Manrope, 'Segoe UI', sans-serif;
   font-size: clamp(25px, 3vw, 34px);

@@ -9,6 +9,12 @@ const router = express.Router();
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {
+  classifyDocumentPermission,
+  extractActorUserId,
+  resolveActorContext,
+  requireOfficerPermission,
+} = require('../officerPermissions');
+const {
   notifyUser,
   notifyAdvisersForOrg,
   notifyAdmins,
@@ -223,6 +229,20 @@ router.post('/', async (req, res) => {
       problems_encountered !== undefined ||
       recommendations !== undefined;
 
+    const requiredDocPerm = classifyDocumentPermission({
+      rawType: type || doc_type,
+      docType,
+      hasAccomplishmentFields,
+    });
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [uploaded_by]),
+      organizationId: orgIdNum,
+      permission: requiredDocPerm,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     if (hasAccomplishmentFields) {
       const metaObj = {
         eventId: req.body.eventId || req.body.event_id || null,
@@ -333,7 +353,23 @@ router.put('/:id/review', async (req, res) => {
 
     // If existing document has JSON accomplishment metadata in review_remarks, preserve it
     let finalReviewRemarks = incomingComment;
-    const existingDoc = await db.query('SELECT review_remarks FROM documents WHERE id = $1', [id]);
+    const existingDoc = await db.query('SELECT organization_id, review_remarks FROM documents WHERE id = $1', [id]);
+    if (existingDoc.rows.length === 0) {
+      return res.status(404).json({ error: 'Document not found' });
+    }
+    const reviewerActor = await resolveActorContext(
+      extractActorUserId(req, [reviewed_by]),
+      existingDoc.rows[0].organization_id
+    );
+    if (
+      !reviewerActor ||
+      reviewerActor.inactive ||
+      (!reviewerActor.isAdmin && !(reviewerActor.isAdviser && (reviewerActor.isAssignedAdviser || reviewerActor.isCoordinator)))
+    ) {
+      return res.status(403).json({
+        error: 'Action restricted: Reviewing or approving organization documents is reserved for the Faculty Adviser and Student Affairs Admin.',
+      });
+    }
     if (existingDoc.rows.length > 0 && existingDoc.rows[0].review_remarks) {
       const rawText = String(existingDoc.rows[0].review_remarks).trim();
       if (rawText.startsWith('{') && rawText.endsWith('}')) {
@@ -427,6 +463,25 @@ router.delete('/:id', async (req, res) => {
     if (!id) {
       return res.status(400).json({ error: 'Valid document ID is required.' });
     }
+    const existingBeforeDel = await db.query('SELECT * FROM documents WHERE id = $1', [id]);
+    if (existingBeforeDel.rows.length === 0) {
+      return res.status(404).json({ error: 'Document not found' });
+    }
+    const docBeforeDel = existingBeforeDel.rows[0];
+    const deletePerm = classifyDocumentPermission({
+      rawType: docBeforeDel.doc_type,
+      docType: docBeforeDel.doc_type,
+      hasAccomplishmentFields: docBeforeDel.doc_type === 'REPORT',
+    });
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.user_id, req.query?.user_id]),
+      organizationId: docBeforeDel.organization_id,
+      permission: deletePerm,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     const result = await db.query('DELETE FROM documents WHERE id = $1 RETURNING *', [id]);
 
     if (result.rows.length === 0) {

@@ -8,6 +8,11 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { recordAuditLog } = require('../notificationsHelper');
+const {
+  extractActorUserId,
+  resolveActorContext,
+  requireOfficerPermission,
+} = require('../officerPermissions');
 
 const DEFAULT_CATEGORIES = [
   'Academic',
@@ -162,7 +167,18 @@ router.put('/organization/:orgId/preferences', async (req, res) => {
     const orgId = String(req.params.orgId || 'default').replace(/[^a-zA-Z0-9_-]/g, '');
     const key = `officer_prefs_${orgId || 'default'}`;
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const actorId = body.userId || body.user_id || body.updated_by || null;
+    const actorId = extractActorUserId(req, [body.userId, body.user_id, body.updated_by]);
+
+    if (Number.isInteger(Number(orgId)) && Number(orgId) > 0) {
+      const permCheck = await requireOfficerPermission({
+        actorUserId: actorId,
+        organizationId: Number(orgId),
+        permission: 'manageOrgSettings',
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    }
     const sanitized = {
       membershipRequests: body.membershipRequests !== undefined ? Boolean(body.membershipRequests) : true,
       eventUpdates: body.eventUpdates !== undefined ? Boolean(body.eventUpdates) : true,
@@ -230,7 +246,13 @@ router.put('/', async (req, res) => {
       rawSettings.academicYear = rawSettings.academic_year;
     }
     delete rawSettings.academic_year;
-    const actorId = rawSettings.userId || rawSettings.actorId || rawSettings.user_id || rawSettings.updated_by || null;
+    const actorId = extractActorUserId(req, [rawSettings.userId, rawSettings.actorId, rawSettings.user_id, rawSettings.updated_by]);
+    const actor = await resolveActorContext(actorId, null);
+    if (!actor || actor.inactive || (!actor.isAdmin && !actor.isCoordinator)) {
+      return res.status(403).json({
+        error: 'Action restricted: Updating global system settings is reserved for Student Affairs Admin.',
+      });
+    }
     delete rawSettings.userId;
     delete rawSettings.actorId;
     delete rawSettings.user_id;

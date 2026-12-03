@@ -14,6 +14,11 @@ const {
   notifyAdmins,
   recordAuditLog,
 } = require('../notificationsHelper');
+const {
+  extractActorUserId,
+  resolveActorContext,
+  requireOfficerPermission,
+} = require('../officerPermissions');
 
 const VALID_ORG_TYPES = [
   'STUDENT_COUNCIL',
@@ -234,6 +239,15 @@ router.post('/:id/requests', async (req, res) => {
     }
     const orgName = orgRes.rows[0].name;
 
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [requested_by]),
+      organizationId: id,
+      permission: 'requestGovernanceChanges',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     const result = await db.query(
       `INSERT INTO organization_requests (organization_id, request_type, requested_by, reason, status)
        VALUES ($1, $2, $3, $4, 'PENDING')
@@ -293,6 +307,13 @@ router.put('/requests/:requestId/review', async (req, res) => {
 
     if (!['APPROVED', 'REJECTED', 'CANCELLED'].includes(normalizedStatus)) {
       return res.status(400).json({ error: "status must be 'APPROVED', 'REJECTED', or 'CANCELLED'" });
+    }
+
+    const reviewActor = await resolveActorContext(extractActorUserId(req, [reviewed_by]), null);
+    if (!reviewActor || reviewActor.inactive || (!reviewActor.isAdmin && !reviewActor.isCoordinator)) {
+      return res.status(403).json({
+        error: 'Action restricted: Reviewing organization governance/deactivation requests is reserved for Student Affairs Admin.',
+      });
     }
 
     await client.query('BEGIN');
@@ -614,7 +635,14 @@ router.put(['/:id/approve', '/:id/status'], async (req, res) => {
       return res.status(400).json({ error: 'Valid organization ID is required' });
     }
     const { approved_by, status, reason, review_remarks } = req.body || {};
-    const safeApprovedBy = resolvePositiveInt(approved_by);
+    const actorUserId = extractActorUserId(req, [approved_by]);
+    const actor = await resolveActorContext(actorUserId, id);
+    if (!actor || actor.inactive || (!actor.isAdmin && !actor.isCoordinator)) {
+      return res.status(403).json({
+        error: 'Action restricted: Updating organization accreditation or active status is reserved for Student Affairs Admin.',
+      });
+    }
+    const safeApprovedBy = resolvePositiveInt(approved_by) || actorUserId;
     const decisionReason = String(reason || review_remarks || '').trim();
     const targetStatus = VALID_ORG_STATUSES.includes(String(status || '').toUpperCase())
       ? String(status).toUpperCase()
@@ -793,6 +821,99 @@ router.put('/:id', async (req, res) => {
     //
     // ============================================================
     const nextLogo = logo !== undefined ? logo : current.logo;
+
+    const actorUserId = extractActorUserId(req, [req.body?.updated_by, req.body?.user_id, approved_by]);
+    const isAdminOnlyChange =
+      adviserMode !== 'unchanged' ||
+      (status !== undefined && nextStatus !== current.status);
+
+    const hasContactKeys =
+      official_email !== undefined ||
+      contact_number !== undefined ||
+      social_media !== undefined;
+    const hasProfileKeys =
+      name !== undefined ||
+      acronym !== undefined ||
+      description !== undefined ||
+      mission !== undefined ||
+      vision !== undefined ||
+      logo !== undefined ||
+      org_type !== undefined ||
+      category !== undefined ||
+      scope !== undefined ||
+      college_id !== undefined ||
+      department_id !== undefined ||
+      req.body.eligible_level !== undefined ||
+      req.body.min_year_level !== undefined ||
+      req.body.max_year_level !== undefined ||
+      req.body.eligibility_notes !== undefined;
+
+    const profileChanged =
+      (name !== undefined && name.trim() !== current.name) ||
+      (acronym !== undefined && (acronym ? acronym.trim() : null) !== current.acronym) ||
+      (description !== undefined && description !== current.description) ||
+      (mission !== undefined && mission !== current.mission) ||
+      (vision !== undefined && vision !== current.vision) ||
+      (logo !== undefined && nextLogo !== current.logo) ||
+      (nextOrgType !== current.org_type) ||
+      (nextCategory !== current.category) ||
+      (nextScope !== current.scope) ||
+      (nextCollegeId !== current.college_id) ||
+      (nextDepartmentId !== current.department_id) ||
+      (eligibility.eligible_level !== current.eligible_level) ||
+      (eligibility.min_year_level !== current.min_year_level) ||
+      (eligibility.max_year_level !== current.max_year_level) ||
+      (eligibility.eligibility_notes !== current.eligibility_notes);
+
+    const contactChanged =
+      (official_email !== undefined && official_email !== current.official_email) ||
+      (contact_number !== undefined && contact_number !== current.contact_number) ||
+      (social_media !== undefined && social_media !== current.social_media);
+
+    if (isAdminOnlyChange) {
+      const actor = await resolveActorContext(actorUserId, id);
+      if (!actor || actor.inactive || !actor.isAdmin) {
+        return res.status(403).json({
+          error: 'Action restricted: Changing organization status or faculty adviser assignment is reserved for Student Affairs Admin.',
+        });
+      }
+    } else if (profileChanged && contactChanged) {
+      const profileCheck = await requireOfficerPermission({ actorUserId, organizationId: id, permission: 'editOrgProfile' });
+      if (!profileCheck.allowed) {
+        return res.status(profileCheck.status).json({ error: profileCheck.error });
+      }
+      const contactCheck = await requireOfficerPermission({ actorUserId, organizationId: id, permission: 'editOrgContact' });
+      if (!contactCheck.allowed) {
+        return res.status(contactCheck.status).json({ error: contactCheck.error });
+      }
+    } else if (profileChanged || (hasProfileKeys && !contactChanged)) {
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: id,
+        permission: 'editOrgProfile',
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    } else if (contactChanged || hasContactKeys) {
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: id,
+        permission: 'editOrgContact',
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    } else {
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: id,
+        permission: 'editOrgProfile',
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    }
 
     client = await db.pool.connect();
     await client.query('BEGIN');

@@ -9,9 +9,11 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { triggerFileDownload } from '../data/fileDownload.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 export default function OfficerAttendancePage() {
   const {
@@ -23,6 +25,8 @@ export default function OfficerAttendancePage() {
     generateEventAttendanceCode,
     getEventAttendanceCode,
     officerEvents = [],
+    officerMembers = [],
+    officerPermissions: contextPermissions,
     studentRegistrations = [],
     toggleStudentAttendance,
   } = useOutletContext()
@@ -31,6 +35,8 @@ export default function OfficerAttendancePage() {
   const organization =
     adminOrganizations?.find((item) => String(item.id) === String(orgId)) ||
     adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
+  const { can } = officerPermissions
 
   const events = officerEvents.filter(
     (event) =>
@@ -254,9 +260,30 @@ export default function OfficerAttendancePage() {
           { label: 'Event Attendance' },
         ]}
         description={`Manage event check-in sessions, broadcast random attendance codes to attendees, and monitor live turnout for ${organization.name}.`}
-        eyebrow={organization.name}
         title="Event Attendance Station"
       />
+
+      {!can.manageAttendanceSession && !can.recordAttendance && !can.exportAttendance && (
+        <PositionAccessNotice
+          actionSummary="Managing live attendance code sessions, recording check-ins, and exporting attendance rosters are restricted by officer role. You can view turnout and open Projector View."
+          officerPermissions={officerPermissions}
+          requiredRole="the Secretary (session & check-in), Committee Chairperson (check-in desk), and Auditor (CSV export)"
+        />
+      )}
+      {!can.manageAttendanceSession && !can.recordAttendance && can.exportAttendance && (
+        <PositionAccessNotice
+          actionSummary="As Auditor, you can inspect live turnout and export the Event Registration Roster CSV for compliance verification. Session controls and check-in recording belong to the Secretary and Committee Chairperson."
+          officerPermissions={officerPermissions}
+          tone="info"
+        />
+      )}
+      {!can.manageAttendanceSession && can.recordAttendance && (
+        <PositionAccessNotice
+          actionSummary="As Committee Chairperson, you can operate the QR & manual check-in desk and toggle attendee status. Generating attendance codes, pausing sessions, and exporting CSV sheets are reserved for the Secretary."
+          officerPermissions={officerPermissions}
+          tone="info"
+        />
+      )}
 
       {events.length ? (
         <>
@@ -379,31 +406,35 @@ export default function OfficerAttendancePage() {
               <div className="attendance-code-actions-panel">
                 <span className="form-field-label">Code Management</span>
                 <div className="attendance-code-btn-group">
-                  <button
-                    className="button button-secondary"
-                    disabled={isRegeneratingCode}
-                    onClick={handleRegenerateCode}
-                    type="button"
-                  >
-                    <Icon name="archive" size={14} />
-                    {isRegeneratingCode ? 'Generating…' : 'Generate New Code'}
-                  </button>
+                  {can.manageAttendanceSession && (
+                    <>
+                      <button
+                        className="button button-secondary"
+                        disabled={isRegeneratingCode}
+                        onClick={handleRegenerateCode}
+                        type="button"
+                      >
+                        <Icon name="archive" size={14} />
+                        {isRegeneratingCode ? 'Generating…' : 'Generate New Code'}
+                      </button>
 
-                  <button
-                    className={`button ${sessionCodeData?.active ? 'button-danger-outline' : 'button-secondary'}`}
-                    onClick={handleToggleSession}
-                    type="button"
-                  >
-                    {sessionCodeData?.active ? (
-                      <>
-                        <Icon name="slash" size={14} /> Pause Session
-                      </>
-                    ) : (
-                      <>
-                        <Icon name="check-circle" size={14} /> Resume Session
-                      </>
-                    )}
-                  </button>
+                      <button
+                        className={`button ${sessionCodeData?.active ? 'button-danger-outline' : 'button-secondary'}`}
+                        onClick={handleToggleSession}
+                        type="button"
+                      >
+                        {sessionCodeData?.active ? (
+                          <>
+                            <Icon name="slash" size={14} /> Pause Session
+                          </>
+                        ) : (
+                          <>
+                            <Icon name="check-circle" size={14} /> Resume Session
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
 
                   <button
                     className="button button-primary attendance-projector-btn"
@@ -416,46 +447,50 @@ export default function OfficerAttendancePage() {
 
                 <div className="attendance-session-meta">
                   <span>Created: {sessionCodeData?.created_at ? new Date(sessionCodeData.created_at).toLocaleTimeString() : 'Active'}</span>
-                  <span>Method: Self Check-In / Code</span>
+                  <span>{can.manageAttendanceSession ? 'Method: Self Check-In / Code' : 'Session controls managed by Secretary'}</span>
                 </div>
               </div>
             </div>
 
             {/* Manual Check-in Station for Desk / Scan */}
-            <div className="attendance-manual-divider">
-              <span>OR ENTER INDIVIDUAL STUDENT CODE</span>
-            </div>
+            {can.recordAttendance && (
+              <>
+                <div className="attendance-manual-divider">
+                  <span>OR ENTER INDIVIDUAL STUDENT CODE</span>
+                </div>
 
-            <form className="officer-attendance-checkin" onSubmit={handleCheckIn}>
-              <label className="form-field" htmlFor="registration-code" style={{ flex: 1 }}>
-                <span>Scan QR or Enter Student Number / Registration ID</span>
-                <input
-                  autoComplete="off"
-                  id="registration-code"
-                  onChange={(event) => setRegistrationCode(event.target.value)}
-                  placeholder="e.g. 2024-00123 or REG-1"
-                  required
-                  value={registrationCode}
-                />
-              </label>
-              <button
-                className="button button-primary"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                type="submit"
-              >
-                <Icon name="check-circle" size={16} />
-                Record Attendance
-              </button>
-              <Button
-                className="attendance-qr-trigger"
-                onClick={() => setQrScannerOpen(true)}
-                type="button"
-                variant="secondary"
-              >
-                <Icon name="camera" size={16} />
-                Scan QR Pass
-              </Button>
-            </form>
+                <form className="officer-attendance-checkin" onSubmit={handleCheckIn}>
+                  <label className="form-field" htmlFor="registration-code" style={{ flex: 1 }}>
+                    <span>Scan QR or Enter Student Number / Registration ID</span>
+                    <input
+                      autoComplete="off"
+                      id="registration-code"
+                      onChange={(event) => setRegistrationCode(event.target.value)}
+                      placeholder="e.g. 2024-00123 or REG-1"
+                      required
+                      value={registrationCode}
+                    />
+                  </label>
+                  <button
+                    className="button button-primary"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    type="submit"
+                  >
+                    <Icon name="check-circle" size={16} />
+                    Record Attendance
+                  </button>
+                  <Button
+                    className="attendance-qr-trigger"
+                    onClick={() => setQrScannerOpen(true)}
+                    type="button"
+                    variant="secondary"
+                  >
+                    <Icon name="camera" size={16} />
+                    Scan QR Pass
+                  </Button>
+                </form>
+              </>
+            )}
 
             {feedback && (
               <p
@@ -478,14 +513,16 @@ export default function OfficerAttendancePage() {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <Badge tone="crimson">{checkedInCount} of {attendees.length} checked in</Badge>
-                <button
-                  className="button button-secondary button-sm"
-                  onClick={handleExportCSV}
-                  title="Export attendance sheet as CSV"
-                  type="button"
-                >
-                  <Icon name="documents" size={14} /> Export CSV
-                </button>
+                {can.exportAttendance && (
+                  <button
+                    className="button button-secondary button-sm"
+                    onClick={handleExportCSV}
+                    title="Export attendance sheet as CSV"
+                    type="button"
+                  >
+                    <Icon name="documents" size={14} /> Export CSV
+                  </button>
+                )}
               </div>
             </div>
 
@@ -557,26 +594,28 @@ export default function OfficerAttendancePage() {
                         </div>
 
                         {/* Quick Check-in / Reset Toggle Button */}
-                        <div className="attendance-row-actions">
-                          {isAttended ? (
-                            <button
-                              className="button button-ghost button-sm attendance-reset-btn"
-                              onClick={() => handleQuickToggle(attendee, 'REGISTERED')}
-                              title="Reset attendance status to pending"
-                              type="button"
-                            >
-                              Reset
-                            </button>
-                          ) : (
-                            <button
-                              className="button button-primary button-sm attendance-quick-checkin-btn"
-                              onClick={() => handleQuickToggle(attendee, 'ATTENDED')}
-                              type="button"
-                            >
-                              <Icon name="check-circle" size={13} /> Check In
-                            </button>
-                          )}
-                        </div>
+                        {can.recordAttendance && (
+                          <div className="attendance-row-actions">
+                            {isAttended ? (
+                              <button
+                                className="button button-ghost button-sm attendance-reset-btn"
+                                onClick={() => handleQuickToggle(attendee, 'REGISTERED')}
+                                title="Reset attendance status to pending"
+                                type="button"
+                              >
+                                Reset
+                              </button>
+                            ) : (
+                              <button
+                                className="button button-primary button-sm attendance-quick-checkin-btn"
+                                onClick={() => handleQuickToggle(attendee, 'ATTENDED')}
+                                type="button"
+                              >
+                                <Icon name="check-circle" size={13} /> Check In
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </article>
                   )

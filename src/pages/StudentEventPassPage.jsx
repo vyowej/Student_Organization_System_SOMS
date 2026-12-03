@@ -26,7 +26,7 @@ export default function StudentEventPassPage() {
   if (!registration || !event || registration.status === 'CANCELLED') {
     return (
       <div className="student-event-pass-page">
-        <PageHeader eyebrow="UNIDOS STUDENT PORTAL" title="Event Pass Unavailable" />
+        <PageHeader title="Event Pass Unavailable" />
         <Card className="event-pass-unavailable">
           <p>Register for a published campus event to view your digital event pass.</p>
           <Link className="button button-primary" to="/student/registrations">
@@ -64,7 +64,6 @@ export default function StudentEventPassPage() {
     <div className="student-event-pass-page">
       <PageHeader
         description="Keep this digital pass available when you attend the event. You can also self-check in using the code announced by organizers."
-        eyebrow="UNIDOS STUDENT PORTAL · DIGITAL PASS"
         title="Event Pass"
       />
       <Card className="student-event-pass">

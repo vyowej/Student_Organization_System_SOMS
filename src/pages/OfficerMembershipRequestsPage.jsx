@@ -7,14 +7,15 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import { useToast } from '../components/ui/useToast.js'
 import { formatDisplayName } from '../data/displayName.js'
 import { downloadFileFromEndpoint } from '../data/fileDownload.js'
 import {
-  OFFICER_HIERARCHY,
   ORGANIZATION_COMMITTEES,
   getHierarchyEntry,
 } from '../data/officerHierarchy.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 const statusTones = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger' }
 const requestFilters = ['ALL', 'PENDING', 'APPROVED', 'REJECTED']
@@ -24,7 +25,9 @@ export default function OfficerMembershipRequestsPage() {
     adminOrganizations = [],
     approveOfficerMembershipRequest,
     currentUser,
+    officerMembers = [],
     officerMembershipRequests = [],
+    officerPermissions: contextPermissions,
     rejectOfficerMembershipRequest,
   } = useOutletContext()
   const { showToast } = useToast()
@@ -32,6 +35,8 @@ export default function OfficerMembershipRequestsPage() {
   const organization =
     adminOrganizations?.find((item) => String(item.id) === String(orgId)) ||
     adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
+  const { can, assignableRoles } = officerPermissions
 
   const [activeFilter, setActiveFilter] = useState('PENDING')
   const [search, setSearch] = useState('')
@@ -176,7 +181,7 @@ export default function OfficerMembershipRequestsPage() {
             <Badge tone={statusTones[request.status]}>{request.status}</Badge>
             <div className="officer-request-history-actions">
               <Button onClick={() => setSelectedRequest(request)} variant="secondary">View</Button>
-              {request.status === 'PENDING' && String(request.studentId) !== String(currentUser?.studentId) && (
+              {can.reviewApplications && request.status === 'PENDING' && String(request.studentId) !== String(currentUser?.studentId) && (
                 <>
                   <Button
                     onClick={() => {
@@ -202,6 +207,9 @@ export default function OfficerMembershipRequestsPage() {
               {request.status === 'PENDING' && String(request.studentId) === String(currentUser?.studentId) && (
                 <span className="officer-readonly-label">Cannot process your own application</span>
               )}
+              {!can.reviewApplications && request.status === 'PENDING' && String(request.studentId) !== String(currentUser?.studentId) && (
+                <span className="officer-readonly-label">VP review required</span>
+              )}
             </div>
           </article>
         ))}
@@ -217,9 +225,15 @@ export default function OfficerMembershipRequestsPage() {
           { label: 'Officer Applications' },
         ]}
         description={`Review officer & committee applications for ${organization.name}. Verify uploaded COR files and assign hierarchy roles.`}
-        eyebrow={organization.name}
         title="Officer Onboarding Requests"
       />
+      {!can.reviewApplications && (
+        <PositionAccessNotice
+          actionSummary="Approving or rejecting officer onboarding applications is handled exclusively under internal operations."
+          officerPermissions={officerPermissions}
+          requiredRole="the Vice President (or Faculty Adviser)"
+        />
+      )}
       <Card className="officer-page-card officer-membership-requests-card">
         <div className="officer-request-filter-heading">
           <div>
@@ -320,7 +334,7 @@ export default function OfficerMembershipRequestsPage() {
         )}
         <div className="officer-modal-actions">
           <Button onClick={() => setSelectedRequest(null)} variant="secondary">Close</Button>
-          {selectedRequest?.status === 'PENDING' && String(selectedRequest.studentId) !== String(currentUser?.studentId) && (
+          {can.reviewApplications && selectedRequest?.status === 'PENDING' && String(selectedRequest.studentId) !== String(currentUser?.studentId) && (
             <>
               <Button
                 onClick={() => {
@@ -377,7 +391,7 @@ export default function OfficerMembershipRequestsPage() {
               style={{ minHeight: '38px', padding: '7px 11px', borderRadius: '8px' }}
               value={approvePosition}
             >
-              {OFFICER_HIERARCHY.map((role) => (
+              {assignableRoles.map((role) => (
                 <option
                   disabled={role.code === 'PRESIDENT' && Boolean(existingPresident)}
                   key={role.code}

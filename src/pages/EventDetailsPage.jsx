@@ -139,7 +139,6 @@ export default function EventDetailsPage() {
             { label: 'Loading event' },
           ]}
           description="Loading event schedule, capacity, and registration status."
-          eyebrow="UNIDOS CAMPUS EVENTS"
           title="Loading event…"
         />
         <Card className="event-not-found">
@@ -159,7 +158,6 @@ export default function EventDetailsPage() {
             { label: 'Event not found' },
           ]}
           description="The event may have been removed or the link may be incorrect."
-          eyebrow="UNIDOS CAMPUS EVENTS"
           title="Event not found"
         />
         <Card className="event-not-found">
@@ -330,7 +328,6 @@ export default function EventDetailsPage() {
           { label: event.title },
         ]}
         description="Event schedule, participant limit, and registration status."
-        eyebrow="UNIDOS CAMPUS EVENTS"
         title={event.title}
       />
 

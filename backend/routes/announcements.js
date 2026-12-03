@@ -11,6 +11,10 @@ const {
   notifyAdvisersForOrg,
   recordAuditLog,
 } = require('../notificationsHelper');
+const {
+  extractActorUserId,
+  requireOfficerPermission,
+} = require('../officerPermissions');
 
 async function resolveUserId(rawUserId) {
   if (!rawUserId || !Number.isFinite(Number(rawUserId))) return null;
@@ -154,6 +158,15 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'organization_id, title, and content are required' });
     }
 
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [created_by]),
+      organizationId: organization_id,
+      permission: 'manageAnnouncements',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     const validUserId = await resolveUserId(created_by);
     const isDraft = status === 'DRAFT' || published_at === null;
     const resolvedStatus = isDraft ? 'DRAFT' : (status || 'PUBLISHED');
@@ -240,6 +253,15 @@ router.put('/:id', async (req, res) => {
     }
     const current = currentRes.rows[0];
 
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.user_id, req.body?.created_by]),
+      organizationId: current.organization_id,
+      permission: 'manageAnnouncements',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     const nextStatus = status || (published_at === null ? 'DRAFT' : (published_at ? 'PUBLISHED' : current.status || 'PUBLISHED'));
     const nextPublishedAt = nextStatus === 'DRAFT'
       ? null
@@ -301,6 +323,21 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const existingRes = await db.query('SELECT * FROM announcements WHERE id = $1', [id]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Announcement not found' });
+    }
+    const existingAnn = existingRes.rows[0];
+
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.user_id, req.query?.user_id]),
+      organizationId: existingAnn.organization_id,
+      permission: 'manageAnnouncements',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     const result = await db.query('DELETE FROM announcements WHERE id = $1 RETURNING *', [id]);
 
     if (result.rows.length === 0) {

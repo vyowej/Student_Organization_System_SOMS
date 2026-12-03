@@ -8,8 +8,10 @@ import ChangePasswordModal from '../components/auth/ChangePasswordModal.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { organizationCategories as allCategories } from '../data/studentEvents.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 const preferenceOptions = [
   ['membershipRequests', 'Membership Requests'],
@@ -42,7 +44,9 @@ export default function OfficerSettingsPage() {
     currentUser,
     adminSettings,
     organizationRequests = [],
+    officerMembers = [],
     officerNotificationPreferences,
+    officerPermissions: contextPermissions,
     updateOfficerOrganizationProfile,
     updateOfficerOrganizationContact,
     updateOfficerOrganizationLogo,
@@ -53,6 +57,8 @@ export default function OfficerSettingsPage() {
   const { showToast } = useToast()
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
   const organization = adminOrganizations.find((item) => String(item.id) === String(currentUser?.organizationId)) || adminOrganizations[0]
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
+  const { can } = officerPermissions
 
   const organizationCategories = useMemo(() => {
     const fromSettings = (adminSettings?.organizationCategories || []).filter((c) => c !== 'All')
@@ -98,7 +104,6 @@ export default function OfficerSettingsPage() {
             { label: 'Organization Settings' },
           ]}
           description="Manage your organization's information, preferences, and account settings."
-          eyebrow="ORGANIZATION MANAGEMENT"
           title="Organization Settings"
         />
         <Card className="officer-settings-card"><p>Your officer account does not have an assigned organization to configure.</p></Card>
@@ -291,42 +296,51 @@ export default function OfficerSettingsPage() {
           { label: 'Organization Settings' },
         ]}
         description="Manage your organization's information, preferences, and account settings."
-        eyebrow={organization.name}
         title="Organization Settings"
       />
 
       <SettingsSection title="Organization Information" description="Update the public profile shared across UNIDOS.">
+        {!can.editOrgProfile && (
+          <PositionAccessNotice
+            actionSummary="Updating the official organization name, acronym, category, mission, and vision is an executive governance duty."
+            compact
+            officerPermissions={officerPermissions}
+            requiredRole="the President"
+          />
+        )}
         <form className="officer-settings-form" onSubmit={saveOrganization}>
           <div className="officer-settings-field-grid">
             <label>
               <span>Official Organization Name</span>
-              <input onChange={(event) => changeOrganizationField('name', event.target.value)} required value={(organizationForm ?? savedOrganizationForm).name} />
+              <input disabled={!can.editOrgProfile} onChange={(event) => changeOrganizationField('name', event.target.value)} required value={(organizationForm ?? savedOrganizationForm).name} />
             </label>
             <label>
               <span>Acronym</span>
-              <input onChange={(event) => changeOrganizationField('acronym', event.target.value)} required value={(organizationForm ?? savedOrganizationForm).acronym} />
+              <input disabled={!can.editOrgProfile} onChange={(event) => changeOrganizationField('acronym', event.target.value)} required value={(organizationForm ?? savedOrganizationForm).acronym} />
             </label>
             <label>
               <span>Organization Category</span>
-              <select onChange={(event) => changeOrganizationField('category', event.target.value)} required value={(organizationForm ?? savedOrganizationForm).category}>
+              <select disabled={!can.editOrgProfile} onChange={(event) => changeOrganizationField('category', event.target.value)} required value={(organizationForm ?? savedOrganizationForm).category}>
                 {[...new Set([...organizationCategories, savedOrganizationForm.category])].map((category) => <option key={category}>{category}</option>)}
               </select>
             </label>
             <label className="officer-settings-wide">
               <span>Mission</span>
-              <textarea onChange={(event) => changeOrganizationField('mission', event.target.value)} required rows="3" value={(organizationForm ?? savedOrganizationForm).mission} />
+              <textarea disabled={!can.editOrgProfile} onChange={(event) => changeOrganizationField('mission', event.target.value)} required rows="3" value={(organizationForm ?? savedOrganizationForm).mission} />
             </label>
             <label className="officer-settings-wide">
               <span>Vision</span>
-              <textarea onChange={(event) => changeOrganizationField('vision', event.target.value)} required rows="3" value={(organizationForm ?? savedOrganizationForm).vision} />
+              <textarea disabled={!can.editOrgProfile} onChange={(event) => changeOrganizationField('vision', event.target.value)} required rows="3" value={(organizationForm ?? savedOrganizationForm).vision} />
             </label>
           </div>
           {organizationError && <p className="auth-error" role="alert">{organizationError}</p>}
-          <div className="officer-settings-actions">
-            <Button onClick={() => { setOrganizationForm({ ...savedOrganizationForm }); setOrganizationError('') }} type="button" variant="ghost">Reset</Button>
-            <Button onClick={() => (organizationForm ? setDiscardConfirm('organization') : setOrganizationError(''))} type="button" variant="secondary">Cancel</Button>
-            <Button type="submit">Save Changes</Button>
-          </div>
+          {can.editOrgProfile && (
+            <div className="officer-settings-actions">
+              <Button onClick={() => { setOrganizationForm({ ...savedOrganizationForm }); setOrganizationError('') }} type="button" variant="ghost">Reset</Button>
+              <Button onClick={() => (organizationForm ? setDiscardConfirm('organization') : setOrganizationError(''))} type="button" variant="secondary">Cancel</Button>
+              <Button type="submit">Save Changes</Button>
+            </div>
+          )}
         </form>
       </SettingsSection>
 
@@ -336,10 +350,19 @@ export default function OfficerSettingsPage() {
             <div className="officer-settings-logo-frame"><OrganizationLogo acronym={organization.acronym} image={organization.logo} /></div>
             <div className="officer-settings-logo-copy">
               {organization.logo ? <><strong>Current organization logo</strong><span>Displayed in organization spaces across UNIDOS.</span></> : <><strong>No organization logo uploaded.</strong><span>The acronym mark is shown until an image is uploaded.</span></>}
-              <div className="officer-settings-actions">
-                <Button onClick={() => { setPendingLogo(''); setLogoError(''); setLogoOpen(true) }} variant="secondary">Upload Logo</Button>
-                {organization.logo && <Button onClick={() => setRemoveLogoOpen(true)} variant="danger">Remove Logo</Button>}
-              </div>
+              {can.editOrgProfile ? (
+                <div className="officer-settings-actions">
+                  <Button onClick={() => { setPendingLogo(''); setLogoError(''); setLogoOpen(true) }} variant="secondary">Upload Logo</Button>
+                  {organization.logo && <Button onClick={() => setRemoveLogoOpen(true)} variant="danger">Remove Logo</Button>}
+                </div>
+              ) : (
+                <PositionAccessNotice
+                  actionSummary="Uploading or removing the official organization logo is restricted."
+                  compact
+                  officerPermissions={officerPermissions}
+                  requiredRole="the President"
+                />
+              )}
             </div>
           </div>
         </SettingsSection>
@@ -350,7 +373,16 @@ export default function OfficerSettingsPage() {
             <div><strong>{organization.adviser || 'No adviser assigned'}</strong><span>Assigned Faculty Adviser</span></div>
             <Badge tone={organization.adviser && organization.adviser !== 'Unassigned' ? 'success' : 'warning'}>{organization.adviser && organization.adviser !== 'Unassigned' ? organization.adviserStatus ?? 'ACTIVE' : 'UNASSIGNED'}</Badge>
           </div>
-          <Button onClick={() => { const defaultAdv = availableReplacementAdvisers[0]; setRequestType('ADVISER_CHANGE'); setRequestedAdviserId(String(defaultAdv?.adviser_id ?? defaultAdv?.id ?? '')); setRequestReason(''); setRequestError('') }} variant="secondary">Request Adviser Change</Button>
+          {can.requestGovernanceChanges ? (
+            <Button onClick={() => { const defaultAdv = availableReplacementAdvisers[0]; setRequestType('ADVISER_CHANGE'); setRequestedAdviserId(String(defaultAdv?.adviser_id ?? defaultAdv?.id ?? '')); setRequestReason(''); setRequestError('') }} variant="secondary">Request Adviser Change</Button>
+          ) : (
+            <PositionAccessNotice
+              actionSummary="Submitting formal faculty adviser change requests is restricted."
+              compact
+              officerPermissions={officerPermissions}
+              requiredRole="the President"
+            />
+          )}
         </SettingsSection>
       </div>
 
@@ -364,50 +396,80 @@ export default function OfficerSettingsPage() {
       </SettingsSection>
 
       <SettingsSection title="Organization Contact Information" description="Keep official contact details available to your members.">
+        {!can.editOrgContact && (
+          <PositionAccessNotice
+            actionSummary="Updating official email, contact number, and public social media links is a communications responsibility."
+            compact
+            officerPermissions={officerPermissions}
+            requiredRole="the Public Information Officer (PIO)"
+          />
+        )}
         <form className="officer-settings-form" onSubmit={saveContact}>
           <div className="officer-settings-field-grid">
             <label>
               <span>Official Email</span>
-              <input autoComplete="email" onChange={(event) => changeContactField('officialEmail', event.target.value)} type="email" value={(contactForm ?? savedContactForm).officialEmail} />
+              <input autoComplete="email" disabled={!can.editOrgContact} onChange={(event) => changeContactField('officialEmail', event.target.value)} type="email" value={(contactForm ?? savedContactForm).officialEmail} />
             </label>
             <label>
               <span>Contact Number</span>
-              <input autoComplete="tel" onChange={(event) => changeContactField('contactNumber', event.target.value)} type="tel" value={(contactForm ?? savedContactForm).contactNumber} />
+              <input autoComplete="tel" disabled={!can.editOrgContact} onChange={(event) => changeContactField('contactNumber', event.target.value)} type="tel" value={(contactForm ?? savedContactForm).contactNumber} />
             </label>
             <label className="officer-settings-wide">
               <span>Official Social Media / Page</span>
-              <input onChange={(event) => changeContactField('socialMedia', event.target.value)} placeholder="https://..." type="url" value={(contactForm ?? savedContactForm).socialMedia} />
+              <input disabled={!can.editOrgContact} onChange={(event) => changeContactField('socialMedia', event.target.value)} placeholder="https://..." type="url" value={(contactForm ?? savedContactForm).socialMedia} />
             </label>
           </div>
           {contactError && <p className="auth-error" role="alert">{contactError}</p>}
-          <div className="officer-settings-actions">
-            <Button onClick={() => { setContactForm({ ...savedContactForm }); setContactError('') }} type="button" variant="ghost">Reset</Button>
-            <Button onClick={() => (contactForm ? setDiscardConfirm('contact') : setContactError(''))} type="button" variant="secondary">Cancel</Button>
-            <Button type="submit">Save Changes</Button>
-          </div>
+          {can.editOrgContact && (
+            <div className="officer-settings-actions">
+              <Button onClick={() => { setContactForm({ ...savedContactForm }); setContactError('') }} type="button" variant="ghost">Reset</Button>
+              <Button onClick={() => (contactForm ? setDiscardConfirm('contact') : setContactError(''))} type="button" variant="secondary">Cancel</Button>
+              <Button type="submit">Save Changes</Button>
+            </div>
+          )}
         </form>
       </SettingsSection>
 
       <SettingsSection title="Notification Preferences" description="Choose which organization updates should generate notifications.">
+        {!can.manageOrgSettings && (
+          <PositionAccessNotice
+            actionSummary="Changing organization-wide notification preferences is restricted."
+            compact
+            officerPermissions={officerPermissions}
+            requiredRole="the President"
+          />
+        )}
         <div className="officer-settings-preferences">
           {preferenceOptions.map(([key, label]) => {
             const selected = (preferences ?? savedPreferences)[key]
-            return <label className="officer-settings-preference" key={key}><span>{label}</span><span className={`officer-settings-toggle${selected ? ' is-on' : ''}`}><span>{selected ? 'ON' : 'OFF'}</span><input aria-label={label} checked={selected} onChange={(event) => setPreferences((current) => ({ ...(current ?? savedPreferences), [key]: event.target.checked }))} type="checkbox" /></span></label>
+            return <label className="officer-settings-preference" key={key}><span>{label}</span><span className={`officer-settings-toggle${selected ? ' is-on' : ''}`}><span>{selected ? 'ON' : 'OFF'}</span><input aria-label={label} checked={selected} disabled={!can.manageOrgSettings} onChange={(event) => setPreferences((current) => ({ ...(current ?? savedPreferences), [key]: event.target.checked }))} type="checkbox" /></span></label>
           })}
         </div>
-        <div className="officer-settings-actions"><Button onClick={() => setPreferences({ membershipRequests: true, eventUpdates: true, documentUpdates: true, adviserApprovalUpdates: true, studentAnnouncements: true })} variant="ghost">Reset</Button><Button onClick={() => (preferences ? setDiscardConfirm('preferences') : null)} variant="secondary">Cancel</Button><Button onClick={savePreferences}>Save Preferences</Button></div>
+        {can.manageOrgSettings && (
+          <div className="officer-settings-actions"><Button onClick={() => setPreferences({ membershipRequests: true, eventUpdates: true, documentUpdates: true, adviserApprovalUpdates: true, studentAnnouncements: true })} variant="ghost">Reset</Button><Button onClick={() => (preferences ? setDiscardConfirm('preferences') : null)} variant="secondary">Cancel</Button><Button onClick={savePreferences}>Save Preferences</Button></div>
+        )}
       </SettingsSection>
 
-      <SettingsSection title="Organization Access / Permissions" description="Access is assigned by the system and cannot be changed here.">
+      <SettingsSection title="Organization Access / Permissions" description="Permissions are dynamically enforced based on your active hierarchy position.">
         <div className="officer-settings-access-role">
           <span aria-hidden="true" className="officer-settings-role-icon">
             <Icon name="shield" size={18} />
           </span>
-          <div><strong>Organization Officer</strong><small>{String(currentUser?.organizationId) === String(organization.id) ? organization.name : ''}</small></div>
-          <Badge tone="crimson">ROLE</Badge>
+          <div>
+            <strong>{officerPermissions.displayTitle}</strong>
+            <small>
+              {organization.name} · {officerPermissions.committee}
+            </small>
+          </div>
+          <Badge tone={officerPermissions.isAdminOverride ? 'info' : 'crimson'}>
+            {officerPermissions.tierLabel}
+          </Badge>
         </div>
+        <p className="officer-authority-summary" style={{ margin: '10px 0 12px' }}>
+          {officerPermissions.summary}
+        </p>
         <ul className="officer-settings-permission-list">
-          {['Manage Members', 'Review Membership Requests', 'Create Events', 'Manage Announcements', 'Submit Documents', 'View Organization Reports'].map((permission) => (
+          {officerPermissions.grantedLabels.map((permission) => (
             <li key={permission}>
               <span aria-hidden="true" className="officer-settings-check-icon">
                 <Icon name="check" size={13} strokeWidth={2.5} />
@@ -416,7 +478,17 @@ export default function OfficerSettingsPage() {
             </li>
           ))}
         </ul>
-        <p className="officer-settings-help">System roles and official organization permissions are managed by Student Affairs.</p>
+        {officerPermissions.delegatedNotes.length > 0 && (
+          <ul className="officer-settings-delegated-list">
+            {officerPermissions.delegatedNotes.map((note) => (
+              <li key={note}>
+                <Icon name="lock" size={13} />
+                <span>{note}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="officer-settings-help">Hierarchy positions and seat reassignments are controlled by the Organization President, Faculty Adviser, and Student Affairs.</p>
       </SettingsSection>
 
       <SettingsSection title="Account Security" description="Keep your signed-in UNIDOS officer account protected with a strong password.">
@@ -437,14 +509,26 @@ export default function OfficerSettingsPage() {
             <strong>Request Organization Deactivation</strong>
             <span>This submits a request for review. Your organization will not be deactivated immediately.</span>
           </div>
-          <Button
-            disabled={Boolean(pendingDeactivationRequest)}
-            onClick={() => { setRequestType('DEACTIVATION'); setRequestReason(''); setRequestError('') }}
-            variant="danger"
-          >
-            {pendingDeactivationRequest ? 'Deactivation Pending' : 'Request Deactivation'}
-          </Button>
+          {can.requestGovernanceChanges ? (
+            <Button
+              disabled={Boolean(pendingDeactivationRequest)}
+              onClick={() => { setRequestType('DEACTIVATION'); setRequestReason(''); setRequestError('') }}
+              variant="danger"
+            >
+              {pendingDeactivationRequest ? 'Deactivation Pending' : 'Request Deactivation'}
+            </Button>
+          ) : (
+            <Badge tone="neutral">President Only</Badge>
+          )}
         </div>
+        {!can.requestGovernanceChanges && (
+          <PositionAccessNotice
+            actionSummary="Submitting an organization deactivation request is an executive governance action."
+            compact
+            officerPermissions={officerPermissions}
+            requiredRole="the President"
+          />
+        )}
         {latestDeactivationRequest && (
           <div className="status-callout status-callout--row" style={{ marginTop: '12px' }}>
             <div>

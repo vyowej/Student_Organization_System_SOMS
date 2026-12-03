@@ -746,7 +746,7 @@ table.dataTable thead th {
 }
 
 .page-header h1 {
-  margin-top: 5px;
+  margin-top: 0;
   color: var(--color-dark);
   font-size: clamp(26px, 3vw, 36px);
 }
@@ -5489,6 +5489,21 @@ select.admin-month-dropdown {
   }
 }
 
+@media (max-width: 1040px) {
+  .topbar-role {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .portal-switcher {
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+}
+
 .topbar-switchers,
 .topbar-utilities {
   display: contents;
@@ -7808,4 +7823,160 @@ div.dt-container .dt-layout-cell.dt-layout-table {
 
 .attendance-projector-view .projector-code-hero {
   padding: 20px 24px;
+}
+
+/* Position-Based Officer Hierarchy Access Notices & Authority Summary */
+.officer-position-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid #e6cfd6;
+  border-left: 4px solid var(--color-primary, #8f1538);
+  border-radius: 14px;
+  background: #fdf6f3;
+  color: var(--color-text, #27252a);
+}
+
+.officer-position-notice.is-info {
+  border-color: #e4d2b4;
+  border-left-color: var(--color-gold, #c08346);
+  background: #fcf8ee;
+}
+
+.officer-position-notice.is-compact {
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+}
+
+.officer-position-notice-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #f6e4e9;
+  color: var(--color-primary, #8f1538);
+  flex-shrink: 0;
+}
+
+.officer-position-notice.is-info .officer-position-notice-icon {
+  background: #f6ead2;
+  color: var(--color-gold-ink, #765029);
+}
+
+.officer-position-notice.is-compact .officer-position-notice-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.officer-position-notice-body {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+
+.officer-position-notice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.officer-position-notice-head strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-dark, #4a0b1f);
+}
+
+.officer-position-notice-body p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #4f474e;
+}
+
+.officer-authority-card {
+  display: grid;
+  gap: 12px;
+}
+
+.officer-authority-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #534a52;
+}
+
+.officer-authority-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.officer-authority-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-text, #27252a);
+}
+
+.officer-authority-list li svg {
+  margin-top: 2px;
+  color: #157347;
+  flex-shrink: 0;
+}
+
+.officer-settings-delegated-list {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  border-radius: 12px;
+  border: 1px solid #eadfe2;
+  background: #faf5f3;
+}
+
+.officer-settings-delegated-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #5a5058;
+}
+
+.officer-settings-delegated-list li svg {
+  margin-top: 2px;
+  color: #8f1538;
+  flex-shrink: 0;
+}
+
+.officer-settings-form input:disabled,
+.officer-settings-form select:disabled,
+.officer-settings-form textarea:disabled {
+  background: #f5eff1;
+  color: #5c535b;
+  border-color: #e4d8dc;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .officer-position-notice {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .officer-position-notice-head {
+    gap: 6px;
+  }
 }

@@ -105,7 +105,6 @@ export default function StudentEventsPage() {
           { label: 'Campus Events' },
         ]}
         description="Discover upcoming activities, participant slot limits, and programs organized across WMSU."
-        eyebrow="UNIDOS CAMPUS ACTIVITIES"
         title="Campus Events"
       />
 

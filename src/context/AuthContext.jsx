@@ -74,11 +74,16 @@ function mapUserRow(row) {
       : 'OFFICER'
 
   const organizationRoles = Array.isArray(row.organizationRoles) && row.organizationRoles.length > 0
-    ? row.organizationRoles
+    ? row.organizationRoles.map((r) => ({
+        ...r,
+        rawPosition: r.rawPosition || r.position,
+      }))
     : activeMemberships.map((m) => ({
+        id: m.id,
         organizationId: m.organization_id || m.organizationId,
         organizationName: m.organization_name || m.organizationName,
         acronym: m.acronym || m.organizationAcronym,
+        rawPosition: m.rawPosition || m.position,
         position: formatPositionLabel(m.position, m.custom_title || m.customTitle),
         committee: m.committee || getHierarchyEntry(m.position).defaultCommittee,
       }))
@@ -130,6 +135,9 @@ function mapUserRow(row) {
     college: row.college || row.college_name || '',
     organizationId: defaultOrgId,
     organizationName: row.organizationName || null,
+    position: row.position || activeMemberships[0]?.position || null,
+    customTitle: row.customTitle || activeMemberships[0]?.customTitle || activeMemberships[0]?.custom_title || null,
+    committee: row.committee || activeMemberships[0]?.committee || null,
     organizationRoles,
     memberships,
     advisedOrganizations,

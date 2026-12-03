@@ -174,7 +174,6 @@ export default function AdviserApprovalsPage() {
           { label: 'Approvals' },
         ]}
         description="Review event proposals, compliance documents, accomplishment reports, and officer applications."
-        eyebrow="UNIDOS · FACULTY ADVISER"
         title="Adviser Approvals"
       />
       <SearchBar

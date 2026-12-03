@@ -97,7 +97,6 @@ export default function AdviserDashboardPage() {
           </Button>
         )}
         description="Review proposals, support assigned organizations, and keep activities on track."
-        eyebrow="UNIDOS · FACULTY ADVISER"
         title={`Welcome, ${formatDisplayName(currentUser) || 'Faculty Adviser'}`}
       >
         <div className="adviser-stat-grid">

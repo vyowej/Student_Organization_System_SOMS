@@ -27,7 +27,7 @@ export default function StudentProfilePage() {
 
   return (
     <div className="student-profile">
-      <PageHeader description="Review your student and academic account information." eyebrow="UNIDOS STUDENT PORTAL" title="My Profile" />
+      <PageHeader description="Review your student and academic account information." title="My Profile" />
       <Card className="student-profile-card">
         <div className="student-profile-identity">
           <div aria-hidden="true" className="student-profile-avatar">{initials || 'S'}</div>

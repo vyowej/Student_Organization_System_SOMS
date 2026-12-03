@@ -526,7 +526,6 @@ export function AdviserOrganizationsPage() {
             ? 'Coordinator & Admin Access: View organizations and prepare faculty adviser accounts beforehand.'
             : 'View the organizations assigned to you and their current activities.'
         }
-        eyebrow={currentUser?.isCoordinator ? 'UNIDOS · COORDINATOR & ADVISER' : 'UNIDOS · FACULTY ADVISER'}
         title={showAllCampus && canManageAdvisers ? 'Campus Organizations & Advisers' : 'My Organizations'}
       />
 
@@ -746,7 +745,6 @@ export function AdviserOrganizationDetailsPage() {
             { label: 'My Organizations', to: '/adviser/organizations' },
             { label: 'Organization not found' },
           ]}
-          eyebrow="UNIDOS · FACULTY ADVISER"
           title="Organization not found"
         />
         <EmptyState description="This organization could not be located." title="No access to organization" />
@@ -777,7 +775,6 @@ export function AdviserOrganizationDetailsPage() {
           { label: organization.name },
         ]}
         description={`${organization.acronym} · ${organization.category} · ${organization.status}`}
-        eyebrow="ORGANIZATION GOVERNANCE"
         title={organization.name}
       />
       <Card className="adviser-profile-card">
@@ -897,7 +894,7 @@ export function AdviserOrganizationDetailsPage() {
               .filter((announcement) => !announcement.status || announcement.status === 'PUBLISHED')
               .map((announcement) => (
                 <li key={announcement.id ?? announcement.title}>
-                  <span>{announcement.title}<small>{announcement.datePosted ?? announcement.date}</small></span>
+                  <span>{announcement.title}<small>{announcement.date || announcement.datePosted}</small></span>
                 </li>
               ))}
           </ul>

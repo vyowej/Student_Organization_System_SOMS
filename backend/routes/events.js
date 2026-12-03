@@ -9,6 +9,11 @@ const router = express.Router();
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {
+  extractActorUserId,
+  resolveActorContext,
+  requireOfficerPermission,
+} = require('../officerPermissions');
+const {
   notifyUser,
   notifyAdvisersForOrg,
   notifyAdmins,
@@ -318,6 +323,27 @@ router.post('/', async (req, res) => {
     }
 
     const eventStatus = normalizeEventStatus(status);
+    const actorUserId = extractActorUserId(req, [created_by, user_id]);
+
+    if (eventStatus === 'PUBLISHED') {
+      const actor = await resolveActorContext(actorUserId, resolvedOrgId);
+      if (!actor || actor.inactive || !actor.isAdmin) {
+        return res.status(403).json({
+          error: 'Action restricted: Only Student Affairs Admin can directly publish events.',
+        });
+      }
+    } else {
+      const requiredPerm = eventStatus === 'SUBMITTED' ? 'submitEvents' : 'draftEvents';
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: resolvedOrgId,
+        permission: requiredPerm,
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    }
+
     const maxPartVal = resolvedMaxParticipants && Number(resolvedMaxParticipants) > 0 ? Number(resolvedMaxParticipants) : null;
 
     const insertRes = await db.query(
@@ -444,6 +470,17 @@ router.put('/:id/publish', async (req, res) => {
     }
     const { approved_by } = req.body || {};
     const safeApprovedBy = resolvePositiveInt(approved_by);
+    const actorUserId = extractActorUserId(req, [approved_by]);
+    const existingPublishRes = await db.query('SELECT id, organization_id FROM events WHERE id = $1', [id]);
+    if (existingPublishRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+    const actor = await resolveActorContext(actorUserId, existingPublishRes.rows[0].organization_id);
+    if (!actor || actor.inactive || !actor.isAdmin) {
+      return res.status(403).json({
+        error: 'Action restricted: Publishing events is reserved for Student Affairs Admin.',
+      });
+    }
     const result = await db.query(
       `UPDATE events
           SET status = 'PUBLISHED',
@@ -520,6 +557,24 @@ router.put('/:id/status', async (req, res) => {
       return res.status(404).json({ error: 'Event not found' });
     }
     const current = existingRes.rows[0];
+
+    const actorUserId = extractActorUserId(req, [approved_by]);
+    const actor = await resolveActorContext(actorUserId, current.organization_id);
+    if (!actor || actor.inactive) {
+      return res.status(403).json({
+        error: 'Action restricted: Event review is reserved for the Faculty Adviser and Student Affairs Admin.',
+      });
+    }
+    if (targetStatus === 'PUBLISHED' && !actor.isAdmin) {
+      return res.status(403).json({
+        error: 'Action restricted: Publishing events is reserved for Student Affairs Admin.',
+      });
+    }
+    if (!actor.isAdmin && !(actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator))) {
+      return res.status(403).json({
+        error: 'Action restricted: Organization officers cannot approve or review event proposals. Approval is reserved for the Faculty Adviser and Student Affairs Admin.',
+      });
+    }
 
     await db.query(
       `UPDATE events
@@ -716,6 +771,63 @@ router.put('/:id', async (req, res) => {
       ? approved_at
       : (['APPROVED', 'PUBLISHED'].includes(nextStatus) && !current.approved_at ? new Date().toISOString() : current.approved_at);
 
+    const actorUserId = extractActorUserId(req, [req.body?.updated_by, req.body?.user_id, req.body?.created_by, approved_by]);
+    const isBudgetOnlyUpdate =
+      budget !== undefined &&
+      title === undefined &&
+      description === undefined &&
+      category === undefined &&
+      inputLoc === undefined &&
+      inputStart === undefined &&
+      inputEnd === undefined &&
+      inputMax === undefined &&
+      rawAud === undefined &&
+      rawDeadline === undefined &&
+      rawComplianceName === undefined &&
+      rawComplianceData === undefined &&
+      rawSupporting === undefined &&
+      status === undefined;
+
+    if (nextStatus === 'PUBLISHED') {
+      const actor = await resolveActorContext(actorUserId, current.organization_id);
+      if (!actor || actor.inactive || !actor.isAdmin) {
+        return res.status(403).json({
+          error: 'Action restricted: Publishing events is reserved for Student Affairs Admin.',
+        });
+      }
+    } else if (nextStatus === 'APPROVED' && current.status !== 'APPROVED') {
+      const actor = await resolveActorContext(actorUserId, current.organization_id);
+      if (!actor || actor.inactive || (!actor.isAdmin && !(actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator)))) {
+        return res.status(403).json({
+          error: 'Action restricted: Endorsing or approving event proposals is reserved for the Faculty Adviser and Student Affairs Admin.',
+        });
+      }
+    } else if (isBudgetOnlyUpdate) {
+      if (current.status !== 'DRAFT') {
+        return res.status(400).json({
+          error: 'Proposed budget can only be updated while an event proposal is in Draft or Returned status.',
+        });
+      }
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: current.organization_id,
+        permission: 'editEventBudget',
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    } else {
+      const requiredPerm = nextStatus === 'SUBMITTED' ? 'submitEvents' : 'draftEvents';
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: current.organization_id,
+        permission: requiredPerm,
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
+    }
+
     await db.query(
       `UPDATE events
           SET title = $2,
@@ -828,6 +940,15 @@ router.delete('/:id', async (req, res) => {
     const eventData = existing.rows[0];
     if (!eventData) {
       return res.status(404).json({ error: 'Event not found' });
+    }
+
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req, [req.body?.user_id, req.query?.user_id]),
+      organizationId: eventData.organization_id,
+      permission: 'deleteEvents',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
     }
 
     await db.query('DELETE FROM events WHERE id = $1', [id]);

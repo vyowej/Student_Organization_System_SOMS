@@ -62,7 +62,6 @@ export default function StudentRegistrationsPage() {
     <div className="student-registrations-page">
       <PageHeader
         description="Review your event registrations, access your scannable digital passes, and check attendance status."
-        eyebrow="UNIDOS STUDENT PORTAL"
         title="My Registrations & Event Passes"
       />
 

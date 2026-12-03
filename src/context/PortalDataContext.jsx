@@ -1367,6 +1367,7 @@ export function PortalDataProvider({ children }) {
           custom_title: payload.customTitle || null,
           committee: payload.committee || getHierarchyEntry(payload.position || 'OTHER_OFFICER').defaultCommittee,
           direct_enroll: true,
+          enrolled_by: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
         }),
       })
       const data = await regRes.json().catch(() => ({}))
@@ -1378,7 +1379,7 @@ export function PortalDataProvider({ children }) {
     } catch (err) {
       return { ok: false, error: err.message || 'Network error enrolling officer.' }
     }
-  }, [currentUser?.organizationId, adminOrganizations, refreshPortalData])
+  }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, currentUser?.userId, adminOrganizations, refreshPortalData])
 
   const updateOfficerMemberStatus = useCallback(async (membershipId, nextStatus) => {
     const response = await fetch(`/api/members/${membershipId}/position`, {
@@ -1524,14 +1525,18 @@ export function PortalDataProvider({ children }) {
       const res = await fetch(`/api/attendance/event/${eventId}/code`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, active }),
+        body: JSON.stringify({
+          action,
+          active,
+          user_id: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
+        }),
       })
       if (!res.ok) return null
       return await res.json()
     } catch {
       return null
     }
-  }, [])
+  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId])
 
   const attendWithEventCode = useCallback(async ({
     eventId,
@@ -1675,6 +1680,8 @@ export function PortalDataProvider({ children }) {
         ...(eventPayload.complianceFileData !== undefined ? { compliance_file_data: eventPayload.complianceFileData } : {}),
         ...(supportingList !== undefined ? { supporting_documents: supportingList } : {}),
         created_by: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
+        updated_by: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
+        user_id: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
       }),
     })
     if (!response.ok) return null
@@ -1682,6 +1689,35 @@ export function PortalDataProvider({ children }) {
     await refreshPortalData()
     return normalizeEvent(saved)
   }, [currentUser?.organizationId, currentUser?.userId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, refreshPortalData])
+
+  const updateOfficerEventBudget = useCallback(async (eventId, budgetValue) => {
+    if (!eventId) return { ok: false, error: 'Event ID is required.' }
+    const numBudget = budgetValue === '' || budgetValue === null || budgetValue === undefined
+      ? null
+      : Number(budgetValue)
+    if (numBudget !== null && (!Number.isFinite(numBudget) || numBudget < 0)) {
+      return { ok: false, error: 'Enter a valid non-negative budget amount in PHP.' }
+    }
+    try {
+      const response = await fetch(`/api/events/${eventId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          budget: numBudget,
+          updated_by: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
+          user_id: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
+        }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: payload.error || 'Unable to update event budget.' }
+      }
+      await refreshPortalData()
+      return { ok: true, event: normalizeEvent(payload) }
+    } catch {
+      return { ok: false, error: 'Network error while updating event budget.' }
+    }
+  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshPortalData])
 
   const deleteOfficerEvent = useCallback(async (eventId) => {
     if (!eventId) return { ok: false, error: 'Event ID is required.' }
@@ -1814,9 +1850,15 @@ export function PortalDataProvider({ children }) {
         organization_id: orgId,
         title: announcementPayload.title,
         content: announcementPayload.content || announcementPayload.description,
+        status: announcementPayload.status || 'PUBLISHED',
         is_pinned: Boolean(announcementPayload.isPinned),
-        published_at: announcementPayload.status === 'DRAFT' ? null : new Date().toISOString(),
+        ...(announcementPayload.status === 'DRAFT'
+          ? { published_at: null }
+          : announcementPayload.status === 'ARCHIVED'
+            ? {}
+            : { published_at: new Date().toISOString() }),
         created_by: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
+        user_id: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
       }),
     })
     if (!response.ok) return false
@@ -1835,21 +1877,26 @@ export function PortalDataProvider({ children }) {
         content: existing.content,
         status: 'ARCHIVED',
         is_pinned: false,
+        user_id: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
       }),
     })
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [rawAnnouncements, refreshPortalData])
+  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, rawAnnouncements, refreshPortalData])
 
   const deleteOfficerAnnouncement = useCallback(async (announcementId) => {
     const response = await fetch(`/api/announcements/${announcementId}`, {
       method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
+      }),
     })
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [refreshPortalData])
+  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshPortalData])
 
   const addOfficerDocument = useCallback(async (docPayload) => {
     const orgId = docPayload.organizationId || currentUser?.organizationId || adminOrganizations[0]?.id
@@ -1987,6 +2034,7 @@ export function PortalDataProvider({ children }) {
       body: JSON.stringify({
         name: orgUpdates.name ?? currentOrg.name,
         acronym: orgUpdates.acronym !== undefined ? orgUpdates.acronym : currentOrg.acronym,
+        category: orgUpdates.category !== undefined ? orgUpdates.category : currentOrg.category,
         org_type: orgUpdates.category || orgUpdates.orgType || currentOrg.org_type,
         scope: orgUpdates.scope ?? currentOrg.scope,
         college_id: orgUpdates.collegeId !== undefined ? orgUpdates.collegeId : currentOrg.college_id,
@@ -1994,9 +2042,9 @@ export function PortalDataProvider({ children }) {
         description: orgUpdates.description ?? currentOrg.description,
         mission: orgUpdates.mission !== undefined ? orgUpdates.mission : currentOrg.mission,
         vision: orgUpdates.vision !== undefined ? orgUpdates.vision : currentOrg.vision,
-        official_email: orgUpdates.officialEmail !== undefined ? orgUpdates.officialEmail : currentOrg.official_email,
-        contact_number: orgUpdates.contactNumber !== undefined ? orgUpdates.contactNumber : currentOrg.contact_number,
-        social_media: orgUpdates.socialMedia !== undefined ? orgUpdates.socialMedia : currentOrg.social_media,
+        ...(orgUpdates.officialEmail !== undefined ? { official_email: orgUpdates.officialEmail } : {}),
+        ...(orgUpdates.contactNumber !== undefined ? { contact_number: orgUpdates.contactNumber } : {}),
+        ...(orgUpdates.socialMedia !== undefined ? { social_media: orgUpdates.socialMedia } : {}),
         logo: orgUpdates.logo !== undefined ? orgUpdates.logo : currentOrg.logo,
         eligible_level: orgUpdates.eligibleLevel !== undefined ? orgUpdates.eligibleLevel : currentOrg.eligible_level,
         min_year_level: orgUpdates.minYearLevel !== undefined ? orgUpdates.minYearLevel : currentOrg.min_year_level,
@@ -2005,6 +2053,8 @@ export function PortalDataProvider({ children }) {
         status: orgUpdates.status ?? currentOrg.status,
         accreditation_status: orgUpdates.accreditationStatus ?? currentOrg.accreditation_status,
         approved_by: currentUser?.dbUserId || currentUser?.id || null,
+        updated_by: currentUser?.dbUserId || currentUser?.id || null,
+        user_id: currentUser?.dbUserId || currentUser?.id || null,
         ...(orgUpdates.adviserId !== undefined ? { adviser_id: orgUpdates.adviserId } : {}),
       }),
     })
@@ -2014,20 +2064,40 @@ export function PortalDataProvider({ children }) {
   }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, rawOrganizations, refreshPortalData])
 
   const updateOfficerOrganizationLogo = useCallback(async (logoData) => {
-    return updateOfficerOrganizationProfile({ logo: logoData })
-  }, [updateOfficerOrganizationProfile])
+    const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
+    if (!orgId) return false
+    const response = await fetch(`/api/organizations/${orgId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        logo: logoData,
+        updated_by: currentUser?.dbUserId || currentUser?.id || null,
+        user_id: currentUser?.dbUserId || currentUser?.id || null,
+      }),
+    })
+    if (!response.ok) return false
+    await refreshPortalData()
+    return true
+  }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, refreshPortalData])
 
   const updateOfficerOrganizationContact = useCallback(async (contactValues) => {
     const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
     if (!orgId) return false
-    const currentOrg = rawOrganizations.find((o) => String(o.organization_id ?? o.id) === String(orgId))
-    if (!currentOrg) return false
-    return updateOfficerOrganizationProfile({
-      officialEmail: String(contactValues.officialEmail || '').trim() || null,
-      contactNumber: String(contactValues.contactNumber || '').trim() || null,
-      socialMedia: String(contactValues.socialMedia || '').trim() || null,
+    const response = await fetch(`/api/organizations/${orgId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        official_email: String(contactValues.officialEmail || '').trim() || null,
+        contact_number: String(contactValues.contactNumber || '').trim() || null,
+        social_media: String(contactValues.socialMedia || '').trim() || null,
+        updated_by: currentUser?.dbUserId || currentUser?.id || null,
+        user_id: currentUser?.dbUserId || currentUser?.id || null,
+      }),
     })
-  }, [currentUser?.organizationId, adminOrganizations, rawOrganizations, updateOfficerOrganizationProfile])
+    if (!response.ok) return false
+    await refreshPortalData()
+    return true
+  }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, refreshPortalData])
 
   const saveOfficerNotificationPreferences = useCallback(async (newPrefs) => {
     if (!newPrefs || typeof newPrefs !== 'object') return false
@@ -2251,7 +2321,9 @@ export function PortalDataProvider({ children }) {
           email: payload.email,
           password: payload.password || 'adviser123',
           employee_number: payload.employeeNumber,
-          academic_rank: payload.academicRank || 'Faculty Adviser',
+          title: payload.title || payload.academicRank || null,
+          academic_rank: payload.academicRank || payload.title || 'Faculty Adviser',
+          college_id: payload.collegeId ? Number(payload.collegeId) : null,
           department_id: payload.departmentId ? Number(payload.departmentId) : null,
           organization_id: payload.organizationId ? Number(payload.organizationId) : null,
           is_coordinator: Boolean(payload.isCoordinator),
@@ -2554,6 +2626,15 @@ export function PortalDataProvider({ children }) {
           semester: updated.semester,
           organizationCategories: updated.organizationCategories,
           notifications: updated.notifications,
+          ...(updated.allowOrganizationApplications !== undefined
+            ? { allowOrganizationApplications: Boolean(updated.allowOrganizationApplications) }
+            : {}),
+          ...(updated.requireAdviserApproval !== undefined
+            ? { requireAdviserApproval: Boolean(updated.requireAdviserApproval) }
+            : {}),
+          ...(updated.maintenanceMode !== undefined
+            ? { maintenanceMode: Boolean(updated.maintenanceMode) }
+            : {}),
           userId: currentUser?.dbUserId || currentUser?.id || null,
         }),
       })
@@ -2675,6 +2756,7 @@ export function PortalDataProvider({ children }) {
     attendWithEventCode,
     toggleStudentAttendance,
     saveOfficerEvent,
+    updateOfficerEventBudget,
     deleteOfficerEvent,
     reviewAdviserRequest,
     reviewAccomplishmentReport,
@@ -2772,6 +2854,7 @@ export function PortalDataProvider({ children }) {
     attendWithEventCode,
     toggleStudentAttendance,
     saveOfficerEvent,
+    updateOfficerEventBudget,
     deleteOfficerEvent,
     reviewAdviserRequest,
     reviewAccomplishmentReport,

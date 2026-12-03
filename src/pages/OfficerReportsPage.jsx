@@ -7,10 +7,12 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
+import { getOfficerPermissions } from '../data/officerPermissions.js'
 
 const statusTone = {
   PENDING_VERIFICATION: 'warning',
@@ -27,10 +29,14 @@ export default function OfficerReportsPage() {
     captureUndo = () => () => {},
     currentUser,
     officerEvents = [],
+    officerMembers = [],
+    officerPermissions: contextPermissions,
   } = useOutletContext() || {}
 
   const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
   const organization = adminOrganizations?.find((item) => String(item.id) === String(orgId)) || adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
+  const { can } = officerPermissions
   const { showToast } = useToast()
 
   const [search, setSearch] = useState('')
@@ -221,9 +227,16 @@ export default function OfficerReportsPage() {
           { label: 'Activity Reports' },
         ]}
         description={`Review adviser verification decisions, accomplishment reports, and feedback for ${organization.name}.`}
-        eyebrow={organization.name}
         title="Activity & Accomplishment Reports"
       />
+
+      {!can.submitReports && (
+        <PositionAccessNotice
+          actionSummary="Submitting official Accomplishment & Audit Reports for Faculty Adviser verification is an audit & compliance responsibility. You can inspect and download all filed reports."
+          officerPermissions={officerPermissions}
+          requiredRole="the Auditor"
+        />
+      )}
 
       <div className="officer-stats-grid">
         <Card className="officer-stat-card">
@@ -286,10 +299,12 @@ export default function OfficerReportsPage() {
             </button>
           ))}
         </div>
-        <Button onClick={() => { setFormError(''); setAddModalOpen(true) }}>
-          <Icon name="plus" size={15} strokeWidth={2.2} />
-          Add Accomplishment Report
-        </Button>
+        {can.submitReports && (
+          <Button onClick={() => { setFormError(''); setAddModalOpen(true) }}>
+            <Icon name="plus" size={15} strokeWidth={2.2} />
+            Add Accomplishment Report
+          </Button>
+        )}
       </div>
 
       <SearchBar label="Search reports" onChange={setSearch} placeholder="Search reports by event title, date, or status…" value={search} />
@@ -365,11 +380,19 @@ export default function OfficerReportsPage() {
         ) : (
           <EmptyState
             action={
-              <Button onClick={() => { setFormError(''); setAddModalOpen(true) }}>
-                <Icon name="plus" size={15} strokeWidth={2.2} /> Add Accomplishment Report
-              </Button>
+              can.submitReports ? (
+                <Button onClick={() => { setFormError(''); setAddModalOpen(true) }}>
+                  <Icon name="plus" size={15} strokeWidth={2.2} /> Add Accomplishment Report
+                </Button>
+              ) : null
             }
-            description={search ? 'No reports match your search query.' : 'Completed activities and submitted reports will appear here.'}
+            description={
+              search
+                ? 'No reports match your search query.'
+                : can.submitReports
+                  ? 'Completed activities and submitted reports will appear here.'
+                  : 'No accomplishment reports have been submitted by the Auditor yet.'
+            }
             title={search ? 'No matching reports' : 'No activity reports yet'}
           />
         )}

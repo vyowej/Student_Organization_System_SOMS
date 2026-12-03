@@ -69,7 +69,6 @@ export default function AdviserEventsPage() {
           { label: 'Organization Events' },
         ]}
         description="Review activities for assigned organizations. Adviser approval does not publish an event; Student Affairs must complete the next review."
-        eyebrow="UNIDOS · FACULTY ADVISER"
         title="Organization Events"
       />
       <SearchBar label="Search events" onChange={setSearch} placeholder="Search events by title, organization or date…" value={search} />

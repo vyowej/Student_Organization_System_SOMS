@@ -67,7 +67,6 @@ export default function StudentOrganizationsPage() {
           { label: 'Organizations Directory' },
         ]}
         description="Browse all accredited university, college, and departmental organizations across WMSU."
-        eyebrow="UNIDOS CAMPUS DIRECTORY"
         title="Campus Organizations Directory"
       />
 
