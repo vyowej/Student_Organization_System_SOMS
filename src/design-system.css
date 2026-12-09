@@ -9917,7 +9917,89 @@ td[data-order] {
 }
 
 .auth-card {
-  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  max-height: none;
+  overflow: visible;
+}
+
+/* Mobile & narrow-viewport overflow guard for Public / Auth pages */
+.public-page,
+.public-main {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.public-navbar {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.auth-layout,
+.auth-feature-panel,
+.auth-card,
+.auth-form,
+.auth-register-form,
+.auth-register-form .form-field,
+.auth-password-field,
+.cor-upload-preview-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .public-main:has(.auth-layout) .auth-layout,
+  .auth-layout {
+    width: min(calc(100% - 24px), 560px);
+    max-width: calc(100% - 24px);
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 12px auto max(20px, env(safe-area-inset-bottom));
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  .auth-layout .auth-card,
+  .auth-layout .auth-card.auth-card-login,
+  .auth-layout .auth-card.auth-card-register,
+  .auth-layout .auth-card.auth-card-forgot-password {
+    width: 100%;
+    max-width: 100%;
+    max-height: none !important;
+    padding: 22px 16px;
+    overflow: visible !important;
+  }
+
+  .auth-register-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .auth-registration-progress {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 10px minmax(0, 1fr);
+    gap: 6px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .auth-registration-progress > span {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.25;
+    padding: 6px 8px;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .auth-registration-progress > span > span {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
 }

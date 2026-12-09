@@ -11,11 +11,8 @@ import { dashboardByRole } from '../data/navigation.js'
 import { resolveUserLandingPath } from '../data/orgWorkspace.js'
 import { isValidEmail, isWmsuEmail } from '../data/displayName.js'
 import {
-  OFFICER_HIERARCHY,
-  ORGANIZATION_COMMITTEES,
   YEAR_LEVEL_OPTIONS,
   applyNumericStudentIdPaste,
-  getHierarchyEntry,
   readFileAsDataUrl,
   sanitizeNumericStudentId,
 } from '../data/officerHierarchy.js'
@@ -115,8 +112,6 @@ function AuthenticationPage({ page }) {
     departmentId: '',
     yearLevel: '1st Year',
     organizationId: '',
-    position: 'OTHER_OFFICER',
-    committee: 'Programs & Events Committee',
     corFileName: '',
     corFileData: null,
     corConfirmed: false,
@@ -373,9 +368,6 @@ function AuthenticationPage({ page }) {
       program: form.program,
       program_id: matchedProg?.id ?? null,
       year_level: form.yearLevel,
-      organization_id: form.organizationId ? Number(form.organizationId) : null,
-      position: form.position,
-      committee: form.committee,
       cor_file_name: form.corFileName,
       cor_file_data: form.corFileData,
       cor_confirmed: form.corConfirmed,
@@ -832,7 +824,7 @@ function AuthenticationPage({ page }) {
                   />
                 </div>
 
-                <label className="form-field" htmlFor="register-year-level">
+                <label className="form-field auth-field-full" htmlFor="register-year-level">
                   <span>Year Level <span className="required-asterisk">*</span></span>
                   <select
                     id="register-year-level"
@@ -844,61 +836,6 @@ function AuthenticationPage({ page }) {
                     ))}
                   </select>
                 </label>
-
-                <div className="form-field">
-                  <label className="admin-field-label" htmlFor="register-org">
-                    Target Organization (optional)
-                  </label>
-                  <SearchableSelect
-                    emptyOptionLabel="Browse organizations later"
-                    id="register-org"
-                    onChange={(selectedValue) =>
-                      setForm((current) => ({ ...current, organizationId: selectedValue }))
-                    }
-                    options={organizationOptions}
-                    placeholder="Type to search organization…"
-                    value={form.organizationId}
-                  />
-                </div>
-
-                {form.organizationId && (
-                  <>
-                    <label className="form-field" htmlFor="register-position">
-                      <span>Desired Role</span>
-                      <select
-                        id="register-position"
-                        onChange={(event) => {
-                          const code = event.target.value
-                          const entry = getHierarchyEntry(code)
-                          setForm((current) => ({
-                            ...current,
-                            position: code,
-                            committee: entry.defaultCommittee,
-                          }))
-                        }}
-                        value={form.position}
-                      >
-                        {OFFICER_HIERARCHY.map((role) => (
-                          <option key={role.code} value={role.code}>
-                            Rank {role.rank}: {role.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="form-field" htmlFor="register-committee">
-                      <span>Preferred Committee</span>
-                      <select
-                        id="register-committee"
-                        onChange={(event) => setForm((current) => ({ ...current, committee: event.target.value }))}
-                        value={form.committee}
-                      >
-                        {ORGANIZATION_COMMITTEES.map((committee) => (
-                          <option key={committee} value={committee}>{committee}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </>
-                )}
 
                 <div className="form-field auth-field-full">
                   <label className="admin-field-label" htmlFor="register-cor-upload">
