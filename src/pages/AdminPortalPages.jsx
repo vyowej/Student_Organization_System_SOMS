@@ -14,7 +14,8 @@ import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
-import Modal, { resolveModalTone } from '../components/ui/Modal.jsx'
+import Modal from '../components/ui/Modal.jsx'
+import { resolveModalTone } from '../components/ui/modalUtils.js'
 import Table from '../components/ui/Table.jsx'
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx'
 import Icon from '../components/ui/Icon.jsx'
@@ -2899,23 +2900,29 @@ export default function AdminPortalPage() {
   const [saveSettingsOpen, setSaveSettingsOpen] = useState(false)
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [corReviewTarget, setCorReviewTarget] = useState(null)
-  const [corPreview, setCorPreview] = useState({ loading: false, dataUrl: '', fileName: '', error: '' })
+  const [corPreviewState, setCorPreviewState] = useState({ targetId: null, loading: false, dataUrl: '', fileName: '', error: '' })
   const [corRejectionReason, setCorRejectionReason] = useState('')
   const [corSubmitting, setCorSubmitting] = useState(false)
 
+  const corPreview = !corReviewTarget?.id
+    ? { loading: false, dataUrl: '', fileName: '', error: '' }
+    : corPreviewState.targetId === corReviewTarget.id
+      ? corPreviewState
+      : { loading: true, dataUrl: '', fileName: corReviewTarget.corFileName || '', error: '' }
+
   useEffect(() => {
     let active = true
-    if (!corReviewTarget?.id) {
-      setCorPreview({ loading: false, dataUrl: '', fileName: '', error: '' })
+    const targetId = corReviewTarget?.id
+    if (!targetId) {
       return undefined
     }
-    setCorPreview({ loading: true, dataUrl: '', fileName: corReviewTarget.corFileName || '', error: '' })
-    fetch(`/api/users/${corReviewTarget.id}/cor`)
+    fetch(`/api/users/${targetId}/cor`)
       .then(async (res) => {
         const payload = await res.json().catch(() => ({}))
         if (!active) return
         if (!res.ok || !payload?.cor_file_data) {
-          setCorPreview({
+          setCorPreviewState({
+            targetId,
             loading: false,
             dataUrl: '',
             fileName: payload?.cor_file_name || corReviewTarget.corFileName || '',
@@ -2923,7 +2930,8 @@ export default function AdminPortalPage() {
           })
           return
         }
-        setCorPreview({
+        setCorPreviewState({
+          targetId,
           loading: false,
           dataUrl: payload.cor_file_data,
           fileName: payload.cor_file_name || corReviewTarget.corFileName || 'COR',
@@ -2932,7 +2940,7 @@ export default function AdminPortalPage() {
       })
       .catch(() => {
         if (active) {
-          setCorPreview({ loading: false, dataUrl: '', fileName: '', error: 'Network error loading COR preview.' })
+          setCorPreviewState({ targetId, loading: false, dataUrl: '', fileName: '', error: 'Network error loading COR preview.' })
         }
       })
     return () => {
@@ -2948,6 +2956,7 @@ export default function AdminPortalPage() {
     category: 'All Categories',
     eventType: 'All Event Types',
   })
+  const [prevAdminSettings, setPrevAdminSettings] = useState(data.adminSettings)
   const [settings, setSettings] = useState(() => ({
     ...data.adminSettings,
     organizationCategories:
@@ -2959,22 +2968,21 @@ export default function AdminPortalPage() {
   }))
   const [newCategory, setNewCategory] = useState('')
 
-  useEffect(() => {
-    if (data.adminSettings) {
-      setSettings((current) => ({
-        ...current,
-        ...data.adminSettings,
-        organizationCategories:
-          data.adminSettings.organizationCategories ??
-          current.organizationCategories ??
-          adminDefaultSettings.organizationCategories,
-        notifications: {
-          ...adminDefaultSettings.notifications,
-          ...(data.adminSettings.notifications || current.notifications || {}),
-        },
-      }))
-    }
-  }, [data.adminSettings])
+  if (data.adminSettings && data.adminSettings !== prevAdminSettings) {
+    setPrevAdminSettings(data.adminSettings)
+    setSettings((current) => ({
+      ...current,
+      ...data.adminSettings,
+      organizationCategories:
+        data.adminSettings.organizationCategories ??
+        current.organizationCategories ??
+        adminDefaultSettings.organizationCategories,
+      notifications: {
+        ...adminDefaultSettings.notifications,
+        ...(data.adminSettings.notifications || current.notifications || {}),
+      },
+    }))
+  }
 
   // Deduplicated live events strictly from database-backed officerEvents
   const orgEvents = useMemo(() => {

@@ -1323,7 +1323,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, reason: 'Network error while updating officer position.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData, refreshCurrentUser])
+  }, [currentUser, refreshPortalData, refreshCurrentUser])
 
   const demoteOfficerMember = useCallback(async (membershipId, nextPosition = 'MEMBER', committee = 'General Operations Committee', customTitle = '') => {
     return assignOfficerPosition(membershipId, nextPosition, customTitle, committee, 'DEMOTE')
@@ -1348,7 +1348,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, reason: 'Network error while removing officer.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData, refreshCurrentUser])
+  }, [currentUser, refreshPortalData, refreshCurrentUser])
 
   const addOfficerMember = useCallback(async (payload) => {
     const orgId = payload.organizationId || currentUser?.organizationId || adminOrganizations[0]?.id
@@ -1385,7 +1385,7 @@ export function PortalDataProvider({ children }) {
     } catch (err) {
       return { ok: false, error: err.message || 'Network error enrolling officer.' }
     }
-  }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, currentUser?.userId, adminOrganizations, refreshPortalData])
+  }, [currentUser, adminOrganizations, refreshPortalData])
 
   const updateOfficerMemberStatus = useCallback(async (membershipId, nextStatus) => {
     const response = await fetch(`/api/members/${membershipId}/position`, {
@@ -1399,7 +1399,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const registerParticipantForEvent = useCallback(async (eventId, participantPayload = null) => {
     const studentId = currentUser?.studentRecordId || currentUser?.studentDbId || currentUser?.student_id || currentUser?.id || null
@@ -1463,7 +1463,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [studentRegistrations, currentUser?.studentId, refreshPortalData])
+  }, [studentRegistrations, currentUser, refreshPortalData])
 
   const checkInStudent = useCallback(async (eventId, registrationCodeOrStudentId) => {
     let code = String(registrationCodeOrStudentId || '').trim()
@@ -1542,7 +1542,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return null
     }
-  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId])
+  }, [currentUser])
 
   const attendWithEventCode = useCallback(async ({
     eventId,
@@ -1606,7 +1606,7 @@ export function PortalDataProvider({ children }) {
     } catch (err) {
       return { ok: false, message: err.message || 'Network error.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const saveOfficerEvent = useCallback(async (eventPayload, statusOverride) => {
     const orgId = eventPayload.organizationId || currentUser?.organizationId || adminOrganizations[0]?.id
@@ -1723,7 +1723,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error while updating event budget.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const deleteOfficerEvent = useCallback(async (eventId) => {
     if (!eventId) return { ok: false, error: 'Event ID is required.' }
@@ -1744,7 +1744,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error while deleting event.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const reviewAdviserRequest = useCallback(async (kindOrId, idOrStatus, decisionOrReason = '', commentMaybe = '') => {
     // Support both 4-arg (kind, id, decision, comment) and 3-arg (id, status, reason)
@@ -1902,7 +1902,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const addOfficerDocument = useCallback(async (docPayload) => {
     const orgId = docPayload.organizationId || currentUser?.organizationId || adminOrganizations[0]?.id
@@ -2084,7 +2084,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, refreshPortalData])
+  }, [currentUser, adminOrganizations, refreshPortalData])
 
   const updateOfficerOrganizationContact = useCallback(async (contactValues) => {
     const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
@@ -2103,7 +2103,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, refreshPortalData])
+  }, [currentUser, adminOrganizations, refreshPortalData])
 
   const saveOfficerNotificationPreferences = useCallback(async (newPrefs) => {
     if (!newPrefs || typeof newPrefs !== 'object') return false
@@ -2125,7 +2125,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return false
     }
-  }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, refreshPortalData])
+  }, [currentUser, adminOrganizations, refreshPortalData])
 
   const submitOfficerOrganizationRequest = useCallback(async (requestType, reason, requestedAdviserId) => {
     const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
@@ -2177,7 +2177,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const updateAdminOrganizationStatus = useCallback(async (organizationId, nextStatus, reason = '') => {
     const response = await fetch(`/api/organizations/${organizationId}/status`, {
@@ -2193,7 +2193,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const updateAdminOrganization = useCallback(async (organizationId, changes) => {
     if (!changes?.name?.trim()) return false
@@ -2279,7 +2279,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const updateAdminUser = useCallback(async (userId, updates) => {
     const roleMap = {
@@ -2366,7 +2366,7 @@ export function PortalDataProvider({ children }) {
     } catch (err) {
       return { ok: false, error: err.message || 'Network error creating adviser account.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const pregenerateMissingAdvisers = useCallback(async () => {
     try {
@@ -2386,7 +2386,7 @@ export function PortalDataProvider({ children }) {
     } catch (err) {
       return { ok: false, error: err.message || 'Network error pre-generating adviser accounts.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const submitAdviserChangeRequest = useCallback(async (payload) => {
     const response = await fetch('/api/advisers/requests', {
@@ -2437,7 +2437,7 @@ export function PortalDataProvider({ children }) {
     if (!response.ok) return false
     await refreshPortalData()
     return true
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const createAcademicCollege = useCallback(async (payload) => {
     try {
@@ -2458,7 +2458,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error creating college.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const deleteAcademicCollege = useCallback(async (collegeId) => {
     try {
@@ -2474,7 +2474,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error deleting college.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const createAcademicDepartment = useCallback(async (payload) => {
     try {
@@ -2495,7 +2495,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error creating department.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const deleteAcademicDepartment = useCallback(async (departmentId) => {
     try {
@@ -2511,7 +2511,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error deleting department.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const createAcademicProgram = useCallback(async (payload) => {
     try {
@@ -2532,7 +2532,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error creating program.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const deleteAcademicProgram = useCallback(async (programId) => {
     try {
@@ -2548,7 +2548,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error deleting program.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const markNotificationRead = useCallback(async (notificationId) => {
     const id = typeof notificationId === 'object' ? notificationId?.id : notificationId
@@ -2594,7 +2594,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error resetting password.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const changeOwnPassword = useCallback(async ({ currentPassword, newPassword }) => {
     const targetUserId = currentUser?.dbUserId || currentUser?.id || currentUser?.userId
@@ -2621,7 +2621,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return { ok: false, error: 'Network error updating password.' }
     }
-  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const rejectPasswordResetRequest = useCallback(async (requestId, remarks = '') => {
     try {
@@ -2639,7 +2639,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return false
     }
-  }, [currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [currentUser, refreshPortalData])
 
   const saveAdminSettings = useCallback(async (nextSettings) => {
     const updated = { ...adminSettings, ...nextSettings }
@@ -2671,7 +2671,7 @@ export function PortalDataProvider({ children }) {
     } catch {
       return false
     }
-  }, [adminSettings, currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+  }, [adminSettings, currentUser, refreshPortalData])
 
   const refreshAuditLogs = useCallback(async () => {
     try {
@@ -2908,6 +2908,7 @@ export function PortalDataProvider({ children }) {
     createAdminOrganization,
     reviewOrganizationApplication,
     updateAdminUser,
+    verifyStudentRegistration,
     createAdviserAccount,
     pregenerateMissingAdvisers,
     submitAdviserChangeRequest,

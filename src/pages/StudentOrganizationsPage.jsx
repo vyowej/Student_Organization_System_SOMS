@@ -4,7 +4,7 @@
  * Public Organizations Directory (`/organizations`) — full accredited organization
  * directory with live search, category filter, and dynamic active counter.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
@@ -24,15 +24,16 @@ export default function StudentOrganizationsPage() {
   const adminSettings = outletContext.adminSettings || portalData?.adminSettings || null
 
   const [searchParams] = useSearchParams()
-  const initialQuery = searchParams.get('q') ?? ''
+  const urlQuery = searchParams.get('q') ?? ''
 
-  const [search, setSearch] = useState(initialQuery)
+  const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery)
+  const [search, setSearch] = useState(urlQuery)
   const [category, setCategory] = useState('All')
 
-  useEffect(() => {
-    const q = searchParams.get('q') ?? ''
-    setSearch(q)
-  }, [searchParams])
+  if (urlQuery !== prevUrlQuery) {
+    setPrevUrlQuery(urlQuery)
+    setSearch(urlQuery)
+  }
 
   const visibleOrganizations = useMemo(() => {
     const currentOrganizations = new Map(studentOrganizations.map((organization) => [organization.id, organization]))

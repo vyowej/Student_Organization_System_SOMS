@@ -1622,7 +1622,7 @@ router.post('/register/resubmit', async (req, res) => {
     if (!corCheck.ok) {
       return res.status(400).json({ error: corCheck.error });
     }
-    if (!Boolean(cor_confirmed ?? corConfirmed)) {
+    if (!(cor_confirmed ?? corConfirmed)) {
       return res.status(400).json({ error: 'Please review and confirm your updated COR image before resubmitting.' });
     }
 

@@ -43,7 +43,7 @@ export default function OfficerAnnouncementsPage() {
   const organization = resolveActiveOrganization(adminOrganizations, currentUser)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
   const { can } = officerPermissions
-  const announcements = organization?.announcements ?? emptyAnnouncements
+  const announcements = useMemo(() => organization?.announcements ?? emptyAnnouncements, [organization])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
   const [sortOrder, setSortOrder] = useState('newest')

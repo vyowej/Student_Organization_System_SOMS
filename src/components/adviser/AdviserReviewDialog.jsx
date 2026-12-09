@@ -2,7 +2,8 @@ import { useState } from 'react'
 import Badge from '../ui/Badge.jsx'
 import Button from '../ui/Button.jsx'
 import ConfirmDialog from '../ui/ConfirmDialog.jsx'
-import Modal, { resolveModalTone } from '../ui/Modal.jsx'
+import Modal from '../ui/Modal.jsx'
+import { resolveModalTone } from '../ui/modalUtils.js'
 import Icon from '../ui/Icon.jsx'
 import {
   OFFICER_HIERARCHY,

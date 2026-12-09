@@ -6,7 +6,8 @@ import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
-import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
+import SearchBar from '../components/ui/SearchBar.jsx'
+import { matchesQuery } from '../components/ui/searchUtils.js'
 import { useToast } from '../components/ui/useToast.js'
 
 const filters = ['All', 'Pending', 'Approved', 'Returned', 'Rejected']

@@ -11,7 +11,8 @@ import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import SearchableSelect from '../components/ui/SearchableSelect.jsx'
-import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
+import SearchBar from '../components/ui/SearchBar.jsx'
+import { matchesQuery } from '../components/ui/searchUtils.js'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { triggerFileDownload } from '../data/fileDownload.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
@@ -50,7 +51,7 @@ export default function OfficerAttendancePage() {
   const [confirmCheckInOpen, setConfirmCheckInOpen] = useState(false)
   const [rosterSearch, setRosterSearch] = useState('')
   const [rosterFilter, setRosterFilter] = useState('ALL')
-  const [sessionCodeData, setSessionCodeData] = useState(null)
+  const [sessionCodeState, setSessionCodeState] = useState({ eventId: '', data: null })
   const [isRegeneratingCode, setIsRegeneratingCode] = useState(false)
   const [isProjectorOpen, setIsProjectorOpen] = useState(false)
   const [qrScannerOpen, setQrScannerOpen] = useState(false)
@@ -61,18 +62,20 @@ export default function OfficerAttendancePage() {
       ? selectedEventId
       : events[0]?.id || ''
   const selectedEvent = events.find((event) => String(event.id) === String(activeEventId))
+  const sessionCodeData =
+    activeEventId && String(sessionCodeState.eventId) === String(activeEventId)
+      ? sessionCodeState.data
+      : null
 
   // Fetch or generate event session code whenever selected event changes
   useEffect(() => {
     let mounted = true
     if (!activeEventId || !getEventAttendanceCode) {
-      setSessionCodeData(null)
       return undefined
     }
-    setSessionCodeData(null)
     getEventAttendanceCode(activeEventId).then((data) => {
       if (mounted) {
-        setSessionCodeData(data || null)
+        setSessionCodeState({ eventId: activeEventId, data: data || null })
       }
     })
     return () => {
@@ -183,7 +186,7 @@ export default function OfficerAttendancePage() {
     setIsRegeneratingCode(true)
     const res = await generateEventAttendanceCode(activeEventId, 'generate')
     if (res) {
-      setSessionCodeData(res)
+      setSessionCodeState({ eventId: activeEventId, data: res })
       showToast(`New random attendance code generated: ${res.code}`, 'success')
     } else {
       showToast('Failed to regenerate attendance code.', 'error')
@@ -197,7 +200,7 @@ export default function OfficerAttendancePage() {
     const nextActive = !sessionCodeData?.active
     const res = await generateEventAttendanceCode(activeEventId, 'toggle', nextActive)
     if (res) {
-      setSessionCodeData(res)
+      setSessionCodeState({ eventId: activeEventId, data: res })
       showToast(
         nextActive
           ? 'Attendance session is now OPEN. Students can check in.'

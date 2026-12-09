@@ -8,7 +8,8 @@ import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import SearchableSelect from '../components/ui/SearchableSelect.jsx'
-import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
+import SearchBar from '../components/ui/SearchBar.jsx'
+import { matchesQuery } from '../components/ui/searchUtils.js'
 import { formatDisplayName, isValidEmail } from '../data/displayName.js'
 import {
   OFFICER_HIERARCHY,
@@ -123,18 +124,25 @@ export function CalendarOfEvents({ events = [], organizationName = 'Organization
     const currentMonthPrefix = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}-`
     const monthEventDates = sortedEventDates.filter((d) => d.startsWith(currentMonthPrefix))
 
-    if (monthEventDates.length > 0) {
-      if (!eventsByDate[selectedDate]?.length) {
-        const upcomingInMonth = monthEventDates.find((d) => d >= today) || monthEventDates[0]
-        setSelectedDate(upcomingInMonth)
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) return
+      if (monthEventDates.length > 0) {
+        if (!eventsByDate[selectedDate]?.length) {
+          const upcomingInMonth = monthEventDates.find((d) => d >= today) || monthEventDates[0]
+          setSelectedDate(upcomingInMonth)
+        }
+      } else {
+        const targetKey = sortedEventDates.find((d) => d >= today) || sortedEventDates[sortedEventDates.length - 1]
+        if (targetKey) {
+          const [yearStr, monthStr] = targetKey.split('-')
+          setCalendarMonth(new Date(Number(yearStr), Number(monthStr) - 1, 1))
+          setSelectedDate(targetKey)
+        }
       }
-    } else {
-      const targetKey = sortedEventDates.find((d) => d >= today) || sortedEventDates[sortedEventDates.length - 1]
-      if (targetKey) {
-        const [yearStr, monthStr] = targetKey.split('-')
-        setCalendarMonth(new Date(Number(yearStr), Number(monthStr) - 1, 1))
-        setSelectedDate(targetKey)
-      }
+    })
+    return () => {
+      cancelled = true
     }
   }, [sortedEventDates, events.length, calendarMonth, eventsByDate, selectedDate, today])
 

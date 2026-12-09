@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import Breadcrumb from '../components/ui/Breadcrumb.jsx'
@@ -69,11 +69,12 @@ export default function OfficerOrganizationProfilePage() {
   const { can, allowedDocTypes } = officerPermissions
   const uploadableTypes = allowedDocTypes.length > 0 ? allowedDocTypes : documentTypes
 
-  const categories = useMemo(() => {
-    const fromSettings = (adminSettings?.organizationCategories || []).filter((c) => c !== 'All')
-    const fromDefaults = organizationCategories.filter((c) => c !== 'All')
-    return [...new Set([...fromSettings, ...fromDefaults])]
-  }, [adminSettings?.organizationCategories])
+  const categories = [
+    ...new Set([
+      ...(adminSettings?.organizationCategories || []).filter((c) => c !== 'All'),
+      ...organizationCategories.filter((c) => c !== 'All'),
+    ]),
+  ]
   const [activeTab, setActiveTab] = useState('posts')
   const [editOpen, setEditOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)

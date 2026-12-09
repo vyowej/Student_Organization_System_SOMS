@@ -179,7 +179,13 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    refreshCurrentUser()
+    let active = true
+    queueMicrotask(() => {
+      if (active) refreshCurrentUser()
+    })
+    return () => {
+      active = false
+    }
   }, [refreshCurrentUser])
 
   const login = useCallback(async (identifier, password, rememberMe = false) => {

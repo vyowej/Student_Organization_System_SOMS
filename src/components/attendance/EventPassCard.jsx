@@ -20,7 +20,6 @@ export function QrCodeCanvas({
   useEffect(() => {
     let isCurrent = true
     if (!value) {
-      setDataUrl('')
       return undefined
     }
 
@@ -74,7 +73,9 @@ export function QrCodeCanvas({
     )
   }
 
-  if (!dataUrl) {
+  const resolvedDataUrl = value ? dataUrl : ''
+
+  if (!resolvedDataUrl) {
     return (
       <div
         aria-busy="true"
@@ -108,7 +109,7 @@ export function QrCodeCanvas({
         alt={alt}
         className="qr-code-image"
         height={size}
-        src={dataUrl}
+        src={resolvedDataUrl}
         style={{
           width: size,
           maxWidth: '100%',

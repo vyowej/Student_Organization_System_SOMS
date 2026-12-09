@@ -63,7 +63,7 @@ export default function OfficerMembershipRequestsPage() {
           (o.rawPosition === 'PRESIDENT' || o.position === 'President') &&
           o.status === 'ACTIVE'
       ),
-    [organization?.officers]
+    [organization]
   )
 
   const visibleRequests = useMemo(() => {

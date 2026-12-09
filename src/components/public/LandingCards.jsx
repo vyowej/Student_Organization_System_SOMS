@@ -93,15 +93,18 @@ export function Reveal({ as: Element = 'div', className = '', children, ...props
     const element = elementRef.current
     if (!element) return undefined
 
+    let rafId = 0
     const rect = element.getBoundingClientRect()
     const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 800
     if (rect.top <= viewportHeight + 150) {
-      setVisible(true)
+      rafId = requestAnimationFrame(() => setVisible(true))
     }
 
     if (!('IntersectionObserver' in window)) {
-      setVisible(true)
-      return undefined
+      if (!rafId) rafId = requestAnimationFrame(() => setVisible(true))
+      return () => {
+        if (rafId) cancelAnimationFrame(rafId)
+      }
     }
 
     const timer = setTimeout(() => {
