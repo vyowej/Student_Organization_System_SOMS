@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useOutletContext, useParams } from 'react-router-dom'
+import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import Breadcrumb from '../components/ui/Breadcrumb.jsx'
 import Button from '../components/ui/Button.jsx'
@@ -75,6 +75,11 @@ function parseEventDate(dateStr = '') {
 
 export default function StudentOrganizationDetailsPage() {
   const { id } = useParams()
+  const { pathname } = useLocation()
+  const isStudentPortal = pathname.startsWith('/student')
+  const homePath = isStudentPortal ? '/student/dashboard' : '/'
+  const orgsBasePath = isStudentPortal ? '/student/organizations' : '/organizations'
+  const eventsBasePath = isStudentPortal ? '/student/events' : '/events'
   const outletCtx = useOutletContext() || {}
   const portalData = usePortalData()
   const { currentUser } = useAuth()
@@ -131,8 +136,8 @@ export default function StudentOrganizationDetailsPage() {
       <div className="student-page">
         <Breadcrumb
           items={[
-            { label: 'Home', to: '/' },
-            { label: 'Organizations Directory', to: '/organizations' },
+            { label: isStudentPortal ? 'Student Dashboard' : 'Home', to: homePath },
+            { label: 'Organizations Directory', to: orgsBasePath },
             { label: 'Organization Not Found' },
           ]}
           standalone
@@ -140,7 +145,7 @@ export default function StudentOrganizationDetailsPage() {
         <Card className="organization-not-found" style={{ marginTop: '20px' }}>
           <h2>Organization Not Found</h2>
           <p>We could not find that organization in the current directory.</p>
-          <Link className="button button-primary" to="/organizations">Browse All Organizations</Link>
+          <Link className="button button-primary" to={orgsBasePath}>Browse All Organizations</Link>
         </Card>
       </div>
     )
@@ -277,8 +282,8 @@ export default function StudentOrganizationDetailsPage() {
     <div className="student-organization-details fb-page">
       <Breadcrumb
         items={[
-          { label: 'Home', to: '/' },
-          { label: 'Organizations Directory', to: '/organizations' },
+          { label: isStudentPortal ? 'Student Dashboard' : 'Home', to: homePath },
+          { label: 'Organizations Directory', to: orgsBasePath },
           { label: organization.name },
         ]}
         standalone
@@ -495,7 +500,7 @@ export default function StudentOrganizationDetailsPage() {
                     {events.map((event) => {
                       const { month, day } = parseEventDate(event.date)
                       return (
-                        <Link className="student-event-card" key={event.id} to={`/events/${event.id}`}>
+                        <Link className="student-event-card" key={event.id} to={`${eventsBasePath}/${event.id}`}>
                           <div className="student-event-cal">
                             <span className="student-event-cal-month">{month}</span>
                             <span className="student-event-cal-day">{day}</span>
@@ -615,7 +620,7 @@ export default function StudentOrganizationDetailsPage() {
                   {events.map((event) => {
                     const { month, day } = parseEventDate(event.date)
                     return (
-                      <Link className="student-event-card" key={event.id} to={`/events/${event.id}`}>
+                      <Link className="student-event-card" key={event.id} to={`${eventsBasePath}/${event.id}`}>
                         <div className="student-event-cal">
                           <span className="student-event-cal-month">{month}</span>
                           <span className="student-event-cal-day">{day}</span>

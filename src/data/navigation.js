@@ -7,8 +7,8 @@ export const dashboardByRole = {
 
 export const studentPages = [
   { path: 'dashboard', title: 'Student Dashboard', description: 'Your verified student profile, campus events, and organization directory.', to: '/student/dashboard' },
-  { path: 'organizations', title: 'Organizations Directory', description: 'Browse accredited student organizations across WMSU.', to: '/organizations' },
-  { path: 'events', title: 'Campus Events', description: 'Explore upcoming campus events and manage your registrations.', to: '/events' },
+  { path: 'organizations', title: 'Organizations Directory', description: 'Browse accredited student organizations across WMSU and apply to join.', to: '/student/organizations' },
+  { path: 'events', title: 'Campus Events', description: 'Explore upcoming campus events and manage your registrations.', to: '/student/events' },
 ]
 
 export const officerPages = [
@@ -51,7 +51,7 @@ export const roleNavigation = {
   Student: {
     pages: studentPages,
     home: '/student/dashboard',
-    notifications: '/events',
+    notifications: '/student/events',
     profile: '/student/dashboard',
   },
   'Organization Officer': {

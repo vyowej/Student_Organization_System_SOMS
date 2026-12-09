@@ -25,7 +25,7 @@ export function resolveUserLandingPath(user, dashboardByRole) {
   if (user.role === 'OFFICER' && !hasOrganizationWorkspace(user)) {
     return '/organizations'
   }
-  return dashboardByRole[user.role] || '/organizations'
+  return dashboardByRole?.[user.role] || '/organizations'
 }
 
 export const FALLBACK_ORGANIZATION = Object.freeze({

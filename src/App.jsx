@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import RequireRole, { PublicOnly } from './components/auth/RequireRole.jsx'
 import PublicLayout from './components/layout/PublicLayout.jsx'
 import PublicPage from './pages/PublicPage.jsx'
@@ -57,6 +57,8 @@ const OfficerSettingsPage = lazy(() => import('./pages/OfficerSettingsPage.jsx')
 const pageTitles = {
   '/': 'Student Organization Management System',
   '/student/dashboard': 'Student Dashboard',
+  '/student/organizations': 'Organizations Directory',
+  '/student/events': 'Campus Events',
   '/organizations': 'Organizations Directory',
   '/events': 'Campus Events',
   '/login': 'Sign In',
@@ -122,12 +124,6 @@ function DocumentTitle() {
   return null
 }
 
-function ParamRedirect({ basePath }) {
-  const { id } = useParams()
-  const target = id ? `${basePath}/${encodeURIComponent(id)}` : basePath
-  return <Navigate replace to={target} />
-}
-
 function RoleRedirect({ target = 'dashboard' }) {
   const { currentUser, authLoading } = useAuth()
   if (authLoading) return null
@@ -179,18 +175,13 @@ function App() {
                 <Route path="notifications" element={<RoleRedirect target="notifications" />} />
                 <Route path="profile" element={<RoleRedirect target="profile" />} />
 
-                {/* Legacy student portal URLs preserve IDs and redirect cleanly to public directory / events */}
-                <Route path="student/organizations" element={<Navigate to="/organizations" replace />} />
-                <Route path="student/organizations/:id" element={<ParamRedirect basePath="/organizations" />} />
-                <Route path="student/events" element={<Navigate to="/events" replace />} />
-                <Route path="student/events/:id" element={<ParamRedirect basePath="/events" />} />
-                <Route path="student/attendance" element={<Navigate to="/events" replace />} />
-                <Route path="student/registrations" element={<Navigate to="/events" replace />} />
-                <Route path="student/registrations/*" element={<Navigate to="/events" replace />} />
-                <Route path="student/dashboard" element={<RoleRedirect target="dashboard" />} />
+                {/* Legacy student portal URLs */}
+                <Route path="student/attendance" element={<Navigate to="/student/events" replace />} />
+                <Route path="student/registrations" element={<Navigate to="/student/events" replace />} />
+                <Route path="student/registrations/*" element={<Navigate to="/student/events" replace />} />
                 <Route path="student/notifications" element={<RoleRedirect target="notifications" />} />
                 <Route path="student/profile" element={<RoleRedirect target="profile" />} />
-                <Route path="student/my-organizations" element={<Navigate to="/organizations" replace />} />
+                <Route path="student/my-organizations" element={<Navigate to="/student/organizations" replace />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>
 
@@ -199,6 +190,10 @@ function App() {
                 <Route path="student" element={<StudentLayout />}>
                   <Route index element={<Navigate to="dashboard" replace />} />
                   <Route path="dashboard" element={<StudentDashboardPage />} />
+                  <Route path="organizations" element={<StudentOrganizationsPage />} />
+                  <Route path="organizations/:id" element={<StudentOrganizationDetailsPage />} />
+                  <Route path="events" element={<StudentEventsPage />} />
+                  <Route path="events/:id" element={<EventDetailsPage />} />
                   <Route path="*" element={<PortalNotFoundPage home="/student/dashboard" portalLabel="Student Dashboard" />} />
                 </Route>
               </Route>

@@ -5,7 +5,7 @@
  * the Student Affairs Admin portal, and mobile-only account/portal switchers.
  */
 import { Fragment } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth.js'
 import { formatDisplayName } from '../../data/displayName.js'
 import { isGlobalAdminUser } from '../../data/orgWorkspace.js'
@@ -69,9 +69,6 @@ export default function Sidebar({
             <span>{roleLabel}</span>
           </div>
           <div className="sidebar-mobile-switchers">
-            <Link className="portal-switcher" onClick={onNavigate} to="/organizations">
-              Directory
-            </Link>
             {isGlobalAdmin && role !== 'Student Affairs Admin' && (
               <button className="portal-switcher" onClick={() => handleSwitch('ADMIN', '/admin/dashboard')} type="button">
                 Admin Portal

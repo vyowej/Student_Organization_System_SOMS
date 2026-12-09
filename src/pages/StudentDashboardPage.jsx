@@ -2,9 +2,47 @@ import { Link, useOutletContext } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import Card from '../components/ui/Card.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
+import Icon from '../components/ui/Icon.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { formatDisplayName } from '../data/displayName.js'
+
+function StatCard({ label, value, note, to }) {
+  return (
+    <Link className="adviser-stat-link" to={to}>
+      <Card className="adviser-stat-card">
+        <span className="stat-label">{label}</span>
+        <strong className="stat-value tabular-nums">{value}</strong>
+        <small className="stat-note">
+          {note} <Icon name="arrow-right" size={13} />
+        </small>
+      </Card>
+    </Link>
+  )
+}
+
+function matchesStudentUser(record, currentUser) {
+  if (!record || !currentUser) return false
+  if (currentUser.studentRecordId && String(record.studentRecordId) === String(currentUser.studentRecordId)) return true
+  if (currentUser.studentDbId && String(record.studentDbId) === String(currentUser.studentDbId)) return true
+  if (currentUser.userId && String(record.userId) === String(currentUser.userId)) return true
+  if (currentUser.id && String(record.userId) === String(currentUser.id)) return true
+  if (
+    currentUser.studentNumber &&
+    record.studentId &&
+    String(record.studentId).toLowerCase() === String(currentUser.studentNumber).toLowerCase()
+  ) {
+    return true
+  }
+  if (
+    currentUser.studentId &&
+    record.studentId &&
+    String(record.studentId).toLowerCase() === String(currentUser.studentId).toLowerCase()
+  ) {
+    return true
+  }
+  return false
+}
 
 export default function StudentDashboardPage() {
   const { currentUser } = useAuth()
@@ -17,111 +55,203 @@ export default function StudentDashboardPage() {
       String(r.userId) === String(currentUser?.id) ||
       (currentUser?.studentNumber && String(r.studentId) === String(currentUser.studentNumber)),
   )
+  const attendedCount = registrations.filter((r) => r.attendanceStatus === 'ATTENDED').length
+  const myMemberships = (outletCtx.studentMemberships || []).filter((m) =>
+    matchesStudentUser(m, currentUser),
+  )
+  const activeMembershipCount = myMemberships.filter((m) => m.status === 'ACTIVE').length
+  const pendingMembershipCount = myMemberships.filter((m) => m.status === 'PENDING').length
   const activeOrgs = (outletCtx.adminOrganizations || []).filter((o) => o.status === 'ACTIVE')
 
+  const profileRows = [
+    { label: 'Full Name', value: formatDisplayName(currentUser) || '—' },
+    { label: 'WMSU Email', value: currentUser?.email || '—' },
+    { label: 'Student Number', value: currentUser?.studentNumber || '—' },
+    { label: 'Program & Year', value: [currentUser?.program, currentUser?.yearLevel].filter(Boolean).join(' · ') || '—' },
+    { label: 'COR on File', value: currentUser?.corFileName || 'Verified' },
+  ]
+
   return (
-    <div className="portal-page-stack">
+    <div className="adviser-page">
       <PageHeader
-        actions={
+        actions={(
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            <Link className="button button-secondary" to="/organizations">
+            <Link className="button button-secondary" to="/student/organizations">
               Browse Organizations
             </Link>
-            <Link className="button button-primary" to="/events">
+            <Link className="button button-primary" to="/student/events">
               Explore Events
             </Link>
           </div>
-        }
+        )}
         breadcrumbs={[{ label: 'Student Dashboard' }]}
-        description="Your verified student account, event registrations, and accredited campus organizations."
+        description="Track your joined organizations, campus activities, and verified WMSU student account."
         title={`Welcome, ${formatDisplayName(currentUser) || 'Student'}`}
       >
-        <div className="kpi-grid">
-          <div className="kpi-tile">
-            <span>Account Role</span>
-            <strong>Student</strong>
-            <small><Badge tone="success">COR Verified</Badge></small>
-          </div>
-          <div className="kpi-tile">
-            <span>Student ID</span>
-            <strong className="tabular-nums">{currentUser?.studentNumber || '—'}</strong>
-            <small>{currentUser?.yearLevel || 'Enrolled'}</small>
-          </div>
-          <div className="kpi-tile">
-            <span>Registered Events</span>
-            <strong className="tabular-nums">{registrations.length}</strong>
-            <small>{events.length} open campus events</small>
-          </div>
-          <div className="kpi-tile">
-            <span>Accredited Orgs</span>
-            <strong className="tabular-nums">{activeOrgs.length}</strong>
-            <small>{currentUser?.program || 'WMSU'}</small>
-          </div>
+        <div className="adviser-stat-grid">
+          <StatCard
+            label="My Organizations"
+            note={
+              pendingMembershipCount > 0
+                ? `${activeMembershipCount} active · ${pendingMembershipCount} pending`
+                : 'View organizations'
+            }
+            to="/student/organizations"
+            value={myMemberships.length}
+          />
+          <StatCard
+            label="My Activities"
+            note={`${attendedCount} attended`}
+            to="/student/events"
+            value={registrations.length}
+          />
+          <StatCard
+            label="Open Campus Events"
+            note="Explore & register"
+            to="/student/events"
+            value={events.length}
+          />
+          <StatCard
+            label="Accredited Orgs"
+            note={currentUser?.program || 'WMSU'}
+            to="/student/organizations"
+            value={activeOrgs.length}
+          />
         </div>
       </PageHeader>
 
-      <div className="dashboard-two-column">
-        <Card className="dashboard-panel">
-          <div className="dashboard-panel-header">
-            <h2>Student Profile &amp; Verification</h2>
-            <Badge tone="success">ACTIVE</Badge>
+      <div className="adviser-dashboard-columns">
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
+            <div>
+              <h2>My Organizations</h2>
+              <p>Organizations you have joined or applied to join.</p>
+            </div>
+            <Link to="/student/organizations">
+              Browse all <Icon name="arrow-right" size={12} />
+            </Link>
           </div>
-          <dl className="detail-list">
-            <div>
-              <dt>Full Name</dt>
-              <dd>{formatDisplayName(currentUser)}</dd>
-            </div>
-            <div>
-              <dt>WMSU Email</dt>
-              <dd className="text-wrap-anywhere">{currentUser?.email}</dd>
-            </div>
-            <div>
-              <dt>Student Number</dt>
-              <dd className="tabular-nums">{currentUser?.studentNumber || '—'}</dd>
-            </div>
-            <div>
-              <dt>Program &amp; Year</dt>
-              <dd>{[currentUser?.program, currentUser?.yearLevel].filter(Boolean).join(' · ') || '—'}</dd>
-            </div>
-            <div>
-              <dt>COR on File</dt>
-              <dd className="text-wrap-anywhere">{currentUser?.corFileName || 'Verified'}</dd>
-            </div>
-          </dl>
+          {myMemberships.length > 0 ? (
+            myMemberships.slice(0, 6).map((membership) => (
+              <article className="adviser-list-row" key={membership.id}>
+                <div>
+                  <strong>{membership.organizationName || `Organization #${membership.organizationId}`}</strong>
+                  <span>{membership.position || 'General Member'}</span>
+                  <small>
+                    {membership.status === 'PENDING'
+                      ? `Applied ${membership.applicationDate || 'Recently'}`
+                      : `Joined ${membership.approvedDate || membership.dateJoined || membership.applicationDate || 'Active'}`}
+                  </small>
+                </div>
+                <Badge tone={membership.status === 'ACTIVE' ? 'success' : 'warning'}>
+                  {membership.status === 'ACTIVE' ? 'MEMBER' : 'PENDING'}
+                </Badge>
+                <Link className="button button-secondary" to={`/student/organizations/${membership.organizationId}`}>
+                  View
+                </Link>
+              </article>
+            ))
+          ) : (
+            <EmptyState
+              description="You haven't joined or applied to any student organization yet. Browse accredited WMSU organizations to apply."
+              icon="users"
+              title="No organizations joined yet"
+            >
+              <Link className="button button-primary button-sm" to="/student/organizations">
+                Browse Organizations
+              </Link>
+            </EmptyState>
+          )}
         </Card>
 
-        <Card className="dashboard-panel">
-          <div className="dashboard-panel-header">
-            <h2>My Event Registrations</h2>
-            <Link className="button button-secondary button-sm" to="/events">
-              View All Events
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
+            <div>
+              <h2>My Activities &amp; Registrations</h2>
+              <p>Events you registered for and your attendance status.</p>
+            </div>
+            <Link to="/student/events">
+              View all <Icon name="arrow-right" size={12} />
             </Link>
           </div>
           {registrations.length > 0 ? (
-            <div className="dashboard-list">
-              {registrations.slice(0, 5).map((reg) => (
-                <Link className="dashboard-list-item" key={reg.id} to={`/events/${reg.eventId}`}>
-                  <div>
-                    <strong>{reg.eventTitle || `Event #${reg.eventId}`}</strong>
-                    <small>{reg.organizationName || 'Campus Event'}</small>
-                  </div>
-                  <Badge tone={reg.attendanceStatus === 'ATTENDED' ? 'success' : 'info'}>
-                    {reg.attendanceStatus === 'ATTENDED' ? 'Attended' : reg.status}
-                  </Badge>
+            registrations.slice(0, 6).map((reg) => (
+              <article className="adviser-list-row" key={reg.id}>
+                <div>
+                  <strong>{reg.eventTitle || `Event #${reg.eventId}`}</strong>
+                  <span>{reg.organizationName || 'Campus Event'}</span>
+                  {reg.eventDate && <small>{reg.eventDate}</small>}
+                </div>
+                <Badge tone={reg.attendanceStatus === 'ATTENDED' ? 'success' : 'info'}>
+                  {reg.attendanceStatus === 'ATTENDED' ? 'Attended' : reg.status || 'Registered'}
+                </Badge>
+                <Link className="button button-secondary" to={`/student/events/${reg.eventId}`}>
+                  View
                 </Link>
-              ))}
-            </div>
+              </article>
+            ))
           ) : (
             <EmptyState
-              description="Register for upcoming campus events to view your Event Pass and check-in status here."
+              description="Register for upcoming campus events to view your Event Pass and attendance history here."
               icon="calendar"
-              title="No event registrations yet"
+              title="No activities registered yet"
             >
-              <Link className="button button-primary button-sm" to="/events">
+              <Link className="button button-primary button-sm" to="/student/events">
                 Browse Campus Events
               </Link>
             </EmptyState>
           )}
+        </Card>
+
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
+            <div>
+              <h2>Upcoming Campus Events</h2>
+              <p>Published campus activities open for student participation.</p>
+            </div>
+            <Link to="/student/events">
+              Explore all <Icon name="arrow-right" size={12} />
+            </Link>
+          </div>
+          {events.length > 0 ? (
+            events.slice(0, 5).map((event) => (
+              <article className="adviser-list-row" key={event.id}>
+                <div>
+                  <strong>{event.title}</strong>
+                  <span>{event.organizationName || 'Campus Event'}</span>
+                  <small>{[event.date, event.venue || event.location].filter(Boolean).join(' · ')}</small>
+                </div>
+                <Badge tone="success">{event.status}</Badge>
+                <Link className="button button-secondary" to={`/student/events/${event.id}`}>
+                  View
+                </Link>
+              </article>
+            ))
+          ) : (
+            <EmptyState
+              description="Check back later for newly published university and organization activities."
+              icon="calendar"
+              title="No open campus events right now"
+            />
+          )}
+        </Card>
+
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
+            <div>
+              <h2>Student Profile &amp; Verification</h2>
+              <p>Verified WMSU student credentials on file.</p>
+            </div>
+            <Badge tone="success">COR VERIFIED</Badge>
+          </div>
+          {profileRows.map((row) => (
+            <article className="adviser-list-row" key={row.label}>
+              <div style={{ minWidth: 0 }}>
+                <small>{row.label}</small>
+                <strong className="text-wrap-anywhere">{row.value}</strong>
+              </div>
+            </article>
+          ))}
         </Card>
       </div>
     </div>

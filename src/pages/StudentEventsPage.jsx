@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import FilterSelect from '../components/ui/FilterSelect.jsx'
@@ -48,6 +48,10 @@ function EventDate({ date }) {
 }
 
 export default function StudentEventsPage() {
+  const { pathname } = useLocation()
+  const isStudentPortal = pathname.startsWith('/student')
+  const homePath = isStudentPortal ? '/student/dashboard' : '/'
+  const eventsBasePath = isStudentPortal ? '/student/events' : '/events'
   const outletCtx = useOutletContext() || {}
   const portalData = usePortalData()
   const { currentUser } = useAuth()
@@ -101,7 +105,7 @@ export default function StudentEventsPage() {
     <div className="student-events-page">
       <PageHeader
         breadcrumbs={[
-          { label: 'Home', to: '/' },
+          { label: isStudentPortal ? 'Student Dashboard' : 'Home', to: homePath },
           { label: 'Campus Events' },
         ]}
         description="Discover upcoming activities, participant slot limits, and programs organized across WMSU."
@@ -135,7 +139,7 @@ export default function StudentEventsPage() {
             const remaining = hasLimit ? Math.max((event.capacity || 0) - (event.registeredCount || 0), 0) : null
             return (
               <article className="campus-event-card" key={event.id} style={{ '--event-index': index }}>
-                <Link aria-label={`View event: ${event.title}`} className={`campus-event-card-link event-${event.color || 'crimson'}`} to={`/events/${event.id}`}>
+                <Link aria-label={`View event: ${event.title}`} className={`campus-event-card-link event-${event.color || 'crimson'}`} to={`${eventsBasePath}/${event.id}`}>
                   <div className="campus-event-card-top">
                     <EventDate date={event.date} />
                     <Badge tone="crimson">{event.category}</Badge>

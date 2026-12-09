@@ -730,6 +730,9 @@ export function PortalDataProvider({ children }) {
       const activeUserId = currentUser?.dbUserId ?? currentUser?.id ?? currentUser?.userId
       const notifsUrl = activeUserId ? `/api/notifications?user_id=${activeUserId}` : null
       const activeOrgId = currentUser?.organizationId || null
+      const canFetchAdminData = Boolean(
+        currentUser?.role === 'ADMIN' || currentUser?.isGlobalAdmin || currentUser?.isCoordinator
+      )
 
       const settingsPromise = fetch('/api/settings')
         .then(async (res) => {
@@ -784,11 +787,11 @@ export function PortalDataProvider({ children }) {
         fetch('/api/announcements').catch(() => null),
         fetch('/api/users').catch(() => null),
         notifsUrl ? fetch(notifsUrl).catch(() => null) : Promise.resolve(null),
-        fetch('/api/audit-logs').catch(() => null),
+        canFetchAdminData ? fetch('/api/audit-logs').catch(() => null) : Promise.resolve(null),
         fetch('/api/advisers').catch(() => null),
         fetch('/api/advisers/requests').catch(() => null),
-        fetch('/api/organizations/requests').catch(() => null),
-        fetch('/api/users/password-reset-requests').catch(() => null),
+        canFetchAdminData ? fetch('/api/organizations/requests').catch(() => null) : Promise.resolve(null),
+        canFetchAdminData ? fetch('/api/users/password-reset-requests').catch(() => null) : Promise.resolve(null),
         fetch('/api/academic/hierarchy').catch(() => null),
         settingsPromise,
         activeOrgId ? fetch(`/api/settings/organization/${activeOrgId}/preferences`).catch(() => null) : Promise.resolve(null),
@@ -820,7 +823,7 @@ export function PortalDataProvider({ children }) {
     } finally {
       setLoading(false)
     }
-  }, [currentUser?.id, currentUser?.dbUserId, currentUser?.userId, currentUser?.organizationId])
+  }, [currentUser?.id, currentUser?.dbUserId, currentUser?.userId, currentUser?.organizationId, currentUser?.role, currentUser?.isGlobalAdmin, currentUser?.isCoordinator])
 
   useEffect(() => {
     refreshPortalData()

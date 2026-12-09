@@ -120,11 +120,13 @@ export default function PortalLayout({ role }) {
     officerPermissions,
   }
 
-  const currentNotifications = role === 'Organization Officer'
-    ? sharedPortalData.officerNotifications
-    : role === 'Organization Adviser'
-      ? sharedPortalData.adviserNotifications
-      : sharedPortalData.adminNotifications
+  const currentNotifications = role === 'Student'
+    ? (sharedPortalData.notifications || []).filter((n) => !n.role || String(n.role).toUpperCase() === 'STUDENT')
+    : role === 'Organization Officer'
+      ? sharedPortalData.officerNotifications
+      : role === 'Organization Adviser'
+        ? sharedPortalData.adviserNotifications
+        : sharedPortalData.adminNotifications
 
   const roleNotifications = useMemo(() => {
     return (currentNotifications || []).map((n) => {
@@ -134,30 +136,47 @@ export default function PortalLayout({ role }) {
       let destination = navigation.notifications
       let canReview = false
 
-      if (rawType.includes('EVENT') && !rawType.includes('REGISTRATION')) {
+      if (rawType.includes('STUDENT') || rawType.includes('COR')) {
         destination = role === 'Student Affairs Admin'
-          ? '/admin/events'
-          : role === 'Organization Adviser'
-            ? '/adviser/events'
-            : '/officer/events'
+          ? '/admin/users'
+          : role === 'Student'
+            ? '/student/dashboard'
+            : navigation.notifications
+        if (role === 'Student Affairs Admin') {
+          canReview = true
+        }
+      } else if (rawType.includes('EVENT') && !rawType.includes('REGISTRATION')) {
+        destination = role === 'Student'
+          ? '/student/events'
+          : role === 'Student Affairs Admin'
+            ? '/admin/events'
+            : role === 'Organization Adviser'
+              ? '/adviser/events'
+              : '/officer/events'
       } else if (rawType.includes('ANNOUNCEMENT')) {
-        destination = role === 'Organization Officer'
-          ? '/officer/announcements'
-          : role === 'Organization Adviser'
-            ? '/adviser/dashboard'
-            : '/admin/dashboard'
+        destination = role === 'Student'
+          ? '/student/organizations'
+          : role === 'Organization Officer'
+            ? '/officer/announcements'
+            : role === 'Organization Adviser'
+              ? '/adviser/dashboard'
+              : '/admin/dashboard'
       } else if (rawType.includes('REGISTRATION') || rawType.includes('ATTENDANCE')) {
-        destination = role === 'Organization Officer'
-          ? '/officer/attendance'
-          : role === 'Organization Adviser'
-            ? '/adviser/events'
-            : '/admin/events'
+        destination = role === 'Student'
+          ? '/student/events'
+          : role === 'Organization Officer'
+            ? '/officer/attendance'
+            : role === 'Organization Adviser'
+              ? '/adviser/events'
+              : '/admin/events'
       } else if (rawType.includes('MEMBERSHIP')) {
-        destination = role === 'Organization Officer'
-          ? '/officer/membership-requests'
-          : role === 'Organization Adviser'
-            ? '/adviser/organizations'
-            : '/admin/users'
+        destination = role === 'Student'
+          ? '/student/organizations'
+          : role === 'Organization Officer'
+            ? '/officer/membership-requests'
+            : role === 'Organization Adviser'
+              ? '/adviser/organizations'
+              : '/admin/users'
       } else if (rawType.includes('DOCUMENT')) {
         destination = role === 'Organization Officer'
           ? '/officer/documents'

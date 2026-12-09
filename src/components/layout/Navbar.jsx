@@ -6,6 +6,7 @@
  * and logout confirmation modal.
  */
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth.js'
 import Button from '../ui/Button.jsx'
@@ -14,9 +15,9 @@ import Modal from '../ui/Modal.jsx'
 import WmsuLogo from '../ui/WmsuLogo.jsx'
 import { formatDisplayName } from '../../data/displayName.js'
 
-function Brand() {
+function Brand({ to = '/' }) {
   return (
-    <Link aria-label="UNIDOS home" className="brand" to="/">
+    <Link aria-label="UNIDOS portal home" className="brand" to={to}>
       <WmsuLogo className="brand-seal" />
       <span className="brand-copy">
         <strong>UNIDOS</strong>
@@ -150,61 +151,68 @@ function NotificationPopover({
           </span>
         )}
       </button>
-      {open && (
-        <>
-          <button aria-label={`Close ${title.toLowerCase()}`} className="notification-popover-backdrop" onClick={() => setOpenAtPath(null)} type="button" />
-          <section aria-label={title} aria-modal={isCompactViewport} className="notification-popover" ref={dialogRef} role="dialog" tabIndex={-1}>
-            <div aria-hidden="true" className="notification-sheet-handle" />
-            <header className="notification-popover-header">
-              <h2>{title}</h2>
-              <div>
-                <Link aria-label={`Open full ${title.toLowerCase()} page`} className="icon-button notification-open-page" onClick={() => setOpenAtPath(null)} to={notificationLink}>
-                  <Icon name="arrow-right" size={17} />
-                </Link>
-                <button aria-expanded={moreOpen} aria-label="More notification options" className="icon-button notification-more" onClick={() => setMoreOpen((current) => !current)} type="button">•••</button>
-                {moreOpen && <button className="notification-mark-all" onClick={() => { onMarkAllNotificationsRead(); setMoreOpen(false) }} type="button">Mark all as read</button>}
+      {open && (() => {
+        const popoverContent = (
+          <>
+            <button aria-label={`Close ${title.toLowerCase()}`} className="notification-popover-backdrop" onClick={() => setOpenAtPath(null)} type="button" />
+            <section aria-label={title} aria-modal={isCompactViewport} className="notification-popover" ref={dialogRef} role="dialog" tabIndex={-1}>
+              <div aria-hidden="true" className="notification-sheet-handle" />
+              <header className="notification-popover-header">
+                <h2>{title}</h2>
+                <div>
+                  <Link aria-label={`Open full ${title.toLowerCase()} page`} className="icon-button notification-open-page" onClick={() => setOpenAtPath(null)} to={notificationLink}>
+                    <Icon name="arrow-right" size={17} />
+                  </Link>
+                  <button aria-expanded={moreOpen} aria-label="More notification options" className="icon-button notification-more" onClick={() => setMoreOpen((current) => !current)} type="button">•••</button>
+                  {moreOpen && <button className="notification-mark-all" onClick={() => { onMarkAllNotificationsRead(); setMoreOpen(false) }} type="button">Mark all as read</button>}
+                </div>
+              </header>
+              <div aria-label="Notifications filter" className="notification-tabs" role="group">
+                {['All', 'Unread'].map((tab) => (
+                  <button aria-pressed={filter === tab} className={filter === tab ? 'is-selected' : ''} key={tab} onClick={() => setFilter(tab)} type="button">{tab}</button>
+                ))}
               </div>
-            </header>
-            <div aria-label="Notifications filter" className="notification-tabs" role="group">
-              {['All', 'Unread'].map((tab) => (
-                <button aria-pressed={filter === tab} className={filter === tab ? 'is-selected' : ''} key={tab} onClick={() => setFilter(tab)} type="button">{tab}</button>
-              ))}
-            </div>
-            {notifications.length > 0 && filteredItems.length > 0 ? (
-              <div className="notification-popover-list">
-                {filter === 'All' ? (
-                  <>
-                    {filteredItems.some((item) => !item.read) && <>
-                      <p className="notification-group-label">New</p>
-                      {filteredItems.filter((item) => !item.read).map(renderItem)}
-                    </>}
-                    {filteredItems.some((item) => item.read) && <>
-                      <p className="notification-group-label">Earlier</p>
-                      {filteredItems.filter((item) => item.read).map(renderItem)}
-                    </>}
-                  </>
-                ) : (
-                  <>
-                    <p className="notification-group-label">{filter}</p>
-                    {filteredItems.map(renderItem)}
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="notification-empty">
-                <span aria-hidden="true">✓</span>
-                <strong>You’re all caught up</strong>
-                <p>{filter === 'Unread' ? 'There are no unread updates right now.' : 'New updates will appear here.'}</p>
-              </div>
-            )}
-            <Link className="notification-popover-footer" onClick={() => setOpenAtPath(null)} to={notificationLink}>
-              {role === 'Organization Adviser' || role === 'Student Affairs Admin'
-                ? 'Open Approval Center'
-                : 'View announcements'}
-            </Link>
-          </section>
-        </>
-      )}
+              {notifications.length > 0 && filteredItems.length > 0 ? (
+                <div className="notification-popover-list">
+                  {filter === 'All' ? (
+                    <>
+                      {filteredItems.some((item) => !item.read) && <>
+                        <p className="notification-group-label">New</p>
+                        {filteredItems.filter((item) => !item.read).map(renderItem)}
+                      </>}
+                      {filteredItems.some((item) => item.read) && <>
+                        <p className="notification-group-label">Earlier</p>
+                        {filteredItems.filter((item) => item.read).map(renderItem)}
+                      </>}
+                    </>
+                  ) : (
+                    <>
+                      <p className="notification-group-label">{filter}</p>
+                      {filteredItems.map(renderItem)}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="notification-empty">
+                  <span aria-hidden="true">✓</span>
+                  <strong>You’re all caught up</strong>
+                  <p>{filter === 'Unread' ? 'There are no unread updates right now.' : 'New updates will appear here.'}</p>
+                </div>
+              )}
+              <Link className="notification-popover-footer" onClick={() => setOpenAtPath(null)} to={notificationLink}>
+                {role === 'Organization Adviser' || role === 'Student Affairs Admin'
+                  ? 'Open Approval Center'
+                  : role === 'Student'
+                    ? 'View Campus Events'
+                    : 'View announcements'}
+              </Link>
+            </section>
+          </>
+        )
+        return isCompactViewport && typeof document !== 'undefined'
+          ? createPortal(popoverContent, document.body)
+          : popoverContent
+      })()}
     </div>
   )
 }
@@ -229,11 +237,21 @@ export default function Navbar({
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
-  const roleLabel = role === 'Organization Officer'
-    ? (officerPositionLabel ? `UNIDOS Officer · ${officerPositionLabel}` : 'UNIDOS Organization Officer')
-    : role === 'Organization Adviser'
-      ? (currentUser?.isCoordinator ? 'UNIDOS Adviser & Coordinator' : 'UNIDOS Adviser Portal')
-      : 'UNIDOS Global Admin'
+  const roleLabel = role === 'Student'
+    ? 'UNIDOS Student Portal'
+    : role === 'Organization Officer'
+      ? (officerPositionLabel ? `UNIDOS Officer · ${officerPositionLabel}` : 'UNIDOS Organization Officer')
+      : role === 'Organization Adviser'
+        ? (currentUser?.isCoordinator ? 'UNIDOS Adviser & Coordinator' : 'UNIDOS Adviser Portal')
+        : 'UNIDOS Global Admin'
+
+  const portalHome = role === 'Student'
+    ? '/student/dashboard'
+    : role === 'Organization Officer'
+      ? '/officer/dashboard'
+      : role === 'Organization Adviser'
+        ? '/adviser/dashboard'
+        : '/admin/dashboard'
 
   const isGlobalAdmin = Boolean(currentUser?.isGlobalAdmin || currentUser?.role === 'ADMIN')
   const isCoordinator = Boolean(currentUser?.isCoordinator)
@@ -280,15 +298,12 @@ export default function Navbar({
         >
           <Icon className="topbar-icon" name={isMenuOpen ? 'close' : 'menu'} size={20} />
         </button>
-        <Brand />
+        <Brand to={portalHome} />
         <span className="topbar-role">{roleLabel}</span>
       </div>
       <div className="topbar-actions">
         <span className="topbar-user-name">{formatDisplayName(currentUser)}</span>
         <div className="topbar-switchers">
-          <Link className="portal-switcher" to="/organizations">
-            Directory
-          </Link>
           {isGlobalAdmin && role !== 'Student Affairs Admin' && (
             <button
               className="portal-switcher"

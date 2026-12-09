@@ -9795,20 +9795,24 @@ td[data-order] {
 @media (max-width: 640px) {
   .topbar {
     flex-wrap: nowrap;
+    justify-content: space-between;
     gap: 8px;
     padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
   }
 
   .topbar-start {
+    order: 1;
     min-width: 0;
     flex: 1 1 auto;
   }
 
   .topbar-actions {
+    order: 2;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     flex: 0 0 auto;
+    margin-left: auto;
   }
 
   .topbar-user-name,
@@ -10001,5 +10005,171 @@ td[data-order] {
   .auth-registration-progress > span > span {
     min-width: 0;
     overflow-wrap: break-word;
+  }
+}
+
+.directory-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border, #eadde2);
+}
+
+.directory-pagination-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.directory-pagination-ellipsis {
+  padding: 0 4px;
+  color: var(--muted, #6e5b63);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .directory-pagination {
+    justify-content: center;
+  }
+}
+
+/* Global vertical-only page scroll & strict no-horizontal-overflow guard */
+html {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+body,
+#root,
+.app-shell,
+.portal-layout,
+.portal-body,
+.portal-main,
+.public-page,
+.public-main {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.topbar {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.student-organizations-page,
+.student-events-page,
+.student-page,
+.event-details-page,
+.adviser-page,
+.organization-directory-grid,
+.organization-directory-card,
+.campus-events-grid,
+.adviser-stat-grid,
+.adviser-dashboard-columns,
+.adviser-panel,
+.adviser-list-row,
+.directory-toolbar,
+.directory-pagination,
+.page-header,
+.breadcrumb-nav {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    width: 100%;
+    max-width: 100%;
+    padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+    gap: 6px;
+    overflow: visible;
+  }
+
+  .topbar-start {
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 6px;
+    overflow: hidden;
+  }
+
+  .topbar-start .brand {
+    min-width: 0;
+    max-width: 100%;
+    gap: 6px;
+    overflow: hidden;
+  }
+
+  .topbar .brand-seal {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+  }
+
+  .topbar-start .brand-copy {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .topbar-start .brand-copy strong {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .topbar-start .brand-copy span,
+  .topbar-role {
+    display: none;
+  }
+
+  .topbar-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .topbar-utilities {
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
+  .topbar .mobile-menu-button,
+  .topbar-utilities .icon-button,
+  .topbar-actions .profile-link {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+    flex: 0 0 38px;
+  }
+
+  .topbar-utilities .topbar-logout,
+  .topbar .topbar-logout {
+    width: auto;
+    min-width: 0;
+    min-height: 38px;
+    height: 38px;
+    padding: 0 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .organization-directory-grid,
+  .campus-events-grid,
+  .adviser-dashboard-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .adviser-list-row {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }

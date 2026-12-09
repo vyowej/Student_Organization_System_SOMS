@@ -4,8 +4,8 @@
  * Public Organizations Directory (`/organizations`) — full accredited organization
  * directory with live search, category filter, and dynamic active counter.
  */
-import { useMemo, useState } from 'react'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useOutletContext, useSearchParams } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import FilterSelect from '../components/ui/FilterSelect.jsx'
@@ -17,7 +17,34 @@ import { organizationCategories, studentOrganizations } from '../data/studentEve
 
 const EMPTY_ORGANIZATIONS = []
 
+function getDirectoryPageSize() {
+  if (typeof window === 'undefined') return 10
+  if (window.innerWidth <= 640) return 4
+  if (window.innerWidth < 1024) return 6
+  return 10
+}
+
+function getVisiblePageNumbers(currentPage, totalPages) {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, idx) => idx + 1)
+  }
+  const pages = new Set([1, totalPages, currentPage - 1, currentPage, currentPage + 1])
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b)
+  const result = []
+  sorted.forEach((page, index) => {
+    if (index > 0 && page - sorted[index - 1] > 1) {
+      result.push('ellipsis')
+    }
+    result.push(page)
+  })
+  return result
+}
+
 export default function StudentOrganizationsPage() {
+  const { pathname } = useLocation()
+  const isStudentPortal = pathname.startsWith('/student')
+  const homePath = isStudentPortal ? '/student/dashboard' : '/'
+  const orgsBasePath = isStudentPortal ? '/student/organizations' : '/organizations'
   const outletContext = useOutletContext() || {}
   const portalData = usePortalData()
   const adminOrganizations = outletContext.adminOrganizations || portalData?.adminOrganizations || EMPTY_ORGANIZATIONS
@@ -29,11 +56,23 @@ export default function StudentOrganizationsPage() {
   const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery)
   const [search, setSearch] = useState(urlQuery)
   const [category, setCategory] = useState('All')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(getDirectoryPageSize)
 
   if (urlQuery !== prevUrlQuery) {
     setPrevUrlQuery(urlQuery)
     setSearch(urlQuery)
+    setCurrentPage(1)
   }
+
+  useEffect(() => {
+    const handleResize = () => {
+      const nextSize = getDirectoryPageSize()
+      setPageSize((prev) => (prev === nextSize ? prev : nextSize))
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
   const visibleOrganizations = useMemo(() => {
     const currentOrganizations = new Map(studentOrganizations.map((organization) => [organization.id, organization]))
@@ -62,11 +101,33 @@ export default function StudentOrganizationsPage() {
     })
   }, [category, search, visibleOrganizations])
 
+  const totalPages = Math.max(1, Math.ceil(filteredOrganizations.length / pageSize))
+  const safePage = Math.min(currentPage, totalPages)
+  const startIndex = (safePage - 1) * pageSize
+  const paginatedOrganizations = filteredOrganizations.slice(startIndex, startIndex + pageSize)
+  const visiblePageNumbers = getVisiblePageNumbers(safePage, totalPages)
+
+  function handleSearchChange(value) {
+    setSearch(value)
+    setCurrentPage(1)
+  }
+
+  function handleCategoryChange(value) {
+    setCategory(value)
+    setCurrentPage(1)
+  }
+
+  function handlePageChange(nextPage) {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage))
+    setCurrentPage(clamped)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   return (
     <div className="student-organizations-page">
       <PageHeader
         breadcrumbs={[
-          { label: 'Home', to: '/' },
+          { label: isStudentPortal ? 'Student Dashboard' : 'Home', to: homePath },
           { label: 'Organizations Directory' },
         ]}
         description="Browse all accredited university, college, and departmental organizations across WMSU."
@@ -76,24 +137,45 @@ export default function StudentOrganizationsPage() {
       <div className="directory-toolbar">
         <SearchBar
           label="Search organizations"
-          onChange={setSearch}
+          onChange={handleSearchChange}
           placeholder="Search organizations or colleges…"
           value={search}
         />
-        <FilterSelect label="Category" onChange={setCategory} options={categoryOptions} value={category} />
+        <FilterSelect label="Category" onChange={handleCategoryChange} options={categoryOptions} value={category} />
         {(category !== 'All' || search) && (
-          <button className="directory-toolbar-reset" onClick={() => { setCategory('All'); setSearch('') }} type="button">Clear</button>
+          <button
+            className="directory-toolbar-reset"
+            onClick={() => {
+              setCategory('All')
+              setSearch('')
+              setCurrentPage(1)
+            }}
+            type="button"
+          >
+            Clear
+          </button>
         )}
       </div>
 
       <div aria-live="polite" className="organization-results-label">
-        <strong>{filteredOrganizations.length}</strong> active {filteredOrganizations.length === 1 ? 'organization' : 'organizations'}
+        {filteredOrganizations.length > 0 ? (
+          <>
+            Showing <strong>{startIndex + 1}–{Math.min(startIndex + pageSize, filteredOrganizations.length)}</strong> of{' '}
+            <strong>{filteredOrganizations.length}</strong> active{' '}
+            {filteredOrganizations.length === 1 ? 'organization' : 'organizations'} ({pageSize} per page)
+          </>
+        ) : (
+          <>
+            <strong>0</strong> active organizations
+          </>
+        )}
         {visibleOrganizations.length !== filteredOrganizations.length ? ` (of ${visibleOrganizations.length} total)` : ''}
       </div>
 
       {filteredOrganizations.length > 0 ? (
-        <div className="organization-directory-grid">
-          {filteredOrganizations.map((organization, index) => (
+        <>
+          <div className="organization-directory-grid">
+            {paginatedOrganizations.map((organization, index) => (
             <article className="organization-directory-card" key={organization.id} style={{ '--organization-index': index }}>
               <div className="organization-card-heading">
                 <div aria-hidden="true" className={`organization-directory-avatar organization-avatar-${organization.color || 'crimson'}`}>
@@ -118,12 +200,51 @@ export default function StudentOrganizationsPage() {
                 <span><small>Faculty adviser</small><strong>{organization.adviser}</strong></span>
                 <span><small>Active officers</small><strong>{organization.activeMembers ?? organization.memberCount ?? 0}</strong></span>
               </div>
-              <Link className="button button-secondary organization-view-button" to={`/organizations/${organization.id}`}>
+              <Link className="button button-secondary organization-view-button" to={`${orgsBasePath}/${organization.id}`}>
                 View Organization <Icon name="arrow-right" size={13} />
               </Link>
             </article>
-          ))}
-        </div>
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <nav aria-label="Organizations directory pages" className="directory-pagination">
+              <button
+                className="button button-secondary button-sm"
+                disabled={safePage <= 1}
+                onClick={() => handlePageChange(safePage - 1)}
+                type="button"
+              >
+                <Icon name="chevron-left" size={14} /> Previous
+              </button>
+              <div className="directory-pagination-pages">
+                {visiblePageNumbers.map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span className="directory-pagination-ellipsis" key={`ellipsis-${idx}`}>…</span>
+                  ) : (
+                    <button
+                      aria-current={item === safePage ? 'page' : undefined}
+                      className={`button button-sm ${item === safePage ? 'button-primary' : 'button-secondary'}`}
+                      key={item}
+                      onClick={() => handlePageChange(item)}
+                      type="button"
+                    >
+                      {item}
+                    </button>
+                  ),
+                )}
+              </div>
+              <button
+                className="button button-secondary button-sm"
+                disabled={safePage >= totalPages}
+                onClick={() => handlePageChange(safePage + 1)}
+                type="button"
+              >
+                Next <Icon name="arrow-right" size={14} />
+              </button>
+            </nav>
+          )}
+        </>
       ) : (
         <EmptyState
           description="Try another search term or choose a different category."

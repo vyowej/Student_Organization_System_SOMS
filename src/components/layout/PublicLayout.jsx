@@ -10,6 +10,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import WmsuLogo from '../ui/WmsuLogo.jsx'
 import { useAuth } from '../../context/useAuth.js'
 import { dashboardByRole } from '../../data/navigation.js'
+import { resolveUserLandingPath } from '../../data/orgWorkspace.js'
 
 const publicLinks = [
   { label: 'Home', to: '/' },
@@ -36,7 +37,7 @@ export default function PublicLayout() {
   const [activeSection, setActiveSection] = useState('')
   const navbarRef = useRef(null)
 
-  const userDashboard = dashboardByRole[currentUser?.role] || '/officer/dashboard'
+  const userDashboard = resolveUserLandingPath(currentUser, dashboardByRole)
   const pendingAnchorRef = useRef('')
   const locationKey = `${location.pathname}${location.hash}`
   const menuOpen = openMenuLocation === locationKey
@@ -219,7 +220,8 @@ export default function PublicLayout() {
             const effectiveActiveSection = location.pathname === '/' ? activeSection : ''
             const isHome = !sectionId && index === 0 && location.pathname === '/' && !location.hash && !effectiveActiveSection
             const isDirectoryMatch = !sectionId && item.to !== '/' && location.pathname.startsWith(item.to)
-            const isActive = sectionId ? effectiveActiveSection === sectionId : (isHome || isDirectoryMatch)
+            const isEventsMatch = sectionId === 'events' && location.pathname.startsWith('/events')
+            const isActive = sectionId ? (effectiveActiveSection === sectionId || isEventsMatch) : (isHome || isDirectoryMatch)
 
             return (
               <Link

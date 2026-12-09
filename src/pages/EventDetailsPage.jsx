@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useOutletContext, useParams } from 'react-router-dom'
+import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import EventPassCard from '../components/attendance/EventPassCard.jsx'
 import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
@@ -65,6 +65,11 @@ const stateTone = {
 
 export default function EventDetailsPage() {
   const { id } = useParams()
+  const { pathname } = useLocation()
+  const isStudentPortal = pathname.startsWith('/student')
+  const homePath = isStudentPortal ? '/student/dashboard' : '/'
+  const orgsBasePath = isStudentPortal ? '/student/organizations' : '/organizations'
+  const eventsBasePath = isStudentPortal ? '/student/events' : '/events'
   const outletCtx = useOutletContext() || {}
   const portalData = usePortalData()
   const { currentUser } = useAuth()
@@ -134,8 +139,8 @@ export default function EventDetailsPage() {
       <div className="event-details-page">
         <PageHeader
           breadcrumbs={[
-            { label: 'Home', to: '/' },
-            { label: 'Campus Events', to: '/events' },
+            { label: isStudentPortal ? 'Student Dashboard' : 'Home', to: homePath },
+            { label: 'Campus Events', to: eventsBasePath },
             { label: 'Loading event' },
           ]}
           description="Loading event schedule, capacity, and registration status."
@@ -153,8 +158,8 @@ export default function EventDetailsPage() {
       <div className="event-details-page">
         <PageHeader
           breadcrumbs={[
-            { label: 'Home', to: '/' },
-            { label: 'Campus Events', to: '/events' },
+            { label: isStudentPortal ? 'Student Dashboard' : 'Home', to: homePath },
+            { label: 'Campus Events', to: eventsBasePath },
             { label: 'Event not found' },
           ]}
           description="The event may have been removed or the link may be incorrect."
@@ -162,7 +167,7 @@ export default function EventDetailsPage() {
         />
         <Card className="event-not-found">
           <p>We could not find that event in the current directory.</p>
-          <Link className="button button-primary" to="/events">Explore all events</Link>
+          <Link className="button button-primary" to={eventsBasePath}>Explore all events</Link>
         </Card>
       </div>
     )
@@ -323,8 +328,8 @@ export default function EventDetailsPage() {
     <div className="event-details-page">
       <PageHeader
         breadcrumbs={[
-          { label: 'Home', to: '/' },
-          { label: 'Campus Events', to: '/events' },
+          { label: isStudentPortal ? 'Student Dashboard' : 'Home', to: homePath },
+          { label: 'Campus Events', to: eventsBasePath },
           { label: event.title },
         ]}
         description="Event schedule, participant limit, and registration status."
@@ -341,7 +346,7 @@ export default function EventDetailsPage() {
             <div>
               <Badge tone={stateTone[registrationState] || 'neutral'}>{displayStatus}</Badge>
               <p className="event-details-organization">
-                Organized by <Link to={`/organizations/${event.organizationId}`}>{event.organizationName}</Link>
+                Organized by <Link to={`${orgsBasePath}/${event.organizationId}`}>{event.organizationName}</Link>
               </p>
             </div>
             <div className="event-registration-actions">
@@ -468,7 +473,7 @@ export default function EventDetailsPage() {
 
             <section className="event-info-section event-organizer-section">
               <h3>Organized By</h3>
-              <Link to={`/organizations/${event.organizationId}`}>{event.organizationName} <Icon name="arrow-right" size={13} /></Link>
+              <Link to={`${orgsBasePath}/${event.organizationId}`}>{event.organizationName} <Icon name="arrow-right" size={13} /></Link>
             </section>
 
             <section className="event-info-section">
@@ -481,7 +486,7 @@ export default function EventDetailsPage() {
             </section>
           </div>
 
-          <Link className="event-back-link" to="/events">
+          <Link className="event-back-link" to={eventsBasePath}>
             <Icon name="arrow-left" size={14} style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: '6px' }} /> Explore all events
           </Link>
         </div>
