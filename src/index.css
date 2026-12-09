@@ -38,13 +38,11 @@
 
 html {
   scroll-behavior: smooth;
-  overflow-x: clip;
 }
 
 body {
   min-height: 100dvh;
   margin: 0;
-  overflow-x: clip;
 }
 
 img,

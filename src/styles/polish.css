@@ -352,9 +352,9 @@ table.dataTable.no-footer { border-bottom: 0; }
   stroke-linecap: round;
   stroke-width: 1.8;
 }
-/* Burger only exists below the breakpoint where the inline links collapse (App.css: 1050px).
+/* Burger only exists below the breakpoint where the inline links collapse (App.css: 1024px).
    Forcing it visible on desktop made it a dead button. */
-@media (max-width: 1050px) {
+@media (max-width: 1024px) {
   .public-menu-toggle { display: inline-grid; place-items: center; }
 }
 
@@ -1310,8 +1310,6 @@ table.dataTable.no-footer { border-bottom: 0; }
 .officer-member-table-wrap::-webkit-scrollbar-thumb:hover {
   background: #ad9ba4;
 }
-.data-table-wrap.using-datatables,
-.officer-member-table-wrap.using-datatables { overflow: visible; }
 div.dt-container { max-width: 100%; }
 div.dt-container .dt-layout-row { max-width: 100%; }
 div.dt-container .dt-layout-table,

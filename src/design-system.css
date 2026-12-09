@@ -2337,7 +2337,7 @@ body,
   }
 }
 
-@media (min-width: 1051px) {
+@media (min-width: 1025px) {
   .public-menu-toggle {
     display: none;
   }
@@ -2560,7 +2560,9 @@ body,
   .officer-member-table {
     min-width: 680px;
   }
+}
 
+@media (min-width: 769px) and (max-width: 1024px) {
   .data-table th:first-child,
   .data-table td:first-child {
     position: sticky;
@@ -3314,11 +3316,18 @@ html {
     top: auto;
     right: 0;
     bottom: 0;
-    width: 640px;
-    min-width: 640px;
-    height: 480px;
-    min-height: 480px;
+    width: min(100%, 640px);
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 4 / 3;
     pointer-events: none;
+  }
+
+  @media (max-width: 768px) {
+    .hero-art {
+      display: none;
+    }
   }
 
   .hero-art::before,
@@ -3485,11 +3494,18 @@ html {
     top: auto;
     right: 0;
     bottom: 0;
-    width: 640px;
-    min-width: 640px;
-    height: 480px;
-    min-height: 480px;
+    width: min(100%, 640px);
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 4 / 3;
     pointer-events: none;
+  }
+
+  @media (max-width: 768px) {
+    .hero-art {
+      display: none;
+    }
   }
 
   .hero-art::before,
@@ -3976,7 +3992,7 @@ html {
   }
 }
 
-@media (min-width: 1051px) {
+@media (min-width: 1025px) {
   .landing-hero,
   .landing-section {
     box-sizing: border-box;
@@ -4610,11 +4626,18 @@ html {
     top: auto;
     right: 0;
     bottom: 0;
-    width: 640px;
-    min-width: 640px;
-    height: 480px;
-    min-height: 480px;
+    width: min(100%, 640px);
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 4 / 3;
     pointer-events: none;
+  }
+
+  @media (max-width: 768px) {
+    .hero-art {
+      display: none;
+    }
   }
 
   .hero-art::before,
@@ -6273,7 +6296,7 @@ div.dt-container div.dt-layout-row.dt-layout-table {
 }
 
 /* Mobile navbar drawer active pill without desktop underline bar */
-@media (max-width: 1050px) {
+@media (max-width: 1024px) {
   .public-links a:not(.button)::after {
     display: none;
   }
@@ -6341,7 +6364,7 @@ div.dt-container div.dt-layout-row.dt-layout-table {
 }
 
 /* Adaptive card grid columns when fewer than 4 items exist */
-@media (min-width: 1051px) {
+@media (min-width: 1025px) {
   .event-grid:has(> :only-child),
   .leader-grid:has(> :only-child) {
     grid-template-columns: minmax(0, 420px);
@@ -6358,7 +6381,7 @@ div.dt-container div.dt-layout-row.dt-layout-table {
   }
 }
 
-@media (min-width: 720px) and (max-width: 1050px) {
+@media (min-width: 720px) and (max-width: 1024px) {
   .leader-grid:has(> :nth-child(3):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -6426,7 +6449,7 @@ div.dt-container div.dt-layout-row.dt-layout-table {
   }
 }
 
-@media (min-width: 641px) and (max-width: 1050px) {
+@media (min-width: 641px) and (max-width: 1024px) {
   .footer-main {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 28px 24px;
@@ -7076,7 +7099,7 @@ table.dataTable td.dt-type-numeric {
   display: none;
 }
 
-@media (min-width: 1051px) {
+@media (min-width: 1025px) {
   .auth-card {
     max-height: none;
     overflow-y: visible;
@@ -7206,7 +7229,7 @@ table.dataTable td.dt-type-numeric {
   display: none !important;
 }
 
-@media (min-width: 1051px) {
+@media (min-width: 1025px) {
   .auth-card {
     padding: 24px clamp(26px, 3.5vw, 44px);
   }
@@ -7318,14 +7341,14 @@ div.dt-container .dt-layout-cell {
 
 .data-table-wrap.using-datatables,
 .officer-member-table-wrap.using-datatables {
-  overflow-x: hidden;
+  max-width: 100%;
 }
 
 div.dt-container .dt-layout-row:has(> .dt-layout-cell > table) {
   display: block;
   width: 100%;
   max-width: 100%;
-  overflow-x: visible;
+  overflow: visible;
 }
 
 div.dt-container .dt-layout-cell.dt-layout-full,
@@ -7335,6 +7358,26 @@ div.dt-container .dt-layout-cell.dt-layout-table {
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  .data-table th.cell-sticky,
+  .data-table td.cell-sticky,
+  .officer-member-table th.cell-sticky,
+  .officer-member-table td.cell-sticky,
+  .data-table th:first-child,
+  .data-table td:first-child {
+    position: static;
+    left: auto;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 640px) {
+  div.dt-container .dt-layout-cell.dt-layout-full,
+  div.dt-container .dt-layout-cell.dt-layout-table {
+    overflow-x: visible;
+  }
 }
 
 @media (min-width: 769px) {
@@ -8440,7 +8483,7 @@ div.dt-container .dt-layout-cell.dt-layout-table {
 }
 
 /* Ensure tall 2-step registration cards remain comfortably scrollable on desktop */
-@media (min-width: 1051px) {
+@media (min-width: 1025px) {
   .auth-card.auth-card-register,
   .auth-card.auth-card-forgot-password {
     max-height: 100%;
@@ -9740,4 +9783,141 @@ td[data-order] {
   .event-card:hover {
     transform: none;
   }
+}
+
+/* ==========================================================================
+   Phase 2: Compact Mobile Topbar, Drawer Switchers & Notification Scroll
+   ========================================================================== */
+.sidebar-mobile-context {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  }
+
+  .topbar-start {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .topbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+
+  .topbar-user-name,
+  .topbar-switchers {
+    display: none;
+  }
+
+  .topbar-utilities {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .topbar-logout {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .sidebar-mobile-context {
+    display: grid;
+    gap: 10px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    background: #faf7f8;
+    border-radius: 10px;
+  }
+
+  .sidebar-mobile-user {
+    display: grid;
+    gap: 2px;
+  }
+
+  .sidebar-mobile-user strong {
+    font-size: 14px;
+    color: var(--text);
+  }
+
+  .sidebar-mobile-user span {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .sidebar-mobile-switchers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .sidebar-mobile-switchers .portal-switcher {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .notification-popover {
+    max-height: calc(100dvh - var(--topbar-height, 64px) - 16px - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* ==========================================================================
+   Phase 3: 44px Touch Targets & Single-Scroll Safe-Area Modals / Auth Cards
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .public-menu-toggle,
+  .topbar .mobile-menu-button,
+  .topbar .icon-button,
+  .portal-switcher,
+  .category-filter,
+  .auth-card .button[type="submit"],
+  .auth-card button[aria-label*="password"],
+  .auth-card button[title*="password"] {
+    min-height: 44px;
+  }
+
+  .public-menu-toggle,
+  .topbar .mobile-menu-button,
+  .topbar .icon-button,
+  .auth-card button[aria-label*="password"],
+  .auth-card button[title*="password"] {
+    min-width: 44px;
+  }
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+.modal-content {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+
+.auth-card {
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

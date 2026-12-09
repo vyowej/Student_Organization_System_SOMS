@@ -237,8 +237,12 @@ export default function PortalLayout({ role }) {
           />
         )}
         <Sidebar
+          activeOrganizationId={activeOrganizationId}
           notificationCount={unreadNotificationCount}
+          officerPositionLabel={role === 'Organization Officer' ? officerPermissions.shortLabel : ''}
           onNavigate={() => setMenuOpen(false)}
+          onSelectOrganization={(orgId) => setActiveRole('OFFICER', orgId)}
+          organizations={sharedPortalData.adminOrganizations || []}
           pages={navigation.pages}
           role={role}
         />

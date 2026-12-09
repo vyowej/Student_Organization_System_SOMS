@@ -200,6 +200,16 @@
   white-space: nowrap;
 }
 .officer-member-row-actions .button { min-height: 34px; padding: 0 12px; font-size: 12px; }
+@media (max-width: 640px) {
+  .officer-member-row-actions {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .officer-member-row-actions .button {
+    min-height: 44px;
+    flex: 1 1 calc(50% - 6px);
+  }
+}
 
 /* ---------- Phone: the long brand subtitle used to wrap onto 5 lines ---------- */
 @media (max-width: 640px) {

@@ -4514,7 +4514,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 1050px) {
+@media (max-width: 1024px) {
   .public-navbar {
     padding-right: var(--layout-gutter);
     padding-left: var(--layout-gutter);
@@ -4542,6 +4542,9 @@
 
   .public-links-open {
     display: grid;
+    max-height: calc(100dvh - var(--nav-h, 72px) - env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .public-links a {
@@ -4743,9 +4746,9 @@
   }
 
   .category-filter {
-    min-height: 32px;
-    padding: 0 10px;
-    font-size: 12px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
   }
 
   .organization-grid {
