@@ -446,7 +446,7 @@ function normalizeUser(row) {
     email: row.email || '',
     role: formatRoleLabel(row.role),
     rawRole: row.role === 'STUDENT' ? 'OFFICER' : (row.role || 'OFFICER'),
-    isCoordinator: Boolean(row.is_coordinator || row.isCoordinator || String(row.email || '').toLowerCase() === 'marjorie.rojas@wmsu.edu.ph'),
+    isCoordinator: Boolean(row.is_coordinator || row.isCoordinator),
     corFileName: row.cor_file_name || row.corFileName || '',
     hasCor: Boolean(row.has_cor || row.hasCor),
     status: row.status || 'ACTIVE',

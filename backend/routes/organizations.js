@@ -19,6 +19,7 @@ const {
   resolveActorContext,
   requireOfficerPermission,
 } = require('../officerPermissions');
+const { requireAuth, requireAdmin, requireAdviserOrAdmin } = require('../auth');
 
 const VALID_ORG_TYPES = [
   'STUDENT_COUNCIL',
@@ -184,7 +185,7 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/organizations/requests — List organization governance / deactivation requests
-router.get('/requests', async (req, res) => {
+router.get('/requests', requireAdviserOrAdmin, async (req, res) => {
   try {
     const { organization_id, status } = req.query;
     let queryText = `
@@ -222,7 +223,7 @@ router.get('/requests', async (req, res) => {
 });
 
 // POST /api/organizations/:id/requests — Submit a governance / deactivation request for approval
-router.post('/:id/requests', async (req, res) => {
+router.post('/:id/requests', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const { request_type, requested_by, reason } = req.body || {};
@@ -298,7 +299,7 @@ router.post('/:id/requests', async (req, res) => {
 });
 
 // PUT /api/organizations/requests/:requestId/review — Approve or reject a deactivation/governance request
-router.put('/requests/:requestId/review', async (req, res) => {
+router.put('/requests/:requestId/review', requireAdviserOrAdmin, async (req, res) => {
   const client = await db.pool.connect();
   try {
     const { requestId } = req.params;
@@ -404,7 +405,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/organizations — Propose/create an organization respecting chk_org_scope in database/student_org_db.sql
-router.post('/', async (req, res) => {
+router.post('/', requireAuth, async (req, res) => {
   try {
     const {
       name,
@@ -509,9 +510,11 @@ router.post('/', async (req, res) => {
     }
 
     const orgTypeVal = normalizeOrgType(org_type || category);
-    const orgStatusVal = VALID_ORG_STATUSES.includes(String(status || '').toUpperCase())
-      ? String(status).toUpperCase()
-      : 'PENDING';
+    const requestedOrgStatus = String(status || '').toUpperCase();
+    const orgStatusVal =
+      req.actor?.isAdminOrCoordinator && VALID_ORG_STATUSES.includes(requestedOrgStatus)
+        ? requestedOrgStatus
+        : 'PENDING';
 
     // ============================================================
     // [GOOGLE DRIVE API PLACEHOLDER — ORGANIZATION LOGO UPLOAD]
@@ -628,7 +631,7 @@ router.post('/', async (req, res) => {
 });
 
 // PUT /api/organizations/:id/approve — Approve or change status of an organization
-router.put(['/:id/approve', '/:id/status'], async (req, res) => {
+router.put(['/:id/approve', '/:id/status'], requireAdmin, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {
@@ -652,7 +655,7 @@ router.put(['/:id/approve', '/:id/status'], async (req, res) => {
       `UPDATE organizations
           SET status = $2::org_status,
               approved_by = COALESCE($3, approved_by),
-              approved_at = CASE WHEN $2::text = 'ACTIVE' THEN now() ELSE approved_at END,
+              approved_at = CASE WHEN $2 = 'ACTIVE'::org_status THEN now() ELSE approved_at END,
               updated_at = now()
         WHERE id = $1
         RETURNING id`,
@@ -940,7 +943,7 @@ router.put('/:id', async (req, res) => {
               eligibility_notes = $19,
               status = $20::org_status,
               approved_by = COALESCE($21, approved_by),
-              approved_at = CASE WHEN $20::text = 'ACTIVE' AND approved_at IS NULL THEN now() ELSE approved_at END,
+              approved_at = CASE WHEN $20 = 'ACTIVE'::org_status AND approved_at IS NULL THEN now() ELSE approved_at END,
               updated_at = now()
         WHERE id = $1`,
       [
@@ -969,11 +972,13 @@ router.put('/:id', async (req, res) => {
     );
 
     if (adviserMode === 'clear') {
+      await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [id]);
       await client.query(
         'UPDATE organization_advisers SET ended_at = now() WHERE organization_id = $1 AND ended_at IS NULL',
         [id]
       );
     } else if (adviserMode === 'assign') {
+      await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [id]);
       await client.query(
         'UPDATE organization_advisers SET ended_at = now() WHERE organization_id = $1 AND ended_at IS NULL',
         [id]

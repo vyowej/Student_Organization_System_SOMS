@@ -4,74 +4,68 @@
  * Links to `event_registrations` and `attendance` tables in
  * ../database/student_org_db.sql.
  */
+const crypto = require('node:crypto');
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const { recordAuditLog } = require('../notificationsHelper');
+const { requireAuth } = require('../auth');
 const {
   extractActorUserId,
   requireOfficerPermission,
 } = require('../officerPermissions');
 
 // ============================================================
-// ATTENDANCE SESSION CODE MANAGER (IN-MEMORY + FILE BACKED)
-// Allows random generated attendance codes per event without
-// creating new database tables.
+// ATTENDANCE SESSION CODE MANAGER (POSTGRESQL-BACKED)
+// Stores per-event attendance codes in PostgreSQL so serverless
+// and multi-instance deployments share state atomically.
 // ============================================================
-const CODES_FILE = (process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME)
-  ? path.join(os.tmpdir(), 'soms_attendance_codes.json')
-  : path.join(__dirname, '../attendance_codes.json');
-
-function loadAttendanceCodes() {
-  try {
-    if (fs.existsSync(CODES_FILE)) {
-      const data = JSON.parse(fs.readFileSync(CODES_FILE, 'utf8'));
-      return new Map(Object.entries(data));
-    }
-  } catch (err) {
-    console.error('[ATTENDANCE] Error reading attendance_codes.json:', err.message);
+let ensureCodesTablePromise = null;
+async function ensureAttendanceCodesTable() {
+  if (!ensureCodesTablePromise) {
+    ensureCodesTablePromise = db
+      .query(
+        `CREATE TABLE IF NOT EXISTS attendance_session_codes (
+           event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+           code VARCHAR(32) NOT NULL,
+           active BOOLEAN NOT NULL DEFAULT true,
+           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+         )`
+      )
+      .catch((err) => {
+        ensureCodesTablePromise = null;
+        throw err;
+      });
   }
-  return new Map();
+  return ensureCodesTablePromise;
 }
-
-function saveAttendanceCodes(map) {
-  try {
-    const obj = Object.fromEntries(map);
-    fs.writeFileSync(CODES_FILE, JSON.stringify(obj, null, 2), 'utf8');
-  } catch (err) {
-    console.error('[ATTENDANCE] Error saving attendance_codes.json:', err.message);
-  }
-}
-
-const attendanceCodes = loadAttendanceCodes();
 
 function generateRandomCode(prefix = 'WMSU') {
   const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   let rand = '';
   for (let i = 0; i < 4; i++) {
-    rand += chars.charAt(Math.floor(Math.random() * chars.length));
+    rand += chars.charAt(crypto.randomInt(0, chars.length));
   }
   return `${prefix}-${rand}`;
 }
 
-function getOrCreateEventCode(eventId) {
-  const key = String(eventId);
-  if (attendanceCodes.has(key)) {
-    return attendanceCodes.get(key);
-  }
-  const newRecord = {
-    event_id: Number(eventId),
-    code: generateRandomCode(),
-    active: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
-  attendanceCodes.set(key, newRecord);
-  saveAttendanceCodes(attendanceCodes);
-  return newRecord;
+async function getOrCreateEventCode(eventId) {
+  await ensureAttendanceCodesTable();
+  const code = generateRandomCode();
+  await db.query(
+    `INSERT INTO attendance_session_codes (event_id, code, active)
+     VALUES ($1, $2, true)
+     ON CONFLICT (event_id) DO NOTHING`,
+    [Number(eventId), code]
+  );
+  const res = await db.query(
+    `SELECT event_id, code, active, created_at, updated_at
+       FROM attendance_session_codes
+      WHERE event_id = $1`,
+    [Number(eventId)]
+  );
+  return res.rows[0] || null;
 }
 
 function normalizeCode(str) {
@@ -203,7 +197,7 @@ const REGISTRATION_SELECT_QUERY = `
 `;
 
 // GET /api/attendance/registrations — List all event registrations (with optional event_id / student_id filter)
-router.get('/registrations', async (req, res) => {
+router.get('/registrations', requireAuth, async (req, res) => {
   try {
     const { event_id, student_id } = req.query;
     let queryText = `${REGISTRATION_SELECT_QUERY} WHERE 1=1`;
@@ -341,10 +335,10 @@ router.post('/register', async (req, res) => {
 
         if (!participantUserId) {
           const bcrypt = require('bcryptjs');
-          const pwdHash = await bcrypt.hash(`WMSU-${cleanStudentNo}`, 10);
+          const pwdHash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
           const newUser = await client.query(
             `INSERT INTO users (email, password_hash, first_name, last_name, role, status)
-             VALUES ($1, $2, $3, $4, 'OFFICER', 'ACTIVE')
+             VALUES ($1, $2, $3, $4, 'STUDENT', 'ACTIVE')
              RETURNING id`,
             [resolvedEmail, pwdHash, resolvedFirst, resolvedLast]
           );
@@ -678,7 +672,7 @@ router.get('/event/:event_id', async (req, res) => {
 // POST /api/attendance/check-in — Record student attendance (QR_SCAN, MANUAL, or SELF_CHECKIN)
 router.post('/check-in', async (req, res) => {
   try {
-    const { event_id, student_id, user_id, student_number, method, recorded_by } = req.body;
+    const { event_id, student_id, user_id, student_number, method } = req.body;
     const eventIdNum = Number(event_id);
     const resolvedStudentId = await resolveStudentDbId(student_id || student_number || user_id);
 
@@ -686,25 +680,22 @@ router.post('/check-in', async (req, res) => {
       return res.status(400).json({ error: 'Valid event_id and student_id or student_number are required' });
     }
 
-    const eventCheck = await db.query('SELECT id, organization_id FROM events WHERE id = $1', [eventIdNum]);
+    const eventCheck = await db.query('SELECT id, organization_id, status FROM events WHERE id = $1', [eventIdNum]);
     if (eventCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
-    const recordedByNum = Number(recorded_by);
-    const safeRecordedBy = Number.isInteger(recordedByNum) && recordedByNum > 0 ? recordedByNum : null;
+    const safeRecordedBy = extractActorUserId(req) || null;
     const rawMethod = String(method || 'QR_SCAN').toUpperCase();
     const checkInMethod = ['QR_SCAN', 'MANUAL', 'SELF_CHECKIN'].includes(rawMethod) ? rawMethod : 'QR_SCAN';
 
-    if (checkInMethod !== 'SELF_CHECKIN') {
-      const permCheck = await requireOfficerPermission({
-        actorUserId: extractActorUserId(req, [recorded_by]),
-        organizationId: eventCheck.rows[0].organization_id,
-        permission: 'recordAttendance',
-      });
-      if (!permCheck.allowed) {
-        return res.status(permCheck.status).json({ error: permCheck.error });
-      }
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req),
+      organizationId: eventCheck.rows[0].organization_id,
+      permission: 'recordAttendance',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
     }
 
     const result = await db.query(
@@ -781,7 +772,11 @@ router.get('/event/:event_id/code', async (req, res) => {
     if (!eventIdNum) {
       return res.status(400).json({ error: 'Valid event_id is required' });
     }
-    const session = getOrCreateEventCode(eventIdNum);
+    const eventCheck = await db.query('SELECT id FROM events WHERE id = $1', [eventIdNum]);
+    if (eventCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+    const session = await getOrCreateEventCode(eventIdNum);
     res.json(session);
   } catch (err) {
     console.error(err);
@@ -809,22 +804,24 @@ router.post('/event/:event_id/code', async (req, res) => {
       return res.status(permCheck.status).json({ error: permCheck.error });
     }
     const { action, active } = req.body;
-    const current = getOrCreateEventCode(eventIdNum);
+    await getOrCreateEventCode(eventIdNum);
 
-    if (action === 'generate' || action === 'regenerate') {
-      current.code = generateRandomCode();
-      current.updated_at = new Date().toISOString();
-    }
-    if (typeof active === 'boolean') {
-      current.active = active;
-      current.updated_at = new Date().toISOString();
-    }
+    const nextCode = action === 'generate' || action === 'regenerate' ? generateRandomCode() : null;
+    const nextActive = typeof active === 'boolean' ? active : null;
 
-    attendanceCodes.set(String(eventIdNum), current);
-    saveAttendanceCodes(attendanceCodes);
+    const updatedRes = await db.query(
+      `UPDATE attendance_session_codes
+          SET code = COALESCE($2, code),
+              active = COALESCE($3, active),
+              updated_at = now()
+        WHERE event_id = $1
+        RETURNING event_id, code, active, created_at, updated_at`,
+      [eventIdNum, nextCode, nextActive]
+    );
+    const current = updatedRes.rows[0];
 
     await recordAuditLog({
-      userId: resolvePositiveInt(req.body?.user_id) || null,
+      userId: extractActorUserId(req) || null,
       action: action === 'generate' || action === 'regenerate' ? 'REGENERATE_ATTENDANCE_CODE' : 'TOGGLE_ATTENDANCE_SESSION',
       entity: 'events',
       entityId: eventIdNum,
@@ -858,7 +855,7 @@ router.post('/verify-code', async (req, res) => {
       return res.status(400).json({ error: 'Please enter the attendance code for this event.' });
     }
 
-    const session = getOrCreateEventCode(eventIdNum);
+    const session = await getOrCreateEventCode(eventIdNum);
     if (!session || !session.active) {
       return res.status(400).json({ error: 'Attendance session for this event is currently closed by the organizer.' });
     }

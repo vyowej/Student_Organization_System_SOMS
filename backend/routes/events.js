@@ -580,7 +580,7 @@ router.put('/:id/status', async (req, res) => {
       `UPDATE events
           SET status = $2::event_status,
               approved_by = COALESCE($3, approved_by),
-              approved_at = CASE WHEN $2::text IN ('APPROVED', 'PUBLISHED') THEN COALESCE(approved_at, now()) ELSE approved_at END,
+              approved_at = CASE WHEN $2 IN ('APPROVED'::event_status, 'PUBLISHED'::event_status) THEN COALESCE(approved_at, now()) ELSE approved_at END,
               review_remarks = CASE WHEN $4::text IS NOT NULL AND $4::text != '' THEN $4 ELSE review_remarks END
         WHERE id = $1`,
       [id, targetStatus, safeApprovedBy, review_remarks ? String(review_remarks).trim() : null]
@@ -800,6 +800,16 @@ router.put('/:id', async (req, res) => {
       if (!actor || actor.inactive || (!actor.isAdmin && !(actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator)))) {
         return res.status(403).json({
           error: 'Action restricted: Endorsing or approving event proposals is reserved for the Faculty Adviser and Student Affairs Admin.',
+        });
+      }
+    } else if (
+      ['APPROVED', 'PUBLISHED', 'COMPLETED', 'CANCELLED'].includes(current.status) ||
+      ['COMPLETED', 'CANCELLED'].includes(nextStatus)
+    ) {
+      const actor = await resolveActorContext(actorUserId, current.organization_id);
+      if (!actor || actor.inactive || (!actor.isAdmin && !(actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator)))) {
+        return res.status(403).json({
+          error: 'Action restricted: Approved, published, completed, or cancelled events can only be modified by the Faculty Adviser or Student Affairs Admin.',
         });
       }
     } else if (isBudgetOnlyUpdate) {

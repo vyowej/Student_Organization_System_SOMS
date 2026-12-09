@@ -13,6 +13,7 @@ const {
   resolveActorContext,
   requireOfficerPermission,
 } = require('../officerPermissions');
+const { requireAuth } = require('../auth');
 
 const DEFAULT_CATEGORIES = [
   'Academic',
@@ -143,7 +144,7 @@ router.get('/', async (req, res) => {
  * GET /api/settings/organization/:orgId/preferences
  * Returns officer notification preferences persisted in PostgreSQL system_settings.
  */
-router.get('/organization/:orgId/preferences', async (req, res) => {
+router.get('/organization/:orgId/preferences', requireAuth, async (req, res) => {
   try {
     await ensureSettingsTable();
     const orgId = String(req.params.orgId || 'default').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -161,23 +162,24 @@ router.get('/organization/:orgId/preferences', async (req, res) => {
  * PUT /api/settings/organization/:orgId/preferences
  * Updates and persists officer notification preferences in PostgreSQL system_settings.
  */
-router.put('/organization/:orgId/preferences', async (req, res) => {
+router.put('/organization/:orgId/preferences', requireAuth, async (req, res) => {
   try {
     await ensureSettingsTable();
-    const orgId = String(req.params.orgId || 'default').replace(/[^a-zA-Z0-9_-]/g, '');
-    const key = `officer_prefs_${orgId || 'default'}`;
+    const orgId = Number(req.params.orgId);
+    if (!Number.isInteger(orgId) || orgId <= 0) {
+      return res.status(400).json({ error: 'Valid numeric organization ID is required.' });
+    }
+    const key = `officer_prefs_${orgId}`;
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const actorId = extractActorUserId(req, [body.userId, body.user_id, body.updated_by]);
+    const actorId = extractActorUserId(req);
 
-    if (Number.isInteger(Number(orgId)) && Number(orgId) > 0) {
-      const permCheck = await requireOfficerPermission({
-        actorUserId: actorId,
-        organizationId: Number(orgId),
-        permission: 'manageOrgSettings',
-      });
-      if (!permCheck.allowed) {
-        return res.status(permCheck.status).json({ error: permCheck.error });
-      }
+    const permCheck = await requireOfficerPermission({
+      actorUserId: actorId,
+      organizationId: orgId,
+      permission: 'manageOrgSettings',
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
     }
     const sanitized = {
       membershipRequests: body.membershipRequests !== undefined ? Boolean(body.membershipRequests) : true,

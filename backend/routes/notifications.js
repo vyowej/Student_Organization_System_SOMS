@@ -6,6 +6,8 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { resolvePositiveInt } = require('../utils');
+const { requireAuth, requireAdmin } = require('../auth');
 
 /**
  * Automatically ensures that active published announcements and events applicable
@@ -105,13 +107,15 @@ async function syncUserNotifications(userId) {
   }
 }
 
-// GET /api/notifications — List notifications across users or filtered by user_id / unread
-router.get('/', async (req, res) => {
+// GET /api/notifications — List notifications (Admin sees all or filtered; users see only their own)
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { user_id, unread } = req.query;
+    const requestedUserId = resolvePositiveInt(user_id);
+    const effectiveUserId = req.actor.isAdminOrCoordinator ? requestedUserId : req.actor.id;
 
-    if (user_id && Number.isFinite(Number(user_id))) {
-      await syncUserNotifications(Number(user_id));
+    if (effectiveUserId) {
+      await syncUserNotifications(effectiveUserId);
     }
 
     let queryText = `
@@ -126,8 +130,8 @@ router.get('/', async (req, res) => {
     `;
     const params = [];
 
-    if (user_id && Number.isFinite(Number(user_id))) {
-      params.push(Number(user_id));
+    if (effectiveUserId) {
+      params.push(effectiveUserId);
       queryText += ` AND n.user_id = $${params.length}`;
     }
     if (unread === 'true') {
@@ -145,19 +149,22 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/notifications/user/:user_id — List notifications for a user (optional ?unread=true filter)
-router.get('/user/:user_id', async (req, res) => {
+router.get('/user/:user_id', requireAuth, async (req, res) => {
   try {
-    const { user_id } = req.params;
+    const targetUserId = resolvePositiveInt(req.params.user_id);
     const { unread } = req.query;
 
-    if (!Number.isFinite(Number(user_id))) {
+    if (!targetUserId) {
       return res.json([]);
     }
+    if (!req.actor.isAdminOrCoordinator && req.actor.id !== targetUserId) {
+      return res.status(403).json({ error: 'You can only view your own notifications.' });
+    }
 
-    await syncUserNotifications(Number(user_id));
+    await syncUserNotifications(targetUserId);
 
     let queryText = 'SELECT * FROM notifications WHERE user_id = $1';
-    const params = [Number(user_id)];
+    const params = [targetUserId];
 
     if (unread === 'true') {
       queryText += ' AND read_at IS NULL';
@@ -174,18 +181,21 @@ router.get('/user/:user_id', async (req, res) => {
 });
 
 // GET /api/notifications/user/:user_id/count — Count unread notifications (uses idx_notifications_user_unread)
-router.get('/user/:user_id/count', async (req, res) => {
+router.get('/user/:user_id/count', requireAuth, async (req, res) => {
   try {
-    const { user_id } = req.params;
-    if (!Number.isFinite(Number(user_id))) {
+    const targetUserId = resolvePositiveInt(req.params.user_id);
+    if (!targetUserId) {
       return res.json({ unread_count: 0 });
     }
+    if (!req.actor.isAdminOrCoordinator && req.actor.id !== targetUserId) {
+      return res.status(403).json({ error: 'You can only view your own notification count.' });
+    }
 
-    await syncUserNotifications(Number(user_id));
+    await syncUserNotifications(targetUserId);
 
     const result = await db.query(
       'SELECT COUNT(*) as unread_count FROM notifications WHERE user_id = $1 AND read_at IS NULL',
-      [Number(user_id)]
+      [targetUserId]
     );
     res.json({ unread_count: parseInt(result.rows[0].unread_count, 10) });
   } catch (err) {
@@ -195,13 +205,18 @@ router.get('/user/:user_id/count', async (req, res) => {
 });
 
 // PUT /api/notifications/:id/read — Mark a single notification as read
-router.put('/:id/read', async (req, res) => {
+router.put('/:id/read', requireAuth, async (req, res) => {
   try {
-    const { id } = req.params;
-    const result = await db.query(
-      'UPDATE notifications SET read_at = now() WHERE id = $1 RETURNING *',
-      [id]
-    );
+    const notifId = resolvePositiveInt(req.params.id);
+    if (!notifId) {
+      return res.status(400).json({ error: 'Valid notification ID is required.' });
+    }
+    const result = req.actor.isAdminOrCoordinator
+      ? await db.query('UPDATE notifications SET read_at = now() WHERE id = $1 RETURNING *', [notifId])
+      : await db.query(
+          'UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 RETURNING *',
+          [notifId, req.actor.id]
+        );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Notification not found' });
@@ -214,15 +229,18 @@ router.put('/:id/read', async (req, res) => {
 });
 
 // PUT /api/notifications/user/:user_id/read-all — Mark all unread notifications for a user as read
-router.put('/user/:user_id/read-all', async (req, res) => {
+router.put('/user/:user_id/read-all', requireAuth, async (req, res) => {
   try {
-    const { user_id } = req.params;
-    if (!Number.isFinite(Number(user_id))) {
+    const targetUserId = resolvePositiveInt(req.params.user_id);
+    if (!targetUserId) {
       return res.json({ message: 'No notifications to update', updated_count: 0 });
+    }
+    if (!req.actor.isAdminOrCoordinator && req.actor.id !== targetUserId) {
+      return res.status(403).json({ error: 'You can only mark your own notifications as read.' });
     }
     const result = await db.query(
       'UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL RETURNING id',
-      [Number(user_id)]
+      [targetUserId]
     );
     res.json({ message: 'All notifications marked as read', updated_count: result.rowCount });
   } catch (err) {
@@ -232,7 +250,7 @@ router.put('/user/:user_id/read-all', async (req, res) => {
 });
 
 // POST /api/notifications — Create a new notification for a user
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   try {
     const { user_id, role, type, title, message } = req.body;
 
@@ -268,10 +286,18 @@ router.post('/', async (req, res) => {
 });
 
 // DELETE /api/notifications/:id — Delete a notification by ID
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireAuth, async (req, res) => {
   try {
-    const { id } = req.params;
-    const result = await db.query('DELETE FROM notifications WHERE id = $1 RETURNING *', [id]);
+    const notifId = resolvePositiveInt(req.params.id);
+    if (!notifId) {
+      return res.status(400).json({ error: 'Valid notification ID is required.' });
+    }
+    const result = req.actor.isAdminOrCoordinator
+      ? await db.query('DELETE FROM notifications WHERE id = $1 RETURNING *', [notifId])
+      : await db.query(
+          'DELETE FROM notifications WHERE id = $1 AND user_id = $2 RETURNING *',
+          [notifId, req.actor.id]
+        );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Notification not found' });

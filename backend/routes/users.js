@@ -18,6 +18,15 @@ const {
 } = require('../officerPermissions');
 const { notifyAdmins, notifyUser, recordAuditLog } = require('../notificationsHelper');
 const { isMailerConfigured, sendPasswordResetOtpEmail } = require('../mailer');
+const {
+  DEFAULT_TTL_SECONDS,
+  REMEMBER_TTL_SECONDS,
+  signSessionToken,
+  setSessionCookie,
+  clearSessionCookie,
+  requireAuth,
+  requireAdmin,
+} = require('../auth');
 
 function formatYearLevelLabel(yearNum) {
   const n = Number(yearNum);
@@ -143,10 +152,7 @@ async function buildUserProfile(target) {
   if (userRes.rows.length === 0) return null;
   const row = userRes.rows[0];
 
-  const isCoordinator = Boolean(
-    row.is_coordinator ||
-    String(row.email || '').trim().toLowerCase() === 'marjorie.rojas@wmsu.edu.ph'
-  );
+  const isCoordinator = Boolean(row.is_coordinator);
   const effectivePrimaryRole = row.role === 'STUDENT' ? 'OFFICER' : row.role;
   const roles = [effectivePrimaryRole];
   if (effectivePrimaryRole === 'ADMIN') {
@@ -320,8 +326,22 @@ async function buildUserProfile(target) {
   };
 }
 
+// GET /api/users/me — Return the currently authenticated user profile
+router.get('/me', requireAuth, async (req, res) => {
+  try {
+    const profile = await buildUserProfile(req.actor.id);
+    if (!profile) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    res.json(profile);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // GET /api/users — List all users with joined student, adviser, academic, and organization details
-router.get('/', async (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const result = await db.query(
       `SELECT u.id, u.email, u.first_name, u.middle_name, u.last_name, u.suffix,
@@ -416,7 +436,7 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/users/password-reset-requests — List tracked password reset requests for Student Affairs Admin
-router.get('/password-reset-requests', async (req, res) => {
+router.get('/password-reset-requests', requireAdmin, async (req, res) => {
   try {
     const result = await db.query(`
       SELECT prr.*,
@@ -492,21 +512,28 @@ router.post('/forgot-password/send-otp', async (req, res) => {
         WHERE lower(email) = $1 AND purpose = 'PASSWORD_RESET' AND used = false`,
       [cleanEmail]
     );
-    await client.query(
+    const otpInsertRes = await client.query(
       `INSERT INTO email_otp_codes (email, otp_code, purpose, expires_at, used)
-       VALUES ($1, $2, 'PASSWORD_RESET', now() + interval '10 minutes', false)`,
+       VALUES ($1, $2, 'PASSWORD_RESET', now() + interval '10 minutes', false)
+       RETURNING id`,
       [matchedUser.email, otpCode]
     );
-
-    // Send real OTP email through Gmail SMTP before committing the code.
-    await sendPasswordResetOtpEmail({
-      to: matchedUser.email,
-      recipientName,
-      otpCode,
-      expiresInMinutes: 10,
-    });
-
     await client.query('COMMIT');
+
+    // Send real OTP email outside the DB transaction so SMTP latency does not hold locks.
+    try {
+      await sendPasswordResetOtpEmail({
+        to: matchedUser.email,
+        recipientName,
+        otpCode,
+        expiresInMinutes: 10,
+      });
+    } catch (mailErr) {
+      if (otpInsertRes.rows[0]?.id) {
+        await db.query('UPDATE email_otp_codes SET used = true WHERE id = $1', [otpInsertRes.rows[0].id]).catch(() => null);
+      }
+      throw mailErr;
+    }
 
     await notifyUser(matchedUser.id, {
       type: 'SECURITY',
@@ -703,15 +730,12 @@ router.post('/forgot-password', async (req, res) => {
       identifier,
       student_or_employee_id,
       studentOrEmployeeId,
-      new_password,
-      newPassword,
       mode,
       reason,
     } = req.body || {};
 
     const cleanEmail = String(email || identifier || '').trim().toLowerCase();
     const idCheck = String(student_or_employee_id || studentOrEmployeeId || '').trim();
-    const nextPassword = String(new_password || newPassword || '');
 
     if (!cleanEmail || !cleanEmail.endsWith('@wmsu.edu.ph')) {
       return res.status(400).json({ error: 'Enter your valid WMSU email address ending in @wmsu.edu.ph.' });
@@ -730,70 +754,10 @@ router.post('/forgot-password', async (req, res) => {
 
     const matchedUser = userRes.rows[0] || null;
 
-    if (mode === 'VERIFY_ID' || (idCheck && nextPassword)) {
-      if (!idCheck) {
-        return res.status(400).json({ error: 'Enter your Student Number or Employee Number to verify your identity.' });
-      }
-      if (!nextPassword || nextPassword.length < 6) {
-        return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
-      }
-      const idMatches =
-        matchedUser &&
-        ((matchedUser.student_number && String(matchedUser.student_number).trim().toLowerCase() === idCheck.toLowerCase()) ||
-          (matchedUser.employee_number && String(matchedUser.employee_number).trim().toLowerCase() === idCheck.toLowerCase()));
-
-      if (!matchedUser || !idMatches) {
-        return res.status(400).json({ error: 'WMSU email and Student/Employee ID did not match an active account.' });
-      }
-
-      const passwordHash = await bcrypt.hash(nextPassword, 10);
-      await client.query('BEGIN');
-      await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [
-        matchedUser.id,
-        passwordHash,
-      ]);
-      const ticketRes = await client.query(
-        `INSERT INTO password_reset_requests (user_id, email, requested_identifier, status, reason, resolved_by, review_remarks, resolved_at)
-         VALUES ($1, $2, $3, 'COMPLETED', $4, $1, 'Verified via Student/Employee ID self-reset', now())
-         RETURNING id`,
-        [matchedUser.id, matchedUser.email, idCheck, String(reason || 'Self-service password reset').trim()]
-      );
-      await client.query(
-        `UPDATE password_reset_requests
-            SET status = 'COMPLETED', resolved_by = $2, review_remarks = 'Superseded by self-service ID verification reset', resolved_at = now()
-          WHERE user_id = $1 AND status = 'PENDING'`,
-        [matchedUser.id, matchedUser.id]
-      );
-      await client.query('COMMIT');
-
-      await notifyUser(matchedUser.id, {
-        type: 'SECURITY',
-        title: 'Password Updated Successfully',
-        message: 'Your UNIDOS account password was reset using Student/Employee ID verification. You can now sign in with your new password.',
-      });
-      await notifyAdmins({
-        type: 'SECURITY',
-        title: `Password Reset Completed: ${matchedUser.email}`,
-        message: `${matchedUser.last_name}, ${matchedUser.first_name} completed an ID-verified self-service password reset.`,
-      });
-      await recordAuditLog({
-        userId: matchedUser.id,
-        action: 'PASSWORD_RESET_SELF',
-        entity: 'users',
-        entityId: matchedUser.id,
-        metadata: {
-          email: matchedUser.email,
-          request_id: ticketRes.rows[0]?.id,
-          description: `Completed ID-verified password reset for ${matchedUser.email}`,
-        },
-        req,
-      });
-
-      return res.json({
-        ok: true,
-        mode: 'RESET',
-        requestId: ticketRes.rows[0]?.id,
-        message: 'Password updated successfully. You may now sign in with your new password.',
+    // Direct ID-based password reset without OTP is disabled for security; require Email OTP or Admin request.
+    if (mode === 'VERIFY_ID') {
+      return res.status(403).json({
+        error: 'Direct password reset without email OTP verification is disabled. Please request a 6-digit OTP sent to your WMSU email or submit an admin reset request.',
       });
     }
 
@@ -859,14 +823,14 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // PUT /api/users/password-reset-requests/:reqId/reject — Reject/dismiss a pending password reset request
-router.put('/password-reset-requests/:reqId/reject', async (req, res) => {
+router.put('/password-reset-requests/:reqId/reject', requireAdmin, async (req, res) => {
   try {
     const reqId = resolvePositiveInt(req.params.reqId);
     if (!reqId) {
       return res.status(400).json({ error: 'Valid password reset request ID is required.' });
     }
-    const { resolved_by, review_remarks } = req.body || {};
-    const safeResolvedBy = resolvePositiveInt(resolved_by);
+    const { review_remarks } = req.body || {};
+    const safeResolvedBy = req.actor.id;
     const result = await db.query(
       `UPDATE password_reset_requests
           SET status = 'REJECTED',
@@ -908,7 +872,7 @@ router.put('/password-reset-requests/:reqId/reject', async (req, res) => {
 });
 
 // PUT /api/users/:id/password — Admin password reset or authenticated self-service password change
-router.put('/:id/password', async (req, res) => {
+router.put('/:id/password', requireAuth, async (req, res) => {
   const id = resolvePositiveInt(req.params.id);
   if (!id) {
     return res.status(400).json({ error: 'Valid user ID is required.' });
@@ -920,18 +884,28 @@ router.put('/:id/password', async (req, res) => {
       currentPassword,
       new_password,
       newPassword,
-      updated_by,
       request_id,
       review_remarks,
       self_service,
     } = req.body || {};
-    const safeUpdatedBy = resolvePositiveInt(updated_by);
+    const safeUpdatedBy = req.actor.id;
     const safeRequestId = resolvePositiveInt(request_id);
     const currentPasswordValue = String(current_password ?? currentPassword ?? '');
+    const isSelf = req.actor.id === id;
+    const isAdminActor = Boolean(req.actor.isAdminOrCoordinator);
+
+    if (!isAdminActor && !isSelf) {
+      return res.status(403).json({ error: 'You can only change your own password.' });
+    }
+
     const isSelfService =
+      !isAdminActor ||
       Boolean(self_service) ||
       current_password !== undefined ||
       currentPassword !== undefined;
+    if (isSelfService && !isSelf) {
+      return res.status(403).json({ error: 'Self-service password changes can only target your own account.' });
+    }
     const passwordValue = String(new_password || newPassword || '');
     if (!passwordValue || passwordValue.length < 6) {
       return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
@@ -1028,7 +1002,7 @@ router.put('/:id/password', async (req, res) => {
 });
 
 // GET /api/users/:id/cor — Retrieve stored student COR file bytes & filename
-router.get('/:id/cor', async (req, res) => {
+router.get('/:id/cor', requireAuth, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {
@@ -1041,7 +1015,11 @@ router.get('/:id/cor', async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'COR record not found.' });
     }
-    res.json(result.rows[0]);
+    const record = result.rows[0];
+    if (!req.actor.isAdminOrCoordinator && !req.actor.isAdviser && req.actor.id !== record.user_id) {
+      return res.status(403).json({ error: 'You are not authorized to access this COR document.' });
+    }
+    res.json(record);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });
@@ -1049,11 +1027,14 @@ router.get('/:id/cor', async (req, res) => {
 });
 
 // GET /api/users/:id — Get a single user profile by ID
-router.get('/:id', async (req, res) => {
+router.get('/:id', requireAuth, async (req, res) => {
   try {
     const profile = await buildUserProfile(req.params.id);
     if (!profile) {
       return res.status(404).json({ error: 'User not found' });
+    }
+    if (!req.actor.isAdminOrCoordinator && !req.actor.isAdviser && req.actor.id !== profile.id) {
+      return res.status(403).json({ error: 'You are not authorized to view this user profile.' });
     }
     res.json(profile);
   } catch (err) {
@@ -1125,21 +1106,26 @@ router.post('/register', async (req, res) => {
     const acctType = String(account_type || accountType || '').trim().toUpperCase();
     const rawRole = String(role || '').trim().toUpperCase();
 
+    const preTargetOrgId = resolvePositiveInt(organization_id || organizationId) || 0;
+    const isDirectEnroll = Boolean(direct_enroll || directEnroll);
+    const actor = await resolveActorContext(extractActorUserId(req), preTargetOrgId || null);
+
     let userRole = 'STUDENT';
     if (acctType === 'TEACHER' || rawRole === 'ADVISER' || rawRole === 'TEACHER') {
       userRole = 'ADVISER';
     } else if (rawRole === 'ADMIN') {
-      const actor = await resolveActorContext(extractActorUserId(req, [req.body?.created_by, req.body?.enrolled_by]), null);
       userRole = actor && !actor.inactive && actor.isAdmin ? 'ADMIN' : 'STUDENT';
-    } else if (direct_enroll || directEnroll || rawRole === 'OFFICER') {
+    } else if (isDirectEnroll && preTargetOrgId > 0) {
       userRole = 'OFFICER';
     } else {
       userRole = 'STUDENT';
     }
 
-    const userStatus = ['ACTIVE', 'SUSPENDED', 'PENDING'].includes(String(status || '').toUpperCase())
-      ? String(status).toUpperCase()
-      : 'ACTIVE';
+    const requestedStatus = String(status || '').toUpperCase();
+    const userStatus =
+      actor && !actor.inactive && actor.isAdmin && ['ACTIVE', 'SUSPENDED', 'PENDING'].includes(requestedStatus)
+        ? requestedStatus
+        : 'ACTIVE';
 
     const stdNumber = String(student_number || studentId || '').trim();
     if (stdNumber && !/^\d+$/.test(stdNumber)) {
@@ -1157,13 +1143,12 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Certificate of Registration (COR) upload is required.' });
     }
 
-    const preTargetOrgId = resolvePositiveInt(organization_id || organizationId) || 0;
-    if ((direct_enroll || directEnroll) && preTargetOrgId > 0) {
+    if (isDirectEnroll && preTargetOrgId > 0) {
       const validPosList = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER', 'MEMBER'];
       const rawPosCheck = String(position || 'OTHER_OFFICER').trim().toUpperCase().replace(/[\s.-]+/g, '_');
       const targetPosCheck = rawPosCheck === 'PIO' ? 'PRO' : (validPosList.includes(rawPosCheck) ? rawPosCheck : 'OTHER_OFFICER');
       const permCheck = await requireOfficerPermission({
-        actorUserId: extractActorUserId(req, [req.body?.enrolled_by, req.body?.actor_user_id]),
+        actorUserId: extractActorUserId(req),
         organizationId: preTargetOrgId,
         permission: 'enrollOfficers',
         allowAdviser: true,
@@ -1327,8 +1312,15 @@ router.post('/register', async (req, res) => {
       req,
     });
 
+    let sessionToken = null;
+    if (!isDirectEnroll && fullProfile?.id) {
+      sessionToken = signSessionToken({ userId: fullProfile.id, role: fullProfile.role }, DEFAULT_TTL_SECONDS);
+      setSessionCookie(res, req, sessionToken, false);
+    }
+
     return res.status(201).json({
       ...fullProfile,
+      ...(sessionToken ? { token: sessionToken } : {}),
       adviserRequestPending,
     });
   } catch (err) {
@@ -1385,12 +1377,10 @@ router.post('/login', async (req, res) => {
     }
 
     const user = result.rows[0];
-    let isMatch = false;
-    if (user.password_hash && user.password_hash.startsWith('$2')) {
-      isMatch = await bcrypt.compare(password, user.password_hash);
-    } else {
-      isMatch = password === user.password_hash;
-    }
+    const isMatch =
+      user.password_hash && user.password_hash.startsWith('$2')
+        ? await bcrypt.compare(password, user.password_hash)
+        : false;
 
     if (!isMatch) {
       await recordAuditLog({
@@ -1448,7 +1438,14 @@ router.post('/login', async (req, res) => {
       req,
     });
 
-    res.json(fullProfile);
+    const rememberMe = Boolean(body.rememberMe ?? body.remember_me);
+    const token = signSessionToken(
+      { userId: fullProfile.id, role: fullProfile.role },
+      rememberMe ? REMEMBER_TTL_SECONDS : DEFAULT_TTL_SECONDS
+    );
+    setSessionCookie(res, req, token, rememberMe);
+
+    res.json({ ...fullProfile, token });
   } catch (err) {
     console.error('[LOGIN ERROR]', err);
     res.status(500).json({ error: 'Server error' });
@@ -1458,9 +1455,9 @@ router.post('/login', async (req, res) => {
 // POST /api/users/logout — Record user sign-out
 router.post('/logout', async (req, res) => {
   try {
-    const { user_id } = req.body || {};
-    if (user_id && Number.isFinite(Number(user_id))) {
-      const uRes = await db.query('SELECT id, email, first_name, last_name, role FROM users WHERE id = $1', [user_id]);
+    const authUserId = resolvePositiveInt(req.auth?.userId);
+    if (authUserId) {
+      const uRes = await db.query('SELECT id, email, first_name, last_name, role FROM users WHERE id = $1', [authUserId]);
       if (uRes.rows.length > 0) {
         const u = uRes.rows[0];
         await recordAuditLog({
@@ -1477,6 +1474,7 @@ router.post('/logout', async (req, res) => {
         });
       }
     }
+    clearSessionCookie(res, req);
     res.json({ ok: true, message: 'Logged out successfully' });
   } catch (err) {
     console.error('[LOGOUT ERROR]', err);
@@ -1485,11 +1483,15 @@ router.post('/logout', async (req, res) => {
 });
 
 // PUT /api/users/:id — Update user account details, role, status, and linked student/adviser profile
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireAuth, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {
       return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    const isAdminActor = Boolean(req.actor?.isAdminOrCoordinator);
+    if (!isAdminActor && req.actor.id !== id) {
+      return res.status(403).json({ error: 'You are not authorized to update this user account.' });
     }
     const {
       email,
@@ -1520,16 +1522,16 @@ router.put('/:id', async (req, res) => {
     }
     const current = existingRes.rows[0];
 
-    const roleUpper = role ? String(role).toUpperCase() : current.role;
+    const roleUpper = isAdminActor && role ? String(role).toUpperCase() : current.role;
     const normalizedRole = roleUpper === 'STUDENT' ? 'OFFICER' : roleUpper;
-    const validRole = ['OFFICER', 'ADVISER', 'ADMIN'].includes(normalizedRole)
+    const validRole = isAdminActor && ['OFFICER', 'ADVISER', 'ADMIN'].includes(normalizedRole)
       ? normalizedRole
-      : (current.role === 'STUDENT' ? 'OFFICER' : current.role);
+      : current.role;
 
     // Map UI status 'INACTIVE' to 'PENDING' if passed, since user_status ENUM is ('ACTIVE', 'SUSPENDED', 'PENDING')
-    let statusUpper = status ? String(status).toUpperCase() : current.status;
+    let statusUpper = isAdminActor && status ? String(status).toUpperCase() : current.status;
     if (statusUpper === 'INACTIVE') statusUpper = 'PENDING';
-    const validStatus = ['ACTIVE', 'SUSPENDED', 'PENDING'].includes(statusUpper) ? statusUpper : current.status;
+    const validStatus = isAdminActor && ['ACTIVE', 'SUSPENDED', 'PENDING'].includes(statusUpper) ? statusUpper : current.status;
 
     await db.query(
       `UPDATE users

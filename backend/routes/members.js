@@ -13,6 +13,7 @@ const {
   extractActorUserId,
   requireOfficerPermission,
 } = require('../officerPermissions');
+const { requireAuth } = require('../auth');
 const {
   notifyUser,
   notifyAdvisersForOrg,
@@ -78,8 +79,8 @@ function normalizePositionAndTitle(positionInput, customTitleInput) {
 
 async function resolveStudentDbId(identifier) {
   if (!identifier) return null;
-  const num = Number(identifier);
-  if (Number.isFinite(num)) {
+  const num = resolvePositiveInt(identifier);
+  if (num) {
     const byId = await db.query(
       'SELECT id FROM students WHERE id = $1 OR user_id = $1 ORDER BY CASE WHEN id = $1 THEN 0 ELSE 1 END LIMIT 1',
       [num]
@@ -111,7 +112,7 @@ async function resolveStudentDbId(identifier) {
       const newStd = await db.query(
         `INSERT INTO students (user_id, student_number, program_id, year_level)
          VALUES ($1, $2, $3, 1)
-         ON CONFLICT (user_id) DO UPDATE SET updated_at = now()
+         ON CONFLICT (user_id) DO UPDATE SET student_number = students.student_number
          RETURNING id`,
         [num, `STD-${num}`, progId]
       );
@@ -928,7 +929,7 @@ router.put('/applications/:id/review', async (req, res) => {
 });
 
 // GET /api/members/applications/:id/cor — Retrieve uploaded COR file for a membership application
-router.get('/applications/:id/cor', async (req, res) => {
+router.get('/applications/:id/cor', requireAuth, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {
@@ -954,7 +955,7 @@ router.get('/applications/:id/cor', async (req, res) => {
 });
 
 // GET /api/members/:id/cor — Retrieve stored COR file for an organization member
-router.get('/:id/cor', async (req, res) => {
+router.get('/:id/cor', requireAuth, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {

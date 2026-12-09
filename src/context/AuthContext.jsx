@@ -8,6 +8,7 @@
  */
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react'
 import { getHierarchyEntry, normalizeYearLevelOption } from '../data/officerHierarchy.js'
+import { clearAuthToken, setAuthToken } from '../lib/apiBase.js'
 
 const AuthContext = createContext(null)
 
@@ -22,11 +23,7 @@ function mapUserRow(row) {
   if (!row) return null
   const rawPrimaryRole = row.role === 'STUDENT' ? 'OFFICER' : (row.role || 'OFFICER')
   const isGlobalAdmin = Boolean(row.isGlobalAdmin || rawPrimaryRole === 'ADMIN')
-  const isCoordinator = Boolean(
-    row.isCoordinator ||
-    row.is_coordinator ||
-    String(row.email || '').trim().toLowerCase() === 'marjorie.rojas@wmsu.edu.ph'
-  )
+  const isCoordinator = Boolean(row.isCoordinator || row.is_coordinator)
 
   const memberships = Array.isArray(row.memberships) ? row.memberships : []
   const advisedOrganizations = Array.isArray(row.advised_organizations)
@@ -148,17 +145,13 @@ export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
 
-  const refreshCurrentUser = useCallback(async (userIdToFetch) => {
-    const targetId = userIdToFetch ?? currentUser?.id ?? currentUser?.userId
-    if (!targetId || targetId === 'undefined' || targetId === 'null') {
-      setAuthLoading(false)
-      return null
-    }
+  const refreshCurrentUser = useCallback(async () => {
     try {
-      const response = await fetch(`/api/users/${targetId}`)
+      const response = await fetch('/api/users/me')
       if (!response.ok) {
         sessionStorage.removeItem(SESSION_STORAGE_KEY)
         if (typeof localStorage !== 'undefined') localStorage.removeItem(SESSION_STORAGE_KEY)
+        clearAuthToken()
         setCurrentUser(null)
         setAuthLoading(false)
         return null
@@ -179,17 +172,10 @@ export function AuthProvider({ children }) {
       setAuthLoading(false)
       return null
     }
-  }, [currentUser?.id, currentUser?.userId])
+  }, [])
 
   useEffect(() => {
-    const savedId =
-      sessionStorage.getItem(SESSION_STORAGE_KEY) ||
-      (typeof localStorage !== 'undefined' ? localStorage.getItem(SESSION_STORAGE_KEY) : null)
-    if (savedId && savedId !== 'undefined' && savedId !== 'null') {
-      refreshCurrentUser(savedId)
-    } else {
-      setAuthLoading(false)
-    }
+    refreshCurrentUser()
   }, [refreshCurrentUser])
 
   const login = useCallback(async (identifier, password, rememberMe = false) => {
@@ -202,6 +188,7 @@ export function AuthProvider({ children }) {
           identifier: trimmed,
           email: trimmed,
           password,
+          rememberMe: Boolean(rememberMe),
         }),
       })
       const payload = await response.json().catch(() => ({}))
@@ -210,6 +197,9 @@ export function AuthProvider({ children }) {
           ok: false,
           error: payload.error || 'Invalid credentials or account not found.',
         }
+      }
+      if (payload.token) {
+        setAuthToken(payload.token, rememberMe)
       }
       const mapped = mapUserRow(payload)
       if (mapped?.id) {
@@ -247,6 +237,9 @@ export function AuthProvider({ children }) {
           error: payload.error || 'Unable to register student account.',
         }
       }
+      if (payload.token) {
+        setAuthToken(payload.token, false)
+      }
       const mapped = mapUserRow(payload)
       if (mapped?.id) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, String(mapped.id))
@@ -279,6 +272,9 @@ export function AuthProvider({ children }) {
           error: payload.error || 'Unable to register teacher account.',
         }
       }
+      if (payload.token) {
+        setAuthToken(payload.token, false)
+      }
       const mapped = mapUserRow(payload)
       if (mapped?.id) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, String(mapped.id))
@@ -302,9 +298,10 @@ export function AuthProvider({ children }) {
       fetch('/api/users/logout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: currentUser.id }),
+        body: JSON.stringify({}),
       }).catch(() => null)
     }
+    clearAuthToken()
     sessionStorage.removeItem(SESSION_STORAGE_KEY)
     if (typeof localStorage !== 'undefined') localStorage.removeItem(SESSION_STORAGE_KEY)
     setCurrentUser(null)

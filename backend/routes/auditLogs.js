@@ -7,9 +7,10 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { recordAuditLog } = require('../notificationsHelper');
+const { requireAdmin } = require('../auth');
 
 // GET /api/audit-logs — Query system audit trail with optional filters, search, and pagination
-router.get('/', async (req, res) => {
+router.get('/', requireAdmin, async (req, res) => {
   try {
     const { user_id, entity, entity_type, entity_id, action, search, limit = 500, offset = 0 } = req.query;
 
@@ -74,7 +75,7 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/audit-logs — Record a new audit log entry with JSONB metadata and client IP
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   try {
     const { user_id, action, entity, entity_type, entity_id, metadata, details, ip_address } = req.body;
 

@@ -8,9 +8,10 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { recordAuditLog } = require('../notificationsHelper');
+const { requireAuth, requireAdmin } = require('../auth');
 
 function resolveActorId(req) {
-  return resolvePositiveInt(req.body?.created_by || req.body?.user_id || req.query?.user_id);
+  return resolvePositiveInt(req?.actor?.id ?? req?.auth?.userId);
 }
 
 function resolvePositiveInt(val) {
@@ -66,7 +67,7 @@ router.get('/colleges', async (req, res) => {
 });
 
 // POST /api/academic/colleges — Create a new college (name and acronym must be unique)
-router.post('/colleges', async (req, res) => {
+router.post('/colleges', requireAdmin, async (req, res) => {
   try {
     const { name, acronym } = req.body;
     if (!name || !acronym) {
@@ -95,7 +96,7 @@ router.post('/colleges', async (req, res) => {
 });
 
 // DELETE /api/academic/colleges/:id — Delete a college if not referenced
-router.delete('/colleges/:id', async (req, res) => {
+router.delete('/colleges/:id', requireAdmin, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {
@@ -153,7 +154,7 @@ router.get('/departments', async (req, res) => {
 });
 
 // POST /api/academic/departments — Create a new department under a college
-router.post('/departments', async (req, res) => {
+router.post('/departments', requireAdmin, async (req, res) => {
   try {
     const { college_id, name, acronym } = req.body;
     const collegeIdNum = resolvePositiveInt(college_id);
@@ -186,7 +187,7 @@ router.post('/departments', async (req, res) => {
 });
 
 // DELETE /api/academic/departments/:id — Delete a department if not referenced
-router.delete('/departments/:id', async (req, res) => {
+router.delete('/departments/:id', requireAdmin, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {
@@ -250,7 +251,7 @@ router.get('/programs', async (req, res) => {
 });
 
 // POST /api/academic/programs — Create a new academic program under a department
-router.post('/programs', async (req, res) => {
+router.post('/programs', requireAdmin, async (req, res) => {
   try {
     const { department_id, name, acronym } = req.body;
     const deptIdNum = resolvePositiveInt(department_id);
@@ -283,7 +284,7 @@ router.post('/programs', async (req, res) => {
 });
 
 // DELETE /api/academic/programs/:id — Delete a program if not referenced
-router.delete('/programs/:id', async (req, res) => {
+router.delete('/programs/:id', requireAdmin, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {
@@ -312,7 +313,7 @@ router.delete('/programs/:id', async (req, res) => {
 });
 
 // GET /api/academic/students — Fetch all student profiles joined with user and academic info
-router.get('/students', async (req, res) => {
+router.get('/students', requireAuth, async (req, res) => {
   try {
     const result = await db.query(`
       SELECT s.id,
@@ -350,7 +351,7 @@ router.get('/students', async (req, res) => {
 });
 
 // GET /api/academic/students/:id — Fetch a single student profile by student.id or user_id
-router.get('/students/:id', async (req, res) => {
+router.get('/students/:id', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const result = await db.query(
@@ -388,7 +389,7 @@ router.get('/students/:id', async (req, res) => {
 });
 
 // POST /api/academic/students — Create a student record linked to a user and program
-router.post('/students', async (req, res) => {
+router.post('/students', requireAdmin, async (req, res) => {
   try {
     const { user_id, student_number, program_id, year_level } = req.body;
     if (!user_id || !student_number || !program_id || !year_level) {
@@ -433,7 +434,7 @@ router.post('/students', async (req, res) => {
 });
 
 // GET /api/academic/advisers — Fetch all faculty adviser profiles joined with user and college info
-router.get('/advisers', async (req, res) => {
+router.get('/advisers', requireAuth, async (req, res) => {
   try {
     const result = await db.query(`
       SELECT a.id,
@@ -460,7 +461,7 @@ router.get('/advisers', async (req, res) => {
 });
 
 // POST /api/academic/advisers — Create a faculty adviser profile linked to a user
-router.post('/advisers', async (req, res) => {
+router.post('/advisers', requireAdmin, async (req, res) => {
   try {
     const { user_id, employee_number, college_id } = req.body;
     if (!user_id) {

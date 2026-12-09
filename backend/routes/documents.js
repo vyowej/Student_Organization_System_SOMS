@@ -14,6 +14,7 @@ const {
   resolveActorContext,
   requireOfficerPermission,
 } = require('../officerPermissions');
+const { requireAuth } = require('../auth');
 const {
   notifyUser,
   notifyAdvisersForOrg,
@@ -80,7 +81,7 @@ const DOCUMENT_SELECT_QUERY = `
 `;
 
 // GET /api/documents/:id/file — Retrieve stored document file name and base64/data-URL bytes
-router.get('/:id/file', async (req, res) => {
+router.get('/:id/file', requireAuth, async (req, res) => {
   try {
     const id = resolvePositiveInt(req.params.id);
     if (!id) {

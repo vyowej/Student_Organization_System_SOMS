@@ -19,9 +19,10 @@ const {
   notifyAdmins,
   recordAuditLog,
 } = require('../notificationsHelper');
+const { requireAuth, requireAdmin } = require('../auth');
 
 // GET /api/advisers — List all faculty advisers with user, college, and active organization assignments
-router.get('/', async (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const result = await db.query(`
       SELECT a.id,
@@ -72,7 +73,7 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/advisers/assignments — List all current and historical organization_advisers records
-router.get('/assignments', async (req, res) => {
+router.get('/assignments', requireAuth, async (req, res) => {
   try {
     const result = await db.query(`
       SELECT oa.*,
@@ -106,7 +107,7 @@ router.get('/assignments', async (req, res) => {
 });
 
 // GET /api/advisers/org/:organization_id — Fetch current and past advisers for an organization
-router.get('/org/:organization_id', async (req, res) => {
+router.get('/org/:organization_id', requireAuth, async (req, res) => {
   try {
     const { organization_id } = req.params;
     const result = await db.query(
@@ -143,7 +144,7 @@ router.get('/org/:organization_id', async (req, res) => {
 });
 
 // POST /api/advisers — Pre-generate / prepare a faculty adviser account beforehand (Admin or Coordinator / Ma'am Marj)
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   const client = await db.pool.connect();
   try {
     const {
@@ -197,6 +198,17 @@ router.post('/', async (req, res) => {
 
     await client.query('BEGIN');
 
+    const existingUserRes = await client.query(
+      'SELECT id, role FROM users WHERE lower(email) = lower($1) LIMIT 1 FOR UPDATE',
+      [cleanEmail]
+    );
+    if (existingUserRes.rows.length > 0 && existingUserRes.rows[0].role !== 'ADVISER') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: `An account with email "${cleanEmail}" already exists as ${existingUserRes.rows[0].role}.`,
+      });
+    }
+
     const userRes = await client.query(
       `INSERT INTO users (email, password_hash, first_name, middle_name, last_name, suffix, role, status)
        VALUES ($1, $2, $3, $4, $5, $6, 'ADVISER', 'ACTIVE')
@@ -205,7 +217,6 @@ router.post('/', async (req, res) => {
              middle_name = EXCLUDED.middle_name,
              last_name = EXCLUDED.last_name,
              suffix = EXCLUDED.suffix,
-             role = 'ADVISER',
              status = 'ACTIVE'
        RETURNING id`,
       [cleanEmail, passwordHash, fName, mName, lName, sfx]
@@ -228,6 +239,8 @@ router.post('/', async (req, res) => {
 
     let assignedOrgName = null;
     if (targetOrgId) {
+      const oRes = await client.query('SELECT name FROM organizations WHERE id = $1 FOR UPDATE', [targetOrgId]);
+      assignedOrgName = oRes.rows[0]?.name || null;
       await client.query(
         'UPDATE organization_advisers SET ended_at = now() WHERE organization_id = $1 AND ended_at IS NULL',
         [targetOrgId]
@@ -237,8 +250,6 @@ router.post('/', async (req, res) => {
          VALUES ($1, $2, $3, now())`,
         [targetOrgId, adviserId, safeCreatedBy]
       );
-      const oRes = await client.query('SELECT name FROM organizations WHERE id = $1', [targetOrgId]);
-      assignedOrgName = oRes.rows[0]?.name || null;
     }
 
     await client.query('COMMIT');
@@ -282,7 +293,7 @@ router.post('/', async (req, res) => {
 });
 
 // POST /api/advisers/pregenerate-missing — Pre-generate adviser accounts for all organizations without an active adviser
-router.post('/pregenerate-missing', async (req, res) => {
+router.post('/pregenerate-missing', requireAdmin, async (req, res) => {
   const client = await db.pool.connect();
   try {
     const { created_by, default_password } = req.body || {};
@@ -356,7 +367,7 @@ router.post('/pregenerate-missing', async (req, res) => {
 });
 
 // POST /api/advisers/assign — End any current adviser assignment (uq_one_current_adviser) and assign a new one
-router.post('/assign', async (req, res) => {
+router.post('/assign', requireAdmin, async (req, res) => {
   const { organization_id, adviser_id, assigned_by } = req.body;
   const orgIdNum = Number(organization_id);
   const advIdNum = Number(adviser_id);
@@ -383,6 +394,7 @@ router.post('/assign', async (req, res) => {
 
     client = await db.pool.connect();
     await client.query('BEGIN');
+    await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [orgIdNum]);
 
     // Close existing active adviser assignment so uq_one_current_adviser is satisfied
     await client.query(
@@ -435,7 +447,7 @@ router.post('/assign', async (req, res) => {
 });
 
 // GET /api/advisers/requests — List adviser change requests with optional status and organization filters
-router.get('/requests', async (req, res) => {
+router.get('/requests', requireAuth, async (req, res) => {
   try {
     const { status, organization_id } = req.query;
     let queryText = `
@@ -488,7 +500,7 @@ router.get('/requests', async (req, res) => {
 });
 
 // POST /api/advisers/requests — Submit a new adviser change request (uq_one_pending_change_request)
-router.post('/requests', async (req, res) => {
+router.post('/requests', requireAuth, async (req, res) => {
   try {
     const { organization_id, requested_by, reason } = req.body || {};
     const orgIdNum = resolvePositiveInt(organization_id);
@@ -598,7 +610,7 @@ router.post('/requests', async (req, res) => {
 });
 
 // PUT /api/advisers/requests/:id/review — Approve, reject, or cancel a pending adviser change request
-router.put('/requests/:id/review', async (req, res) => {
+router.put('/requests/:id/review', requireAuth, async (req, res) => {
   const { id } = req.params;
   const reqIdNum = Number(id);
   if (!Number.isInteger(reqIdNum) || reqIdNum <= 0) {

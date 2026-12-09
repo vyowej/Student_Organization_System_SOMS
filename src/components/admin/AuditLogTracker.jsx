@@ -133,7 +133,7 @@ function downloadExcel(filename, rows) {
 }
 
 export default function AuditLogTracker({ logs = [], onRefresh }) {
-  const toast = useToast()
+  const { showToast } = useToast()
   const [search, setSearch] = useState('')
   const [actionFilter, setActionFilter] = useState('All')
   const [entityFilter, setEntityFilter] = useState('All')
@@ -258,18 +258,18 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
     setIsRefreshing(true)
     try {
       await onRefresh()
-      toast.show('Audit logs refreshed live from system records', { tone: 'success' })
+      showToast('Audit logs refreshed live from system records', 'success')
     } catch {
-      toast.show('Could not refresh logs at this time', { tone: 'danger' })
+      showToast('Could not refresh logs at this time', 'danger')
     } finally {
       setIsRefreshing(false)
     }
-  }, [onRefresh, toast])
+  }, [onRefresh, showToast])
 
   // CSV Export handler
   const handleExportCsv = useCallback(() => {
     if (!filteredLogs.length) {
-      toast.show('No audit logs available to export', { tone: 'warning' })
+      showToast('No audit logs available to export', 'warning')
       return
     }
     const exportData = filteredLogs.map((log) => ({
@@ -285,13 +285,13 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
     }))
     const filename = `soms_audit_logs_${new Date().toISOString().slice(0, 10)}.csv`
     downloadCsv(filename, exportData)
-    toast.show(`Exported ${exportData.length} audit records to CSV`, { tone: 'success' })
-  }, [filteredLogs, toast])
+    showToast(`Exported ${exportData.length} audit records to CSV`, 'success')
+  }, [filteredLogs, showToast])
 
   // Excel Export handler
   const handleExportExcel = useCallback(() => {
     if (!filteredLogs.length) {
-      toast.show('No audit logs available to export', { tone: 'warning' })
+      showToast('No audit logs available to export', 'warning')
       return
     }
     const exportData = filteredLogs.map((log) => ({
@@ -307,8 +307,8 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
     }))
     const filename = `soms_audit_logs_${new Date().toISOString().slice(0, 10)}.xls`
     downloadExcel(filename, exportData)
-    toast.show(`Exported ${exportData.length} audit records to Excel`, { tone: 'success' })
-  }, [filteredLogs, toast])
+    showToast(`Exported ${exportData.length} audit records to Excel`, 'success')
+  }, [filteredLogs, showToast])
 
   // Reset filters
   const hasActiveFilters =
@@ -332,10 +332,10 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
     const payload = JSON.stringify(selectedLog.metadata || selectedLog.details || {}, null, 2)
     navigator.clipboard?.writeText(payload).then(() => {
       setCopiedPayload(true)
-      toast.show('Payload JSON copied to clipboard', { tone: 'success' })
+      showToast('Payload JSON copied to clipboard', 'success')
       setTimeout(() => setCopiedPayload(false), 2000)
     })
-  }, [selectedLog, toast])
+  }, [selectedLog, showToast])
 
   // Table Columns Definition
   const columns = useMemo(

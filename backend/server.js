@@ -13,6 +13,7 @@ const cors = require('cors');
 const { pool, testConnection, SCHEMA_PATH, getDbConfig } = require('./db');
 const { ensureDatabaseReady, formatDatabaseHint } = require('./init-db');
 const { isMailerConfigured } = require('./mailer');
+const { attachAuth } = require('./auth');
 
 const app = express();
 
@@ -30,6 +31,7 @@ app.use(
 );
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(attachAuth);
 
 // ============================================================
 // [GOOGLE DRIVE API PLACEHOLDER — IMAGE & FILE STORAGE]

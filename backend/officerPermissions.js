@@ -311,37 +311,8 @@ function classifyDocumentPermission({ rawType, docType, hasAccomplishmentFields 
   return 'uploadSecretariatDocs';
 }
 
-function extractActorUserId(req, extraCandidates = []) {
-  const body = req?.body || {};
-  const query = req?.query || {};
-  const headers = req?.headers || {};
-  const candidates = [
-    ...extraCandidates,
-    body.actor_user_id,
-    body.actorUserId,
-    body.updated_by,
-    body.reviewed_by,
-    body.recorded_by,
-    body.uploaded_by,
-    body.requested_by,
-    body.removed_by,
-    body.enrolled_by,
-    body.added_by,
-    body.created_by,
-    body.approved_by,
-    body.user_id,
-    body.userId,
-    query.actor_user_id,
-    query.user_id,
-    headers['x-actor-user-id'],
-    headers['x-user-id'],
-  ];
-
-  for (const candidate of candidates) {
-    const id = resolvePositiveInt(candidate);
-    if (id) return id;
-  }
-  return null;
+function extractActorUserId(req) {
+  return resolvePositiveInt(req?.auth?.userId);
 }
 
 async function resolveActorContext(actorUserId, organizationId, queryable = db) {
@@ -394,11 +365,8 @@ async function resolveActorContext(actorUserId, organizationId, queryable = db) 
   return {
     user,
     inactive: false,
-    isAdmin: user.role === 'ADMIN',
-    isCoordinator: Boolean(
-      user.is_coordinator ||
-      String(user.email || '').trim().toLowerCase() === 'marjorie.rojas@wmsu.edu.ph'
-    ),
+    isAdmin: user.role === 'ADMIN' || Boolean(user.is_coordinator),
+    isCoordinator: Boolean(user.is_coordinator),
     isAdviser: user.role === 'ADVISER',
     isAssignedAdviser,
     membership,
