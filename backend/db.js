@@ -59,7 +59,9 @@ function shouldUseSsl(connectionString, host) {
  * (Render, Railway, Neon, Supabase, Heroku, Fly.io) or individual DB_* vars.
  */
 function getDbConfig() {
-  const connectionString = String(process.env.DATABASE_URL || '').trim();
+  const connectionString = String(
+    process.env.NETLIFY_DB_URL || process.env.DATABASE_URL || ''
+  ).trim();
   const poolDefaults = {
     max: parseInt(process.env.DB_POOL_MAX, 10) || 20,
     idleTimeoutMillis: 30000,

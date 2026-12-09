@@ -8,13 +8,7 @@
 const crypto = require('node:crypto');
 const express = require('express');
 const router = express.Router();
-// Prefer native bcrypt, with automatic fallback to pure-JS bcryptjs
-let bcrypt;
-try {
-  bcrypt = require('bcrypt');
-} catch {
-  bcrypt = require('bcryptjs');
-}
+const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {

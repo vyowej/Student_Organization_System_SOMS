@@ -12,6 +12,7 @@ node_modules
 backend/node_modules
 dist
 dist-ssr
+.netlify
 
 # Environment variables & secrets (never push real credentials)
 .env

@@ -6,12 +6,7 @@
  */
 const express = require('express');
 const router = express.Router();
-let bcrypt;
-try {
-  bcrypt = require('bcrypt');
-} catch {
-  bcrypt = require('bcryptjs');
-}
+const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {

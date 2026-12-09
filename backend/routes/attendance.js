@@ -8,6 +8,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { recordAuditLog } = require('../notificationsHelper');
 const {
@@ -20,7 +21,9 @@ const {
 // Allows random generated attendance codes per event without
 // creating new database tables.
 // ============================================================
-const CODES_FILE = path.join(__dirname, '../attendance_codes.json');
+const CODES_FILE = (process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME)
+  ? path.join(os.tmpdir(), 'soms_attendance_codes.json')
+  : path.join(__dirname, '../attendance_codes.json');
 
 function loadAttendanceCodes() {
   try {

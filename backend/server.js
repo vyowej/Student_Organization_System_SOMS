@@ -72,10 +72,12 @@ app.get('/api/health', async (req, res) => {
 });
 
 // Unified single-service production support: serve built Vite SPA (`../dist`) when present
+// (Skip inside Netlify Functions / AWS Lambda where the CDN serves static files directly)
+const IS_SERVERLESS = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const FRONTEND_DIST_DIR = path.resolve(__dirname, '../dist');
 const FRONTEND_INDEX_FILE = path.join(FRONTEND_DIST_DIR, 'index.html');
 
-if (fs.existsSync(FRONTEND_INDEX_FILE)) {
+if (!IS_SERVERLESS && fs.existsSync(FRONTEND_INDEX_FILE)) {
   app.use(
     express.static(FRONTEND_DIST_DIR, {
       maxAge: '1y',
