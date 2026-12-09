@@ -14,6 +14,18 @@ const __dirname = path.dirname(__filename);
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
 
 export function ensureBackendEnv(rootDir = DEFAULT_ROOT_DIR) {
+  if (
+    process.env.DATABASE_URL ||
+    process.env.RENDER ||
+    process.env.RAILWAY_ENVIRONMENT ||
+    process.env.VERCEL ||
+    process.env.NETLIFY ||
+    process.env.FLY_APP_NAME ||
+    process.env.DYNO
+  ) {
+    return { envPath: path.join(rootDir, 'backend', '.env'), created: false };
+  }
+
   const backendDir = path.join(rootDir, 'backend');
   const envPath = path.join(backendDir, '.env');
   const envExamplePath = path.join(backendDir, '.env.example');

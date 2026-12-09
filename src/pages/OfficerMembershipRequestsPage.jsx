@@ -16,6 +16,7 @@ import {
   getHierarchyEntry,
 } from '../data/officerHierarchy.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const statusTones = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger' }
 const requestFilters = ['ALL', 'PENDING', 'APPROVED', 'REJECTED']
@@ -31,10 +32,7 @@ export default function OfficerMembershipRequestsPage() {
     rejectOfficerMembershipRequest,
   } = useOutletContext()
   const { showToast } = useToast()
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization =
-    adminOrganizations?.find((item) => String(item.id) === String(orgId)) ||
-    adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
   const { can, assignableRoles } = officerPermissions
 

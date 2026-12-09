@@ -249,14 +249,19 @@ function LandingPage() {
     [studentOrganizations],
   )
 
+  const showcaseOrganizations = useMemo(() => {
+    const clean = studentOrganizations.filter((org) => !/^__qa/i.test(String(org.name || '').trim()))
+    return clean.length > 0 ? clean : studentOrganizations
+  }, [studentOrganizations])
+
   const heroNotifications = useMemo(() => {
     const items = []
-    if (studentOrganizations[0]) {
+    if (showcaseOrganizations[0]) {
       items.push({
         type: 'Organizations',
         icon: 'organization',
         title: `${studentOrganizations.length} Active Organizations`,
-        message: `${studentOrganizations[0].name} and ${Math.max(studentOrganizations.length - 1, 0)} more on UNIDOS.`,
+        message: `${showcaseOrganizations[0].name} and ${Math.max(studentOrganizations.length - 1, 0)} more on UNIDOS.`,
         time: 'live',
       })
     }
@@ -279,7 +284,7 @@ function LandingPage() {
       })
     }
     return items.length >= 2 ? items : defaultNotifications
-  }, [studentOrganizations, publishedEvents, officerAnnouncements])
+  }, [showcaseOrganizations, studentOrganizations.length, publishedEvents, officerAnnouncements])
 
   const filteredOrganizations = activeCategory === 'All'
     ? studentOrganizations
@@ -296,22 +301,27 @@ function LandingPage() {
 
   const activeOrgCount = studentOrganizations.length
   const derivedCollegeCount = useMemo(
-    () => new Set(studentOrganizations.map((org) => String(org.college || '').trim()).filter(Boolean)).size,
+    () =>
+      new Set(
+        studentOrganizations
+          .map((org) => String(org.college || '').trim())
+          .filter((name) => name && !/^university[- ]wide$/i.test(name)),
+      ).size,
     [studentOrganizations],
   )
   const collegeCount = academicColleges.length || derivedCollegeCount
   const adviserCount = advisers.length || activeOrgCount
   const heroOrgPreview = useMemo(
     () => (
-      studentOrganizations.length > 0
-        ? studentOrganizations.slice(0, 3)
+      showcaseOrganizations.length > 0
+        ? showcaseOrganizations.slice(0, 3)
         : [
             { id: 'preview-1', acronym: 'USC', name: 'University Student Council' },
             { id: 'preview-2', acronym: 'CSS', name: 'Computer Science Society' },
             { id: 'preview-3', acronym: 'ACES', name: 'Civil Engineering Society' },
           ]
     ),
-    [studentOrganizations],
+    [showcaseOrganizations],
   )
 
   useEffect(() => {
@@ -472,9 +482,9 @@ function LandingPage() {
               <div className="mock-phone-status"><span>9:41</span><i /></div>
               <div className="mock-phone-header"><WmsuLogo className="mock-logo" /><b>UNIDOS</b><i>•••</i></div>
               <div className="mock-org-cover">
-                <span>{(studentOrganizations[0]?.acronym || 'UNIDOS').toUpperCase()}</span>
+                <span>{(showcaseOrganizations[0]?.acronym || 'UNIDOS').toUpperCase()}</span>
               </div>
-              <b className="mock-phone-title">{studentOrganizations[0]?.name || 'WMSU Organizations'}</b>
+              <b className="mock-phone-title">{showcaseOrganizations[0]?.name || 'WMSU Organizations'}</b>
               <span className="mock-phone-caption">LEAD · BUILD · CONNECT</span>
               <div className="mock-phone-button">Explore Directory</div>
               <div className="mock-phone-line" /><div className="mock-phone-line short" />
@@ -668,10 +678,11 @@ function LandingPage() {
         <div aria-hidden="true" className="cta-orbit cta-orbit-inner" />
         <span className="landing-eyebrow">Your campus is calling</span>
         <h2 id="cta-title">Lead Your WMSU Organization Experience</h2>
-        <p>Explore accredited organizations, register as an organization officer, and collaborate across WMSU.</p>
+        <p>Explore accredited organizations, register as a student or teacher, and collaborate across WMSU.</p>
         <div className="cta-actions">
           <Link className="button button-primary" to="/organizations">Explore Organization <Icon name="arrow-right" size={13} /></Link>
-          <Link className="button button-secondary" to="/register">Register Officer Account</Link>
+          <Link className="button button-secondary" to="/register">Register as Student</Link>
+          <Link className="button button-secondary" to="/register?role=teacher">Register as Teacher</Link>
         </div>
       </Reveal>
 
@@ -701,14 +712,17 @@ function LandingPage() {
               <Link to="/login">Officer Workspace</Link>
               <Link to="/login">Faculty Adviser Portal</Link>
               <Link to="/login">Admin Portal</Link>
-              <Link to="/register">Officer Onboarding</Link>
+              <Link to="/register">Student Registration</Link>
+              <Link to="/register?role=teacher">Teacher Registration</Link>
             </nav>
           </details>
           <details className="footer-column" open>
             <summary>Account</summary>
             <nav aria-label="Account links">
               <Link to="/login">Sign In</Link>
-              <Link to="/register">Register Officer</Link>
+              <Link to="/register">Register as Student</Link>
+              <Link to="/register?role=teacher">Register as Teacher</Link>
+              <Link to="/forgot-password">Forgot Password</Link>
             </nav>
           </details>
           <details className="footer-column footer-contact" open>

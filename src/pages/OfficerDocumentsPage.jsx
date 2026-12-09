@@ -13,6 +13,7 @@ import { undoAction, useToast } from '../components/ui/useToast.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const documentTypes = [
   'Constitution & By-Laws',
@@ -43,8 +44,7 @@ export default function OfficerDocumentsPage() {
     officerPermissions: contextPermissions,
   } = useOutletContext()
   const { showToast } = useToast()
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization = adminOrganizations?.find((item) => String(item.id) === String(orgId)) || adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
   const { can, allowedDocTypes } = officerPermissions
   const uploadableTypes = allowedDocTypes.length > 0 ? allowedDocTypes : documentTypes

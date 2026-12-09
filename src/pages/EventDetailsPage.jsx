@@ -565,6 +565,7 @@ export default function EventDetailsPage() {
               <div className="modal-field-compact">
                 <span>Course / Program <span aria-hidden="true" className="required-asterisk">*</span></span>
                 <SearchableSelect
+                  fallbackToPrograms
                   onChange={(val) => setParticipantForm((p) => ({ ...p, program: val }))}
                   options={academicPrograms}
                   placeholder="Search course / program…"

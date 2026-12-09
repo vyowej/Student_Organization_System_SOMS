@@ -244,7 +244,7 @@ export default function PublicLayout() {
           ) : (
             <>
               <Link className="public-sign-in" onClick={() => setOpenMenuLocation(null)} to="/login">Sign in</Link>
-              <Link className="button button-primary public-get-started" onClick={() => setOpenMenuLocation(null)} to="/register">Register Officer</Link>
+              <Link className="button button-primary public-get-started" onClick={() => setOpenMenuLocation(null)} to="/register">Register as Student</Link>
             </>
           )}
         </nav>

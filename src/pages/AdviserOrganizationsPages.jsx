@@ -7,6 +7,7 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
 import { formatDisplayName, isValidEmail } from '../data/displayName.js'
 import {
@@ -648,17 +649,18 @@ export function AdviserOrganizationsPage() {
               <label className="admin-field-label" htmlFor="adv-prep-dept">
                 Department (optional)
               </label>
-              <select
-                className="input"
+              <SearchableSelect
+                emptyOptionLabel="Select department…"
                 id="adv-prep-dept"
-                onChange={(e) => setPrepareForm((p) => ({ ...p, departmentId: e.target.value }))}
-                value={prepareForm.departmentId}
-              >
-                <option value="">Select department…</option>
-                {academicDepartments.map((dept) => (
-                  <option key={dept.id} value={dept.id}>{dept.name}</option>
-                ))}
-              </select>
+                onChange={(nextVal) => setPrepareForm((p) => ({ ...p, departmentId: nextVal }))}
+                options={academicDepartments.map((dept) => ({
+                  value: String(dept.id),
+                  label: dept.acronym ? `${dept.name} (${dept.acronym})` : dept.name,
+                  sublabel: dept.college_name || '',
+                }))}
+                placeholder="Search department…"
+                value={String(prepareForm.departmentId || '')}
+              />
             </div>
             <div className="modal-field-compact">
               <label className="admin-field-label" htmlFor="adv-prep-pwd">
@@ -679,19 +681,18 @@ export function AdviserOrganizationsPage() {
             <label className="admin-field-label" htmlFor="adv-prep-org">
               Assign to Organization (optional)
             </label>
-            <select
-              className="input"
+            <SearchableSelect
+              emptyOptionLabel="Assign later / keep in prepared pool…"
               id="adv-prep-org"
-              onChange={(e) => setPrepareForm((p) => ({ ...p, organizationId: e.target.value }))}
-              value={prepareForm.organizationId}
-            >
-              <option value="">Assign later / keep in prepared pool…</option>
-              {adminOrganizations.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.acronym ? `${org.acronym} — ${org.name}` : org.name} (Current: {org.adviser || 'Unassigned'})
-                </option>
-              ))}
-            </select>
+              onChange={(nextVal) => setPrepareForm((p) => ({ ...p, organizationId: nextVal }))}
+              options={adminOrganizations.map((org) => ({
+                value: String(org.id),
+                label: org.acronym ? `${org.acronym} — ${org.name}` : org.name,
+                sublabel: `Current adviser: ${org.adviser || 'Unassigned'}`,
+              }))}
+              placeholder="Search organization…"
+              value={String(prepareForm.organizationId || '')}
+            />
           </div>
 
           {prepareError && <p className="auth-error" role="alert">{prepareError}</p>}

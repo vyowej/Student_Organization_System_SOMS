@@ -15,6 +15,7 @@ import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
 import { organizationCategories } from '../data/studentEvents.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const editableFields = ['name', 'acronym', 'category', 'mission', 'vision']
 const documentTypes = ['Constitution & By-Laws', 'Accreditation Document', 'Officer Roster', 'Event Proposal', 'Safety Plan', 'Financial Statement', 'Accomplishment Report', 'Other']
@@ -63,8 +64,7 @@ export default function OfficerOrganizationProfilePage() {
     updateOfficerOrganizationProfile = async () => false,
   } = useOutletContext() || {}
   const { showToast } = useToast()
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization = adminOrganizations.find((item) => String(item.id) === String(orgId)) || adminOrganizations[0]
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
   const { can, allowedDocTypes } = officerPermissions
   const uploadableTypes = allowedDocTypes.length > 0 ? allowedDocTypes : documentTypes

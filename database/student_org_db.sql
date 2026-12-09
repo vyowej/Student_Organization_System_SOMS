@@ -389,6 +389,19 @@ CREATE TABLE IF NOT EXISTS password_reset_requests (
     resolved_at          TIMESTAMPTZ
 );
 
+CREATE TABLE IF NOT EXISTS email_otp_codes (
+    id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email       VARCHAR(255) NOT NULL,
+    otp_code    VARCHAR(10) NOT NULL,
+    purpose     VARCHAR(50) NOT NULL DEFAULT 'LOGIN',
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used        BOOLEAN NOT NULL DEFAULT false,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_otp_lookup
+    ON email_otp_codes (email, otp_code, used, expires_at);
+
 -- ============================================================
 -- 8. BUSINESS RULES, TRIGGERS & PROCEDURES
 -- ============================================================

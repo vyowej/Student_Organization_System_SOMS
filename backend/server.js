@@ -5,16 +5,29 @@
  * Mounts all resource routers and verifies the link to PostgreSQL and
  * ../database/student_org_db.sql on startup.
  */
+const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
 const express = require('express');
 const cors = require('cors');
-const { testConnection, SCHEMA_PATH, getDbConfig } = require('./db');
+const { pool, testConnection, SCHEMA_PATH, getDbConfig } = require('./db');
 const { ensureDatabaseReady, formatDatabaseHint } = require('./init-db');
+const { isMailerConfigured } = require('./mailer');
 
 const app = express();
 
-// Global middleware: enable CORS for frontend requests and parse JSON/urlencoded request bodies
-app.use(cors());
+// Configurable CORS: supports split deploys (Vercel/Netlify frontend + Render/Railway API)
+const allowedOrigins = String(process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
@@ -44,11 +57,6 @@ app.use('/api/advisers', require('./routes/advisers'));
 app.use('/api/audit-logs', require('./routes/auditLogs'));
 app.use('/api/settings', require('./routes/settings'));
 
-// Root status endpoint
-app.get('/', (req, res) => {
-  res.send('SOMS API is running...');
-});
-
 // Health & database schema link diagnostic endpoint
 app.get('/api/health', async (req, res) => {
   const dbStatus = await testConnection();
@@ -56,8 +64,35 @@ app.get('/api/health', async (req, res) => {
     status: dbStatus.connected ? 'healthy' : 'degraded',
     api: 'running',
     database: dbStatus,
+    mailer: {
+      provider: 'GMAIL_SMTP',
+      configured: isMailerConfigured(),
+    },
   });
 });
+
+// Unified single-service production support: serve built Vite SPA (`../dist`) when present
+const FRONTEND_DIST_DIR = path.resolve(__dirname, '../dist');
+const FRONTEND_INDEX_FILE = path.join(FRONTEND_DIST_DIR, 'index.html');
+
+if (fs.existsSync(FRONTEND_INDEX_FILE)) {
+  app.use(
+    express.static(FRONTEND_DIST_DIR, {
+      maxAge: '1y',
+      immutable: true,
+      index: false,
+    })
+  );
+  app.get('/{*splat}', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.sendFile(FRONTEND_INDEX_FILE);
+  });
+} else {
+  app.get('/', (req, res) => {
+    res.send('SOMS API is running...');
+  });
+}
 
 // Start HTTP server after automatically ensuring PostgreSQL database & schema are ready
 const PORT = process.env.PORT || 5000;
@@ -92,6 +127,9 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', async () => {
     console.log(`Server running on port ${PORT}`);
     console.log(`Linked Database Schema: ${SCHEMA_PATH}`);
+    if (fs.existsSync(FRONTEND_INDEX_FILE)) {
+      console.log(`Serving built frontend from: ${FRONTEND_DIST_DIR}`);
+    }
 
     const dbStatus = await testConnection();
     if (dbStatus.connected) {
@@ -100,6 +138,15 @@ async function startServer() {
       console.log(`Database Notice: Not connected yet (${dbStatus.error}).`);
     }
   });
+
+  const gracefulShutdown = (signal) => {
+    console.log(`[SERVER] Received ${signal}. Closing HTTP server and PostgreSQL pool...`);
+    server.close(() => {
+      pool.end().finally(() => process.exit(0));
+    });
+  };
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
 
   return server;
 }

@@ -74,7 +74,7 @@ export default function StudentOrganizationsPage() {
         <SearchBar
           label="Search organizations"
           onChange={setSearch}
-          placeholder="Search organizations by name, acronym, college, or adviser…"
+          placeholder="Search organizations or colleges…"
           value={search}
         />
         <FilterSelect label="Category" onChange={setCategory} options={categoryOptions} value={category} />

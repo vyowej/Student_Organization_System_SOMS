@@ -33,6 +33,7 @@ const REQUIRED_SCHEMA_TABLES = [
   'audit_logs',
   'system_settings',
   'password_reset_requests',
+  'email_otp_codes',
 ];
 
 const LEGACY_PLACEHOLDER_ADVISER_HASH = '$2b$10$YtC9QkW56A0.gsroDeUstueoAUsaEz/VqiXMMt3Zbg/J1BMEIp1ZO';
@@ -275,6 +276,20 @@ async function applyIncrementalMigrations(client, { verbose = true } = {}) {
       resolved_at          TIMESTAMPTZ
     );
 
+    -- Ensure email OTP verification codes table exists (used by Forgot Password OTP flow)
+    CREATE TABLE IF NOT EXISTS email_otp_codes (
+      id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      email       VARCHAR(255) NOT NULL,
+      otp_code    VARCHAR(10) NOT NULL,
+      purpose     VARCHAR(50) NOT NULL DEFAULT 'LOGIN',
+      expires_at  TIMESTAMPTZ NOT NULL,
+      used        BOOLEAN NOT NULL DEFAULT false,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_email_otp_lookup
+      ON email_otp_codes (email, otp_code, used, expires_at);
+
     -- Ensure event_registrations qr_code default
     ALTER TABLE event_registrations
       ALTER COLUMN qr_code SET DEFAULT ('UNIDOS-QR-' || md5(random()::text || clock_timestamp()::text));
@@ -362,6 +377,12 @@ function formatDatabaseHint(err, dbConfig) {
 }
 
 async function ensureDatabaseExists(dbConfig, log = console.log) {
+  // Managed cloud Postgres services (Render, Railway, Neon, Supabase, Heroku) provide
+  // a pre-provisioned DATABASE_URL and do not allow creating databases on maintenance DB.
+  if (dbConfig.connectionString) {
+    return false;
+  }
+
   if (!SAFE_DB_IDENTIFIER.test(dbConfig.database)) {
     throw new Error(`Invalid DB_NAME "${dbConfig.database}". Only letters, numbers, and underscores are allowed.`);
   }
@@ -507,9 +528,10 @@ async function ensureDatabaseReady({ verbose = false, alwaysSyncSeed = false } =
     await ensureAdviserAccounts(client);
 
     const stats = await fetchDatabaseStats(client);
+    const dbNameRes = await client.query('SELECT current_database() AS db_name');
     return {
       connected: true,
-      database: dbConfig.database,
+      database: dbNameRes.rows[0]?.db_name || dbConfig.database,
       dbCreated,
       schemaApplied,
       stats,

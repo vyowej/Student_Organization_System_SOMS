@@ -22,6 +22,9 @@ backend/.env.*
 !backend/.env.example
 *.local
 
+# Runtime generated files
+backend/attendance_codes.json
+
 # Local agent / editor folders
 .agents/
 .vscode/

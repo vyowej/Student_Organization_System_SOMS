@@ -14,6 +14,7 @@ import Table from '../components/ui/Table.jsx'
 import { useToast } from '../components/ui/useToast.js'
 import { officerEventStatuses } from '../data/navigation.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 export default function OfficerEventsPage() {
   const {
@@ -31,8 +32,7 @@ export default function OfficerEventsPage() {
   const [budgetValue, setBudgetValue] = useState('')
   const [budgetError, setBudgetError] = useState('')
   const [budgetSaving, setBudgetSaving] = useState(false)
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization = adminOrganizations?.find((item) => String(item.id) === String(orgId)) || adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
   const { can } = officerPermissions
   const [search, setSearch] = useState('')

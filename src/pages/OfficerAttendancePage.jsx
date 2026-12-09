@@ -10,10 +10,12 @@ import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
+import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { triggerFileDownload } from '../data/fileDownload.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 export default function OfficerAttendancePage() {
   const {
@@ -31,10 +33,7 @@ export default function OfficerAttendancePage() {
     toggleStudentAttendance,
   } = useOutletContext()
 
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization =
-    adminOrganizations?.find((item) => String(item.id) === String(orgId)) ||
-    adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
   const { can } = officerPermissions
 
@@ -362,23 +361,24 @@ export default function OfficerAttendancePage() {
             <div className="attendance-code-broadcast-grid">
               {/* Event Selector & Live Code Pill */}
               <div className="attendance-code-left">
-                <label className="form-field" htmlFor="attendance-event">
-                  <span>Selected Event</span>
-                  <select
+                <div className="form-field">
+                  <label htmlFor="attendance-event">Selected Event</label>
+                  <SearchableSelect
+                    allowClear={false}
                     id="attendance-event"
-                    onChange={(event) => {
-                      setSelectedEventId(event.target.value)
+                    onChange={(nextVal) => {
+                      setSelectedEventId(nextVal)
                       setFeedback(null)
                     }}
-                    value={activeEventId}
-                  >
-                    {events.map((event) => (
-                      <option key={event.id} value={event.id}>
-                        {event.title} · {event.date || 'Campus Event'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={events.map((event) => ({
+                      value: String(event.id),
+                      label: event.title,
+                      sublabel: [event.date || 'Campus Event', event.location || event.venue].filter(Boolean).join(' · '),
+                    }))}
+                    placeholder="Search organization event…"
+                    value={String(activeEventId || '')}
+                  />
+                </div>
 
                 <div className="attendance-code-display-box">
                   <span className="attendance-code-label">EVENT ATTENDANCE CODE</span>

@@ -11,30 +11,95 @@ const { Pool } = require('pg');
 const envPath = path.join(__dirname, '.env');
 const envExamplePath = path.join(__dirname, '.env.example');
 
-/**
- * Ensures backend/.env exists by copying backend/.env.example when missing,
- * then loads environment variables quietly so startup logs stay clean.
- */
-function ensureEnvFile() {
-  let created = false;
-  if (!fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
-    fs.copyFileSync(envExamplePath, envPath);
-    created = true;
-  }
-  require('dotenv').config({ path: envPath, quiet: true });
-  return { envPath, created };
+function isCloudEnvironment() {
+  return Boolean(
+    process.env.DATABASE_URL ||
+    process.env.RENDER ||
+    process.env.RAILWAY_ENVIRONMENT ||
+    process.env.FLY_APP_NAME ||
+    process.env.VERCEL ||
+    process.env.NETLIFY ||
+    process.env.DYNO
+  );
 }
 
 /**
- * Returns normalized PostgreSQL connection settings resolved from process.env.
+ * Ensures backend/.env exists locally by copying backend/.env.example when missing,
+ * then loads environment variables quietly. Skips file creation in cloud runtimes.
+ */
+function ensureEnvFile() {
+  let created = false;
+  if (!isCloudEnvironment() && !fs.existsSync(envPath) && fs.existsSync(envExamplePath)) {
+    fs.copyFileSync(envExamplePath, envPath);
+    created = true;
+  }
+  if (fs.existsSync(envPath)) {
+    require('dotenv').config({ path: envPath, quiet: true });
+  }
+  return { envPath, created };
+}
+
+function shouldUseSsl(connectionString, host) {
+  if (process.env.DB_SSL !== undefined) {
+    return String(process.env.DB_SSL).toLowerCase() === 'true';
+  }
+  if (connectionString) {
+    try {
+      const parsed = new URL(connectionString);
+      return !['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
+    } catch {
+      return true;
+    }
+  }
+  return Boolean(host && !['localhost', '127.0.0.1', '::1'].includes(host));
+}
+
+/**
+ * Returns normalized PostgreSQL connection settings resolved from DATABASE_URL
+ * (Render, Railway, Neon, Supabase, Heroku, Fly.io) or individual DB_* vars.
  */
 function getDbConfig() {
+  const connectionString = String(process.env.DATABASE_URL || '').trim();
+  const poolDefaults = {
+    max: parseInt(process.env.DB_POOL_MAX, 10) || 20,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
+  };
+
+  if (connectionString) {
+    let parsedDbName = 'postgres';
+    let parsedHost = 'remote';
+    let parsedPort = 5432;
+    let parsedUser = 'postgres';
+    try {
+      const parsed = new URL(connectionString);
+      parsedDbName = parsed.pathname.replace(/^\//, '') || 'postgres';
+      parsedHost = parsed.hostname || 'remote';
+      parsedPort = parseInt(parsed.port, 10) || 5432;
+      parsedUser = decodeURIComponent(parsed.username || 'postgres');
+    } catch {
+      // keep safe defaults if URL parsing fails
+    }
+    return {
+      ...poolDefaults,
+      connectionString,
+      database: parsedDbName,
+      host: parsedHost,
+      port: parsedPort,
+      user: parsedUser,
+      ...(shouldUseSsl(connectionString, parsedHost) ? { ssl: { rejectUnauthorized: false } } : {}),
+    };
+  }
+
+  const host = process.env.DB_HOST || 'localhost';
   return {
+    ...poolDefaults,
     user: process.env.DB_USER || 'postgres',
     password: process.env.DB_PASSWORD || 'postgres',
-    host: process.env.DB_HOST || 'localhost',
+    host,
     port: parseInt(process.env.DB_PORT, 10) || 5432,
     database: process.env.DB_NAME || 'student_org_db',
+    ...(shouldUseSsl('', host) ? { ssl: { rejectUnauthorized: false } } : {}),
   };
 }
 

@@ -11,6 +11,7 @@ import { useToast } from '../components/ui/useToast.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { validateUploadFile } from '../data/fileDownload.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 function toDateInputValue(value) {
   const parsed = value ? new Date(value) : null
@@ -48,10 +49,7 @@ export default function OfficerEventFormPage() {
     officerPermissions: contextPermissions,
     saveOfficerEvent,
   } = useOutletContext()
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization =
-    adminOrganizations?.find((item) => String(item.id) === String(orgId)) ||
-    adminOrganizations[0] || { name: 'Your Organization' }
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
   const { can } = officerPermissions
 

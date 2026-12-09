@@ -17,6 +17,24 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const backendDir = path.join(rootDir, 'backend');
 
+// Cloud production hosts that invoke `npm start` should boot the unified Express server directly
+const isCloudProduction =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.FLY_APP_NAME || process.env.DYNO);
+
+if (isCloudProduction) {
+  const prodChild = spawn(process.execPath, [path.join(backendDir, 'server.js')], {
+    cwd: rootDir,
+    stdio: 'inherit',
+    env: process.env,
+  });
+  prodChild.on('exit', (code) => process.exit(code ?? 0));
+  process.on('SIGTERM', () => prodChild.kill('SIGTERM'));
+  process.on('SIGINT', () => prodChild.kill('SIGINT'));
+  // Keep process alive until child exits without launching Vite dev server
+  await new Promise(() => {});
+}
+
 console.log('====================================================');
 console.log(' Starting SOMS (Backend API + Frontend Vite)');
 console.log('====================================================\n');

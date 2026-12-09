@@ -111,7 +111,6 @@ export const adminDefaultSettings = {
     'Socio-Civic',
     'Cultural',
     'Sports & Recreation',
-    'Sports',
     'Religious',
     'Special Interest',
     'Publication',

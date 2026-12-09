@@ -11,6 +11,7 @@ import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { formatDisplayName } from '../data/displayName.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const statusOptions = ['All', 'PUBLISHED', 'DRAFT', 'ARCHIVED']
 const emptyAnnouncements = []
@@ -39,7 +40,7 @@ export default function OfficerAnnouncementsPage() {
     deleteOfficerAnnouncement,
   } = useOutletContext()
   const { showToast } = useToast()
-  const organization = adminOrganizations.find((item) => String(item.id) === String(currentUser?.organizationId)) || adminOrganizations[0]
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
   const { can } = officerPermissions
   const announcements = organization?.announcements ?? emptyAnnouncements
@@ -139,7 +140,10 @@ export default function OfficerAnnouncementsPage() {
           { label: 'Officer Dashboard', to: '/officer/dashboard' },
           { label: 'Announcements' },
         ]}
-        description={`Create and manage announcements for ${organization?.name || 'your organization'}'s members.`}
+        description={`Create and manage announcements for ${(() => {
+          const orgName = organization?.name || 'your organization'
+          return orgName.endsWith('s') ? `${orgName}'` : `${orgName}'s`
+        })()} members.`}
         title="Announcements"
       />
 

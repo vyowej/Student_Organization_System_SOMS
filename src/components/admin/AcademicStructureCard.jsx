@@ -3,6 +3,7 @@ import Badge from '../ui/Badge.jsx'
 import Button from '../ui/Button.jsx'
 import Card from '../ui/Card.jsx'
 import ConfirmDialog from '../ui/ConfirmDialog.jsx'
+import SearchableSelect from '../ui/SearchableSelect.jsx'
 
 export default function AcademicStructureCard({
   colleges = [],
@@ -150,39 +151,42 @@ export default function AcademicStructureCard({
 
       <form className="academic-add-form" onSubmit={handleAdd}>
         {activeTab === 'departments' && (
-          <label>
+          <div className="academic-select-field">
             <span>College</span>
-            <select
-              onChange={(event) =>
-                setFormState((prev) => ({ ...prev, collegeId: event.target.value }))
+            <SearchableSelect
+              allowClear={false}
+              onChange={(nextVal) =>
+                setFormState((prev) => ({ ...prev, collegeId: nextVal }))
               }
+              options={colleges.map((c) => ({
+                value: String(c.id),
+                label: c.acronym ? `${c.acronym} — ${c.name}` : c.name,
+                acronym: c.acronym || '',
+              }))}
+              placeholder="Search college…"
               value={selectedCollegeId}
-            >
-              {colleges.map((c) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.acronym ? `${c.acronym} — ${c.name}` : c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         )}
 
         {activeTab === 'programs' && (
-          <label>
+          <div className="academic-select-field">
             <span>Department</span>
-            <select
-              onChange={(event) =>
-                setFormState((prev) => ({ ...prev, departmentId: event.target.value }))
+            <SearchableSelect
+              allowClear={false}
+              onChange={(nextVal) =>
+                setFormState((prev) => ({ ...prev, departmentId: nextVal }))
               }
+              options={departments.map((d) => ({
+                value: String(d.id),
+                label: d.acronym ? `${d.acronym} — ${d.name}` : d.name,
+                acronym: d.acronym || '',
+                sublabel: d.college_name || '',
+              }))}
+              placeholder="Search department…"
               value={selectedDepartmentId}
-            >
-              {departments.map((d) => (
-                <option key={d.id} value={String(d.id)}>
-                  {d.acronym ? `${d.acronym} — ${d.name}` : d.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         )}
 
         <label>

@@ -16,6 +16,7 @@ import { undoAction, useToast } from '../components/ui/useToast.js'
 import { officerEventStatuses } from '../data/navigation.js'
 import { formatDisplayName, formatGreetingName, getTimeGreeting } from '../data/displayName.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const metricItems = [
   { key: 'members', label: 'Total Officers', tone: 'crimson' },
@@ -76,9 +77,7 @@ export default function OfficerDashboardPage() {
     rejectOfficerMembershipRequest = async () => false,
     currentUser,
   } = useOutletContext() || {}
-  const organization = adminOrganizations.find(
-    (item) => String(item.id) === String(currentUser?.organizationId)
-  ) || adminOrganizations[0]
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
   const { can, assignableRoles } = officerPermissions
   const { showToast } = useToast()

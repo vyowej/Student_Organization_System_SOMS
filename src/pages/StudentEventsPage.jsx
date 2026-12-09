@@ -149,15 +149,15 @@ export default function StudentEventsPage() {
                       <span><Icon name="location" size={13} style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: '4px' }} />{event.location}</span>
                     </div>
                     <div className="campus-event-availability">
-                      <span>{hasLimit ? `Participant Limit (${event.capacity} max)` : 'Participant Capacity'}</span>
+                      <span>{hasLimit ? `Limit: ${event.capacity} max` : 'Open capacity'}</span>
                       <strong>
                         {ended
-                          ? 'Event ended · Registration closed'
+                          ? 'Ended · Closed'
                           : !hasLimit
-                            ? 'Open capacity'
+                            ? 'Open'
                             : remaining > 0
-                              ? `${remaining} of ${event.capacity} slots available`
-                              : 'Maximum limit reached'}
+                              ? `${remaining} / ${event.capacity} slots left`
+                              : 'Full'}
                       </strong>
                     </div>
                     <span className="button button-secondary campus-event-view-button">

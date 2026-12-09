@@ -236,14 +236,15 @@ export function AuthProvider({ children }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...registrationPayload,
-          role: 'OFFICER',
+          account_type: 'STUDENT',
+          role: 'STUDENT',
         }),
       })
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) {
         return {
           ok: false,
-          error: payload.error || 'Unable to register officer account.',
+          error: payload.error || 'Unable to register student account.',
         }
       }
       const mapped = mapUserRow(payload)
@@ -252,6 +253,42 @@ export function AuthProvider({ children }) {
       }
       setCurrentUser(mapped)
       return { ok: true, user: mapped }
+    } catch {
+      return {
+        ok: false,
+        error: 'Unable to reach the backend server. Please verify the API and PostgreSQL database are running.',
+      }
+    }
+  }, [])
+
+  const registerTeacher = useCallback(async (registrationPayload) => {
+    try {
+      const response = await fetch('/api/users/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...registrationPayload,
+          account_type: 'TEACHER',
+          role: 'ADVISER',
+        }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return {
+          ok: false,
+          error: payload.error || 'Unable to register teacher account.',
+        }
+      }
+      const mapped = mapUserRow(payload)
+      if (mapped?.id) {
+        sessionStorage.setItem(SESSION_STORAGE_KEY, String(mapped.id))
+      }
+      setCurrentUser(mapped)
+      return {
+        ok: true,
+        user: mapped,
+        adviserRequestPending: Boolean(payload.adviserRequestPending),
+      }
     } catch {
       return {
         ok: false,
@@ -293,6 +330,51 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  const sendPasswordResetOtp = useCallback(async (email) => {
+    try {
+      const response = await fetch('/api/users/forgot-password/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: data.error || 'Unable to send verification code.' }
+      }
+      return { ok: true, ...data }
+    } catch {
+      return {
+        ok: false,
+        error: 'Unable to reach the backend server. Please verify the API and PostgreSQL database are running.',
+      }
+    }
+  }, [])
+
+  const verifyPasswordResetOtp = useCallback(async ({ email, otpCode, studentOrEmployeeId, newPassword }) => {
+    try {
+      const response = await fetch('/api/users/forgot-password/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          otp_code: otpCode,
+          student_or_employee_id: studentOrEmployeeId || undefined,
+          new_password: newPassword,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: data.error || 'Unable to verify code and reset password.' }
+      }
+      return { ok: true, ...data }
+    } catch {
+      return {
+        ok: false,
+        error: 'Unable to reach the backend server. Please verify the API and PostgreSQL database are running.',
+      }
+    }
+  }, [])
+
   const setActiveRole = useCallback((nextRole, organizationId) => {
     if (!currentUser || nextRole === 'STUDENT') return false
     const allowed = currentUser.roles || [currentUser.role]
@@ -317,12 +399,27 @@ export function AuthProvider({ children }) {
     login,
     logout,
     registerStudent,
+    registerTeacher,
     registerOfficer: registerStudent,
     refreshCurrentUser,
     requestPasswordReset,
+    sendPasswordResetOtp,
+    verifyPasswordResetOtp,
     switchRole: setActiveRole,
     setActiveRole,
-  }), [currentUser, authLoading, login, logout, registerStudent, refreshCurrentUser, requestPasswordReset, setActiveRole])
+  }), [
+    currentUser,
+    authLoading,
+    login,
+    logout,
+    registerStudent,
+    registerTeacher,
+    refreshCurrentUser,
+    requestPasswordReset,
+    sendPasswordResetOtp,
+    verifyPasswordResetOtp,
+    setActiveRole,
+  ])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

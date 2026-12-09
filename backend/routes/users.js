@@ -5,6 +5,7 @@
  * `colleges`, `organization_members`, and `organization_advisers` tables
  * (`user_role` and `user_status` ENUMs) in ../database/student_org_db.sql.
  */
+const crypto = require('node:crypto');
 const express = require('express');
 const router = express.Router();
 // Prefer native bcrypt, with automatic fallback to pure-JS bcryptjs
@@ -18,9 +19,11 @@ const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {
   extractActorUserId,
+  resolveActorContext,
   requireOfficerPermission,
 } = require('../officerPermissions');
 const { notifyAdmins, notifyUser, recordAuditLog } = require('../notificationsHelper');
+const { isMailerConfigured, sendPasswordResetOtpEmail } = require('../mailer');
 
 function formatYearLevelLabel(yearNum) {
   const n = Number(yearNum);
@@ -441,6 +444,262 @@ router.get('/password-reset-requests', async (req, res) => {
   }
 });
 
+// POST /api/users/forgot-password/send-otp — Issue a 6-digit password reset code in email_otp_codes (10m expiry) and send via Gmail SMTP to @wmsu.edu.ph
+router.post('/forgot-password/send-otp', async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    const cleanEmail = String(req.body?.email || req.body?.identifier || '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Enter a valid WMSU email address.' });
+    }
+    if (!cleanEmail.endsWith('@wmsu.edu.ph')) {
+      return res.status(400).json({ error: 'Only official @wmsu.edu.ph email addresses are supported for OTP reset.' });
+    }
+
+    if (!isMailerConfigured()) {
+      return res.status(503).json({
+        error:
+          'Gmail OTP email delivery is not configured on the server yet. Set GMAIL_USER and GMAIL_APP_PASSWORD in backend/.env to send real OTP codes to @wmsu.edu.ph.',
+        code: 'MAILER_NOT_CONFIGURED',
+      });
+    }
+
+    const userRes = await client.query(
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.status, u.role,
+              s.student_number, a.employee_number
+         FROM users u
+         LEFT JOIN students s ON s.user_id = u.id
+         LEFT JOIN advisers a ON a.user_id = u.id
+        WHERE lower(u.email) = $1
+        LIMIT 1`,
+      [cleanEmail]
+    );
+    const matchedUser = userRes.rows[0] || null;
+
+    if (!matchedUser) {
+      return res.status(404).json({
+        error: 'No active UNIDOS account was found for that @wmsu.edu.ph email address.',
+      });
+    }
+
+    if (matchedUser.status === 'SUSPENDED') {
+      return res.status(403).json({
+        error: 'This account is suspended. Please contact Student Affairs for assistance.',
+      });
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const recipientName = [matchedUser.first_name, matchedUser.last_name].filter(Boolean).join(' ').trim();
+
+    await client.query('BEGIN');
+    await client.query(
+      `UPDATE email_otp_codes
+          SET used = true
+        WHERE lower(email) = $1 AND purpose = 'PASSWORD_RESET' AND used = false`,
+      [cleanEmail]
+    );
+    await client.query(
+      `INSERT INTO email_otp_codes (email, otp_code, purpose, expires_at, used)
+       VALUES ($1, $2, 'PASSWORD_RESET', now() + interval '10 minutes', false)`,
+      [matchedUser.email, otpCode]
+    );
+
+    // Send real OTP email through Gmail SMTP before committing the code.
+    await sendPasswordResetOtpEmail({
+      to: matchedUser.email,
+      recipientName,
+      otpCode,
+      expiresInMinutes: 10,
+    });
+
+    await client.query('COMMIT');
+
+    await notifyUser(matchedUser.id, {
+      type: 'SECURITY',
+      title: 'Password Reset Verification Code',
+      message: `A 6-digit password reset code was emailed to ${matchedUser.email}. It expires in 10 minutes.`,
+    });
+    await recordAuditLog({
+      userId: matchedUser.id,
+      action: 'PASSWORD_RESET_OTP_SENT',
+      entity: 'email_otp_codes',
+      entityId: matchedUser.id,
+      metadata: {
+        email: matchedUser.email,
+        deliveryChannel: 'GMAIL_SMTP',
+        description: `Sent password reset verification code via Gmail SMTP to ${matchedUser.email}`,
+      },
+      req,
+    });
+
+    const requiresIdVerification = Boolean(matchedUser.student_number || matchedUser.employee_number);
+    const idLabel = matchedUser.student_number
+      ? 'Student Number'
+      : matchedUser.employee_number
+        ? 'Employee Number'
+        : 'Student Number or Employee Number';
+    return res.status(201).json({
+      ok: true,
+      expiresInMinutes: 10,
+      requiresIdVerification,
+      idLabel,
+      deliveryChannel: 'GMAIL_SMTP',
+      message: `A 6-digit verification code was sent to ${matchedUser.email}. Check your WMSU Gmail inbox (and spam folder), then enter the code and verify your ${idLabel} below.`,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[FORGOT PASSWORD SEND OTP ERROR]', err);
+    if (err.code === 'MAILER_NOT_CONFIGURED') {
+      return res.status(503).json({
+        error: err.message,
+        code: 'MAILER_NOT_CONFIGURED',
+      });
+    }
+    if (err.code === 'MAILER_SEND_FAILED') {
+      return res.status(502).json({
+        error: 'Unable to deliver the verification code via Gmail SMTP. Please verify GMAIL_USER and GMAIL_APP_PASSWORD in backend/.env and try again.',
+        code: 'MAILER_SEND_FAILED',
+      });
+    }
+    return res.status(500).json({ error: 'Unable to send verification code right now.' });
+  } finally {
+    client.release();
+  }
+});
+
+// POST /api/users/forgot-password/verify-otp — Verify 6-digit code + Student/Employee ID and reset password atomically
+router.post('/forgot-password/verify-otp', async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    const cleanEmail = String(req.body?.email || req.body?.identifier || '').trim().toLowerCase();
+    const rawOtp = String(req.body?.otp_code || req.body?.otpCode || '').trim().replace(/\s+/g, '');
+    const rawId = String(
+      req.body?.student_or_employee_id || req.body?.studentOrEmployeeId || req.body?.verification_code || ''
+    ).trim();
+    const cleanId = rawId.toLowerCase();
+    const nextPassword = String(req.body?.new_password || req.body?.newPassword || '');
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Enter your WMSU email address.' });
+    }
+    if (!/^\d{6}$/.test(rawOtp)) {
+      return res.status(400).json({ error: 'Enter the 6-digit verification code.' });
+    }
+    if (nextPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+
+    await client.query('BEGIN');
+    const otpRes = await client.query(
+      `SELECT id, email
+         FROM email_otp_codes
+        WHERE lower(email) = $1
+          AND purpose = 'PASSWORD_RESET'
+          AND otp_code = $2
+          AND used = false
+          AND expires_at > now()
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE`,
+      [cleanEmail, rawOtp]
+    );
+    if (otpRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Invalid or expired verification code. Request a new code and try again.' });
+    }
+
+    const userRes = await client.query(
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.status,
+              s.student_number, a.employee_number
+         FROM users u
+         LEFT JOIN students s ON s.user_id = u.id
+         LEFT JOIN advisers a ON a.user_id = u.id
+        WHERE lower(u.email) = $1
+        LIMIT 1
+        FOR UPDATE OF u`,
+      [cleanEmail]
+    );
+    const matchedUser = userRes.rows[0] || null;
+    if (!matchedUser) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Account not found for this email.' });
+    }
+
+    const expectedIds = [matchedUser.student_number, matchedUser.employee_number]
+      .filter(Boolean)
+      .map((v) => String(v).trim().toLowerCase());
+    if (expectedIds.length > 0) {
+      if (!cleanId) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Enter your Student Number or Employee Number to verify your identity.' });
+      }
+      if (!expectedIds.includes(cleanId)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Student Number or Employee Number does not match this account.' });
+      }
+    }
+
+    const passwordHash = await bcrypt.hash(nextPassword, 10);
+    await client.query('UPDATE email_otp_codes SET used = true WHERE id = $1', [otpRes.rows[0].id]);
+    await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [
+      matchedUser.id,
+      passwordHash,
+    ]);
+    const verificationNote = expectedIds.length > 0
+      ? 'Verified via 6-digit email code and Student/Employee ID'
+      : 'Verified via 6-digit email verification code';
+    const ticketRes = await client.query(
+      `INSERT INTO password_reset_requests (user_id, email, requested_identifier, status, reason, resolved_by, review_remarks, resolved_at)
+       VALUES ($1, $2, $3, 'COMPLETED', 'Email OTP + ID self-service password reset', $1, $4, now())
+       RETURNING id`,
+      [matchedUser.id, matchedUser.email, rawId || 'OTP', verificationNote]
+    );
+    await client.query(
+      `UPDATE password_reset_requests
+          SET status = 'COMPLETED', resolved_by = $2, review_remarks = 'Superseded by OTP verification reset', resolved_at = now()
+        WHERE user_id = $1 AND status = 'PENDING'`,
+      [matchedUser.id, matchedUser.id]
+    );
+    await client.query('COMMIT');
+
+    await notifyUser(matchedUser.id, {
+      type: 'SECURITY',
+      title: 'Password Reset Completed',
+      message: 'Your UNIDOS account password was updated using email code verification. You may now sign in.',
+    });
+    await notifyAdmins({
+      type: 'SECURITY',
+      title: `Password Reset via OTP: ${matchedUser.email}`,
+      message: `${matchedUser.last_name}, ${matchedUser.first_name} completed an email-code password reset.`,
+    });
+    await recordAuditLog({
+      userId: matchedUser.id,
+      action: 'PASSWORD_RESET_OTP_COMPLETED',
+      entity: 'users',
+      entityId: matchedUser.id,
+      metadata: {
+        email: matchedUser.email,
+        request_id: ticketRes.rows[0]?.id,
+        description: `Completed OTP-verified password reset for ${matchedUser.email}`,
+      },
+      req,
+    });
+
+    return res.json({
+      ok: true,
+      mode: 'OTP_RESET',
+      requestId: ticketRes.rows[0]?.id,
+      message: 'Password updated successfully. You may now sign in with your new password.',
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[FORGOT PASSWORD VERIFY OTP ERROR]', err);
+    return res.status(500).json({ error: 'Unable to verify code and reset password.' });
+  } finally {
+    client.release();
+  }
+});
+
 // POST /api/users/forgot-password — Submit tracked reset ticket or perform ID-verified self-service reset
 router.post('/forgot-password', async (req, res) => {
   const client = await db.pool.connect();
@@ -809,13 +1068,16 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST /api/users/register — Register a new user account with a bcrypt-hashed password
+// POST /api/users/register — Register a new Student, Officer, or Teacher (Faculty Adviser) account
 router.post('/register', async (req, res) => {
+  const client = await db.pool.connect();
   try {
     const {
       email,
       password,
       role,
+      account_type,
+      accountType,
       first_name,
       firstName,
       middle_name,
@@ -823,6 +1085,9 @@ router.post('/register', async (req, res) => {
       last_name,
       lastName,
       suffix,
+      title,
+      academic_rank,
+      academicRank,
       status,
       student_number,
       studentId,
@@ -847,22 +1112,37 @@ router.post('/register', async (req, res) => {
       employeeNumber,
       college_id,
       collegeId,
+      department_id,
+      departmentId,
     } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    }
 
     const cleanEmail = String(email).trim().toLowerCase();
-
-    const fName = (first_name || firstName || email.split('@')[0]).trim();
+    const fName = (first_name || firstName || cleanEmail.split('@')[0]).trim();
     const lName = (last_name || lastName || 'User').trim();
     const mName = (middle_name || middleName || '').trim() || null;
     const sfx = (suffix || '').trim() || null;
-    const rawRole = String(role || '').toUpperCase();
-    const userRole = ['OFFICER', 'ADVISER', 'ADMIN'].includes(rawRole)
-      ? rawRole
-      : 'OFFICER';
+    const acctType = String(account_type || accountType || '').trim().toUpperCase();
+    const rawRole = String(role || '').trim().toUpperCase();
+
+    let userRole = 'STUDENT';
+    if (acctType === 'TEACHER' || rawRole === 'ADVISER' || rawRole === 'TEACHER') {
+      userRole = 'ADVISER';
+    } else if (rawRole === 'ADMIN') {
+      const actor = await resolveActorContext(extractActorUserId(req, [req.body?.created_by, req.body?.enrolled_by]), null);
+      userRole = actor && !actor.inactive && actor.isAdmin ? 'ADMIN' : 'STUDENT';
+    } else if (direct_enroll || directEnroll || rawRole === 'OFFICER') {
+      userRole = 'OFFICER';
+    } else {
+      userRole = 'STUDENT';
+    }
+
     const userStatus = ['ACTIVE', 'SUSPENDED', 'PENDING'].includes(String(status || '').toUpperCase())
       ? String(status).toUpperCase()
       : 'ACTIVE';
@@ -872,9 +1152,14 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Student ID must contain digits only.' });
     }
 
+    const empNumber = String(employee_number || employeeNumber || '').trim();
+    if (userRole === 'ADVISER' && acctType === 'TEACHER' && !empNumber) {
+      return res.status(400).json({ error: 'Employee number is required for teacher registration.' });
+    }
+
     const resolvedCorName = String(cor_file_name || corFileName || '').trim() || null;
     const resolvedCorData = cor_file_data || corFileData || null;
-    if (require_cor && !resolvedCorName) {
+    if (require_cor && userRole !== 'ADVISER' && !resolvedCorName) {
       return res.status(400).json({ error: 'Certificate of Registration (COR) upload is required.' });
     }
 
@@ -895,25 +1180,36 @@ router.post('/register', async (req, res) => {
       }
     }
 
-    const saltRounds = 10;
-    const password_hash = await bcrypt.hash(password, saltRounds);
+    // resolve program & college outside tx where safe, or inside tx for atomicity
+    const needsStudentRecord = userRole !== 'ADVISER' && (Boolean(stdNumber) || userRole === 'STUDENT' || userRole === 'OFFICER');
+    const progId = needsStudentRecord ? await resolveOrEnsureProgramId(program_id, program) : null;
+    const password_hash = await bcrypt.hash(password, 10);
 
-    const userRes = await db.query(
+    let resolvedCollegeId = resolvePositiveInt(college_id || collegeId);
+    const resolvedDeptId = resolvePositiveInt(department_id || departmentId);
+    if (!resolvedCollegeId && resolvedDeptId) {
+      const deptRes = await client.query('SELECT college_id FROM departments WHERE id = $1', [resolvedDeptId]);
+      resolvedCollegeId = deptRes.rows[0]?.college_id || null;
+    }
+
+    let adviserRequestPending = false;
+    let assignedAdviserOrgName = null;
+
+    await client.query('BEGIN');
+
+    const userRes = await client.query(
       `INSERT INTO users (email, password_hash, first_name, middle_name, last_name, suffix, role, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id`,
       [cleanEmail, password_hash, fName, mName, lName, sfx, userRole, userStatus]
     );
-
     const createdUserId = userRes.rows[0].id;
 
-    // If officer/student academic profile info was supplied, create linked `students` record
-    if (stdNumber || userRole === 'OFFICER') {
+    if (needsStudentRecord) {
       const resolvedStdNum = stdNumber || String(20260000 + createdUserId);
-      const progId = await resolveOrEnsureProgramId(program_id, program);
       const validYear = parseYearLevelNumber(year_level ?? yearLevel ?? 1);
 
-      const stdInsert = await db.query(
+      const stdInsert = await client.query(
         `INSERT INTO students (user_id, student_number, program_id, year_level, cor_file_name, cor_file_data)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (user_id) DO UPDATE
@@ -926,15 +1222,14 @@ router.post('/register', async (req, res) => {
         [createdUserId, resolvedStdNum, progId, validYear, resolvedCorName, resolvedCorData]
       );
 
-      const targetOrgId = resolvePositiveInt(organization_id || organizationId) || 0;
-      if (targetOrgId > 0 && stdInsert.rows[0]?.id) {
+      if (preTargetOrgId > 0 && stdInsert.rows[0]?.id) {
         const studentDbId = stdInsert.rows[0].id;
         if (direct_enroll || directEnroll) {
           const validPos = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER', 'MEMBER'];
           const rawPos = String(position || 'OTHER_OFFICER').trim().toUpperCase().replace(/[\s.-]+/g, '_');
           const resolvedPos = rawPos === 'PIO' ? 'PRO' : (validPos.includes(rawPos) ? rawPos : 'OTHER_OFFICER');
           const resolvedCustomTitle = (custom_title || customTitle || '').trim() || (resolvedPos === 'OTHER_OFFICER' && position && !validPos.includes(rawPos) ? String(position).trim() : null);
-          await db.query(
+          await client.query(
             `INSERT INTO organization_members (organization_id, student_id, position, custom_title, committee, status)
              VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
              ON CONFLICT (organization_id, student_id)
@@ -942,65 +1237,115 @@ router.post('/register', async (req, res) => {
                            custom_title = EXCLUDED.custom_title,
                            committee = EXCLUDED.committee,
                            status = 'ACTIVE'`,
-            [targetOrgId, studentDbId, resolvedPos, resolvedCustomTitle, committee || 'General Operations Committee']
+            [preTargetOrgId, studentDbId, resolvedPos, resolvedCustomTitle, committee || 'General Operations Committee']
           );
         } else {
-          await db.query(
+          await client.query(
             `INSERT INTO organization_applications (organization_id, applicant_id, message, cor_file_name, cor_file_data, status)
              VALUES ($1, $2, $3, $4, $5, 'PENDING')
              ON CONFLICT (organization_id, applicant_id) WHERE status = 'PENDING'
              DO UPDATE SET cor_file_name = COALESCE(EXCLUDED.cor_file_name, organization_applications.cor_file_name),
                            cor_file_data = COALESCE(EXCLUDED.cor_file_data, organization_applications.cor_file_data)`,
             [
-              targetOrgId,
+              preTargetOrgId,
               studentDbId,
-              `Officer onboarding application${position ? ` (${position}${committee ? ` — ${committee}` : ''})` : ''}.`,
+              `Student membership application${position ? ` (${position}${committee ? ` — ${committee}` : ''})` : ''}.`,
               resolvedCorName,
               resolvedCorData,
             ]
-          ).catch(() => null);
+          );
         }
       }
     }
 
-    // If adviser info was supplied (or role is ADVISER), create linked `advisers` record
-    const empNumber = (employee_number || employeeNumber || '').trim();
     if (empNumber || userRole === 'ADVISER') {
       const resolvedEmpNum = empNumber || `ADV-${createdUserId}`;
-      await db.query(
-        `INSERT INTO advisers (user_id, employee_number, college_id)
-         VALUES ($1, $2, $3)
+      const advTitle = String(title || academic_rank || academicRank || '').trim() || null;
+      const advInsert = await client.query(
+        `INSERT INTO advisers (user_id, employee_number, title, college_id)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (user_id) DO UPDATE
            SET employee_number = EXCLUDED.employee_number,
-               college_id = COALESCE(EXCLUDED.college_id, advisers.college_id)`,
-        [createdUserId, resolvedEmpNum, resolvePositiveInt(college_id || collegeId)]
+               title = COALESCE(EXCLUDED.title, advisers.title),
+               college_id = COALESCE(EXCLUDED.college_id, advisers.college_id)
+         RETURNING id`,
+        [createdUserId, resolvedEmpNum, advTitle, resolvedCollegeId]
       );
+      const createdAdviserId = advInsert.rows[0]?.id;
+
+      // if teacher picked an org, link directly only when vacant; otherwise open a pending change request
+      if (preTargetOrgId > 0 && createdAdviserId) {
+        const orgRes = await client.query('SELECT id, name FROM organizations WHERE id = $1', [preTargetOrgId]);
+        if (orgRes.rows.length > 0) {
+          assignedAdviserOrgName = orgRes.rows[0].name;
+          const activeAdvRes = await client.query(
+            'SELECT adviser_id FROM organization_advisers WHERE organization_id = $1 AND ended_at IS NULL LIMIT 1',
+            [preTargetOrgId]
+          );
+          if (activeAdvRes.rows.length === 0) {
+            await client.query(
+              `INSERT INTO organization_advisers (organization_id, adviser_id, assigned_by, assigned_at)
+               VALUES ($1, $2, $3, now())`,
+              [preTargetOrgId, createdAdviserId, createdUserId]
+            );
+          } else {
+            await client.query(
+              `INSERT INTO adviser_change_requests (organization_id, current_adviser_id, proposed_adviser_id, requested_by, reason, status)
+               VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
+              [
+                preTargetOrgId,
+                activeAdvRes.rows[0].adviser_id,
+                createdAdviserId,
+                createdUserId,
+                'Self-registered teacher requested faculty adviser assignment.',
+              ]
+            );
+            adviserRequestPending = true;
+          }
+        }
+      }
     }
+
+    await client.query('COMMIT');
 
     const fullProfile = await buildUserProfile(createdUserId);
 
-    // Record registration in audit logs
+    if (userRole === 'ADVISER') {
+      await notifyAdmins({
+        type: 'ADVISER',
+        title: `New Teacher Registered: ${lName}, ${fName}`,
+        message: `${fName} ${lName} (${cleanEmail}) registered as a Faculty Teacher/Adviser${assignedAdviserOrgName ? (adviserRequestPending ? ` and requested assignment to ${assignedAdviserOrgName}` : ` assigned to ${assignedAdviserOrgName}`) : ''}.`,
+      });
+    }
+
     await recordAuditLog({
       userId: createdUserId,
-      action: 'USER_REGISTER',
+      action: userRole === 'ADVISER' ? 'TEACHER_REGISTER' : 'USER_REGISTER',
       entity: 'users',
       entityId: createdUserId,
       metadata: {
         name: `${lName}, ${fName}`,
         email: cleanEmail,
         role: userRole,
-        description: `New user account registered for ${fName} ${lName} (${cleanEmail}) with role ${userRole}.`,
+        account_type: acctType || userRole,
+        description: `New ${userRole === 'ADVISER' ? 'teacher / faculty adviser' : 'student'} account registered for ${fName} ${lName} (${cleanEmail}).`,
       },
       req,
     });
 
-    res.status(201).json(fullProfile);
+    return res.status(201).json({
+      ...fullProfile,
+      adviserRequestPending,
+    });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error(err);
     if (err.code === '23505') {
       return res.status(409).json({ error: 'An account with this email or student/employee number already exists.' });
     }
-    res.status(500).json({ error: 'Server error' });
+    return res.status(500).json({ error: 'Server error' });
+  } finally {
+    client.release();
   }
 });
 

@@ -6578,9 +6578,11 @@ div.dt-container div.dt-layout-row.dt-layout-table {
 .adviser-stat-card,
 .adviser-report-summary-card {
   display: grid !important;
-  grid-template-rows: minmax(2.75em, auto) auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(2.5em, auto) auto 1fr;
   align-items: start;
   align-content: start;
+  justify-content: start !important;
   justify-items: start;
   gap: 6px;
   text-align: left;
@@ -6906,8 +6908,17 @@ input[type="file"]::file-selector-button:hover {
   letter-spacing: 0.4px;
 }
 
+.fb-composer-actions-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px;
+}
+
 .fb-composer-actions-4 a {
+  min-width: 0;
+  padding: 0 12px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .officer-person-copy > span {
@@ -7147,9 +7158,9 @@ table.dataTable td.dt-type-numeric {
 .modal select,
 .auth-card select,
 .topbar select.portal-org-switcher {
-  -webkit-appearance: none !important;
-  -moz-appearance: none !important;
-  appearance: none !important;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
 }
 
 .portal-main select::picker-icon,
@@ -7978,5 +7989,1649 @@ div.dt-container .dt-layout-cell.dt-layout-table {
 
   .officer-position-notice-head {
     gap: 6px;
+  }
+}
+
+/* ============================================================================
+   UI Polish: Tablet Hero Stats, Searchable Datalist Combobox, Student/Teacher
+   Registration Switcher & 3-Mode Forgot Password Flow
+   ============================================================================ */
+
+/* Base card geometry for tablet & mobile hero stats (fixes 769-1050px inline squeeze) */
+.hero-mobile-stats > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, #e8dde0);
+  border-radius: 12px;
+  background: var(--color-card, #ffffff);
+  box-shadow: 0 2px 8px rgba(48, 18, 28, 0.04);
+}
+
+.hero-mobile-stats strong {
+  color: var(--color-dark, #38101d);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-mobile-stats span {
+  color: var(--color-muted, #5c555d);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* Searchable Datalist Combobox */
+.searchable-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.searchable-select-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.searchable-select-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--color-muted, #6e6670);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: stroke 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.searchable-select.is-open .searchable-select-search-icon {
+  stroke: var(--color-primary, #8f1538);
+}
+
+.searchable-select-input {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  padding: 10px 64px 10px 36px !important;
+  border: 1px solid var(--border, #dfd5d8);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--color-text, #241e27);
+  font-size: 14px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.searchable-select-input:hover:not(:disabled) {
+  border-color: #c8b6bc;
+}
+
+.searchable-select-input:focus,
+.searchable-select-input:focus-visible {
+  outline: none;
+  border-color: var(--color-primary, #8f1538);
+  box-shadow: 0 0 0 3px rgba(143, 21, 56, 0.14);
+}
+
+.searchable-select.is-disabled .searchable-select-input {
+  background: #f5eff1;
+  color: #6a6169;
+  border-color: #e4d8dc;
+  cursor: not-allowed;
+}
+
+.searchable-select-clear {
+  position: absolute;
+  right: 34px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: #f1e7ea;
+  color: #5c5058;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.searchable-select-clear:hover {
+  background: #e4d2d8;
+  color: #241e27;
+}
+
+.searchable-select-chevron {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--color-muted, #6e6670);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), stroke 180ms ease;
+}
+
+.searchable-select.is-open .searchable-select-chevron {
+  transform: translateY(-50%) rotate(180deg);
+  stroke: var(--color-primary, #8f1538);
+}
+
+/* Portal-rendered floating listbox (never clips inside modals/cards) */
+.searchable-select-popover {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e2d5d9;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 18px 40px -10px rgba(48, 18, 28, 0.2), 0 4px 12px rgba(48, 18, 28, 0.06);
+}
+
+.searchable-select-status {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  border-bottom: 1px solid #f0e6e9;
+  background: #faf6f4;
+  color: #6b5f67;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.searchable-select-popover .searchable-select-menu {
+  position: static;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: none;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.searchable-select-popover .searchable-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.searchable-select-option-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.searchable-select-popover .searchable-select-option.is-empty-option {
+  border-bottom: 1px solid #f2e9ec;
+  margin-bottom: 4px;
+  border-radius: 8px 8px 4px 4px;
+}
+
+.searchable-select-popover .searchable-select-option.is-empty-option .searchable-select-option-label {
+  color: #6b6169;
+  font-style: italic;
+}
+
+.searchable-select-popover .searchable-select-option.is-highlighted,
+.searchable-select-popover .searchable-select-option:hover {
+  background: #fbf2f5;
+}
+
+.searchable-select-popover .searchable-select-option.is-highlighted .searchable-select-option-label,
+.searchable-select-popover .searchable-select-option:hover .searchable-select-option-label {
+  color: #7d1128;
+}
+
+.searchable-select-popover .searchable-select-option.is-selected {
+  background: #f6e4ea;
+}
+
+.searchable-select-popover .searchable-select-option.is-selected .searchable-select-option-label {
+  color: #6f0f2b;
+  font-weight: 700;
+}
+
+.searchable-select-check {
+  flex: 0 0 auto;
+  fill: none;
+  stroke: #8f1538;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Searchable FilterSelect & Admin/Academic compact field alignment */
+.filter-select--searchable {
+  min-width: 210px;
+}
+
+.filter-select--searchable .searchable-select-input,
+.admin-filter-field .searchable-select-input {
+  height: 42px;
+  min-height: 42px;
+  font-size: 13.5px;
+}
+
+.admin-filter-field .searchable-select {
+  min-width: 190px;
+}
+
+.academic-select-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.academic-select-field > span,
+.modal .form-field > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text, #2b242c);
+}
+
+/* Auth Role Switcher (Register as Student / Register as Teacher) */
+.auth-role-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 16px;
+  border: 1px solid #e7d9de;
+  border-radius: 12px;
+  background: #f6efec;
+}
+
+.auth-role-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #5b4f57;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.auth-role-tab:hover:not(.is-active) {
+  background: rgba(255, 255, 255, 0.65);
+  color: #32242c;
+}
+
+.auth-role-tab.is-active {
+  background: #ffffff;
+  border-color: #e4cbd3;
+  color: #7e1030;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(62, 16, 30, 0.08);
+}
+
+.auth-role-tab:focus-visible {
+  outline: 2px solid #8f1538;
+  outline-offset: 2px;
+}
+
+/* 2-Mode Forgot Password Tabs & OTP Preview */
+.auth-reset-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid #e7d9de;
+  border-radius: 12px;
+  background: #f6efec;
+}
+
+.auth-reset-tabs button {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #5b4f57;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.auth-reset-tabs button:hover:not(.is-selected) {
+  background: rgba(255, 255, 255, 0.65);
+  color: #2f232b;
+}
+
+.auth-reset-tabs button.is-selected {
+  background: #ffffff;
+  border-color: #e4cbd3;
+  color: #7e1030;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(62, 16, 30, 0.08);
+}
+
+.auth-reset-tabs button:focus-visible {
+  outline: 2px solid #8f1538;
+  outline-offset: 2px;
+}
+
+.auth-otp-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e5cf9f;
+  border-left: 4px solid #b47824;
+  border-radius: 10px;
+  background: #fdf7eb;
+}
+
+.auth-otp-preview small {
+  display: block;
+  color: #6b5222;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.auth-otp-code-value {
+  display: inline-block;
+  margin-top: 2px;
+  color: #3d2808;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-otp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auth-inline-action {
+  padding: 2px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #8f1538;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-inline-action:hover {
+  color: #6b0e29;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-inline-action:focus-visible {
+  outline: 2px solid #8f1538;
+  outline-offset: 2px;
+}
+
+.auth-forgot-link {
+  color: #8f1538;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-forgot-link:hover {
+  color: #6b0e29;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-note-sep {
+  margin-inline: 8px;
+  color: #b4a5ad;
+}
+
+/* Ensure tall 2-step registration cards remain comfortably scrollable on desktop */
+@media (min-width: 1051px) {
+  .auth-card.auth-card-register,
+  .auth-card.auth-card-forgot-password {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-role-switcher {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-reset-tabs {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-otp-preview {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .searchable-select-input,
+  .searchable-select-chevron,
+  .searchable-select-search-icon,
+  .searchable-select-clear,
+  .searchable-select-popover .searchable-select-option,
+  .auth-role-tab,
+  .auth-reset-tabs button {
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+   Landing Hero Layout & Non-Overlapping Mockup Spacing Refinement
+   Ensures generous separation between headline, laptop/phone mockup, and
+   floating cards across desktop (1220px+) and tablet (920px-1219px).
+   ========================================================================== */
+@media (min-width: 1220px) {
+  .landing-hero {
+    grid-template-columns: minmax(0, 1.04fr) minmax(500px, 568px);
+    gap: clamp(32px, 3.4vw, 54px);
+    padding-block: 36px 56px;
+  }
+
+  .landing-hero h1 {
+    font-size: clamp(32px, 3.45vw, 50px);
+    line-height: 1.04;
+  }
+
+  .hero-art {
+    width: 100%;
+    min-width: 500px;
+    max-width: 568px;
+    height: 504px;
+    min-height: 504px;
+  }
+
+  .hero-art .hero-gold-arc {
+    top: 34px;
+    left: 38px;
+    width: 480px;
+    height: 392px;
+  }
+
+  .hero-art .hero-laptop {
+    top: 84px;
+    left: 20px;
+    width: 478px;
+  }
+
+  .hero-art .hero-phone {
+    right: 12px;
+    bottom: 88px;
+    width: 168px;
+    min-width: 168px;
+    max-width: 168px;
+    height: 314px;
+  }
+
+  .hero-art .float-organizations {
+    top: 0;
+    left: 0;
+  }
+
+  .hero-art .hero-notification-primary {
+    bottom: 0;
+    left: 0;
+    width: 292px;
+  }
+
+  .hero-art .float-events {
+    right: 0;
+    bottom: 6px;
+  }
+}
+
+@media (min-width: 920px) and (max-width: 1219px) {
+  .landing-hero {
+    gap: 28px;
+  }
+
+  .landing-hero h1 {
+    font-size: clamp(30px, 3.55vw, 42px);
+  }
+
+  .hero-art {
+    height: 396px;
+    min-height: 396px;
+  }
+
+  .hero-art .hero-gold-arc {
+    top: 34px;
+    left: 24px;
+  }
+
+  .hero-art .hero-laptop {
+    top: 78px;
+    left: 12px;
+    width: 344px;
+  }
+
+  .hero-art .hero-phone {
+    right: 8px;
+    bottom: 70px;
+    width: 130px;
+    min-width: 130px;
+    max-width: 130px;
+    height: 242px;
+  }
+
+  .hero-art .float-organizations {
+    top: 0;
+    left: 0;
+  }
+
+  .hero-art .float-events {
+    right: 0;
+    bottom: 0;
+  }
+}
+
+/* ==========================================================================
+   Full-App Layout Alignment & UI Consistency Audit Fixes
+   Follows human-frontend-architect 4px/8px scale, uniform control heights,
+   balanced grids, optical icon centering, and zero table/card clipping.
+   ========================================================================== */
+
+/* 1. SearchableSelect without leading search icon (consistent inside FilterSelect) */
+.searchable-select.is-no-search-icon .searchable-select-input {
+  padding-left: 14px;
+}
+
+/* 2. Landing Page Leaders Grid — balanced row with equal card heights (no 1-card orphan) */
+.leader-grid {
+  align-items: stretch;
+}
+
+.leader-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+@media (min-width: 1120px) {
+  .leader-grid:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* 3. Public Directory & Events cards — crisp single-line availability footer & aligned headers */
+.directory-toolbar {
+  align-items: flex-end;
+}
+
+.directory-toolbar .search-bar,
+.directory-toolbar .filter-select-control select,
+.directory-toolbar .searchable-select-input,
+.directory-toolbar .directory-toolbar-reset {
+  height: 44px;
+  min-height: 44px;
+}
+
+.campus-event-availability {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.campus-event-availability span,
+.campus-event-availability strong {
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.organization-directory-card .organization-card-heading {
+  align-items: flex-start;
+}
+
+/* 4. Auth Pages (/login, /register, /forgot-password) — eliminate clipping, 5px eye offset, and double framing */
+.public-main:has(.auth-layout) .auth-layout,
+.auth-layout {
+  height: auto !important;
+  max-height: none !important;
+  min-height: min(640px, calc(100dvh - 132px));
+  align-items: stretch;
+}
+
+.auth-layout .auth-card,
+.auth-layout .auth-card.auth-card-login,
+.auth-layout .auth-card.auth-card-register,
+.auth-layout .auth-card.auth-card-forgot-password {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: auto;
+  max-height: none !important;
+  overflow: visible !important;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.auth-password-field {
+  position: relative;
+}
+
+.auth-password-field input {
+  padding-right: 44px !important;
+}
+
+.auth-password-field .auth-show-password {
+  position: absolute;
+  top: auto !important;
+  right: 6px !important;
+  bottom: 6px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: 9999px !important;
+  background: transparent;
+  color: #6e5b63;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: none !important;
+  cursor: pointer;
+}
+
+.auth-password-field .auth-show-password svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.auth-adviser-grid {
+  align-items: stretch;
+}
+
+.auth-adviser-chip {
+  height: 100%;
+  min-height: 76px;
+}
+
+.auth-adviser-chip:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  min-height: 64px;
+}
+
+/* 5. Portal Topbar — zero-gap role/name fix, uniform 38px control heights, hide mobile toggle on desktop */
+.topbar {
+  gap: 16px;
+}
+
+.topbar-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-user-name {
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+@media (min-width: 1025px) {
+  .topbar .mobile-menu-button {
+    display: none !important;
+  }
+
+  .topbar .portal-switcher,
+  .topbar .icon-button,
+  .topbar .topbar-logout {
+    height: 38px !important;
+    min-height: 38px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .topbar .icon-button {
+    width: 38px !important;
+    min-width: 38px !important;
+  }
+}
+
+/* 6. Admin Filter Bars, Inline Forms & Organizations Table — uniform 44px heights and zero button clipping */
+.filter-bar,
+.admin-filter-bar {
+  align-items: flex-end;
+}
+
+.filter-bar .search-bar,
+.filter-bar .filter-select-control select,
+.filter-bar .searchable-select-input,
+.filter-bar .button,
+.admin-filter-bar .button {
+  height: 44px !important;
+  min-height: 44px !important;
+}
+
+.academic-add-form {
+  align-items: flex-end;
+}
+
+.academic-add-submit .button {
+  height: 44px;
+  min-height: 44px;
+}
+
+.admin-section-card {
+  padding-inline: 20px;
+}
+
+.admin-section-card .table-wrap,
+.admin-section-card .table-scroll,
+.admin-section-card .dt-scroll-body {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.admin-section-card .table-wrap table,
+.admin-section-card table.dataTable,
+.admin-section-card table {
+  width: 100% !important;
+  max-width: 100%;
+  table-layout: auto;
+}
+
+.admin-section-card table th,
+.admin-section-card table td,
+.admin-section-card table.dataTable thead th,
+.admin-section-card table.dataTable tbody td {
+  padding: 8px 5px !important;
+  font-size: 12px;
+  line-height: 1.3;
+  vertical-align: middle;
+  white-space: normal !important;
+  overflow-wrap: break-word;
+}
+
+.admin-section-card table.dataTable thead th {
+  padding-right: 14px !important;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.admin-section-card table .badge,
+.admin-section-card table .status-pill {
+  padding: 3px 7px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.admin-section-card .admin-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.admin-section-card .admin-row-actions .button {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 7px !important;
+  font-size: 11px !important;
+  white-space: nowrap;
+}
+
+/* 7. Hero Search Bar — concentric full-pill geometry & tactile surface polish */
+.hero-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  min-height: 54px;
+  padding: 5px 5px 5px 18px;
+  border: 1px solid #e4d6db;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 6px 20px rgba(74, 11, 31, 0.06), 0 1px 2px rgba(74, 11, 31, 0.04);
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hero-search:hover {
+  border-color: #d4bdc5;
+  box-shadow: 0 8px 24px rgba(74, 11, 31, 0.08), 0 1px 3px rgba(74, 11, 31, 0.05);
+}
+
+.hero-search:focus-within {
+  border-color: rgba(143, 21, 56, 0.55);
+  box-shadow: 0 0 0 4px rgba(143, 21, 56, 0.10), 0 8px 24px rgba(74, 11, 31, 0.08);
+}
+
+.hero-search .hero-search-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+.hero-search .hero-search-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: #8c7881;
+  transition: color 180ms ease;
+}
+
+.hero-search:focus-within .hero-search-icon {
+  color: var(--crimson, #8f1538);
+}
+
+.hero-search .hero-search-inner input[type="search"],
+.hero-search .hero-search-inner input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 15px;
+  color: var(--text, #23161b);
+}
+
+.hero-search .hero-search-inner input::placeholder {
+  color: #83717a;
+}
+
+.hero-search .button.button-primary {
+  flex: 0 0 auto;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 24px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+@media (max-width: 560px) {
+  .hero-search {
+    min-height: 50px;
+    padding: 8px;
+    gap: 8px;
+    border-radius: 18px;
+  }
+
+  .hero-search .hero-search-inner {
+    padding: 0 6px;
+  }
+
+  .hero-search .hero-search-inner input[type="search"],
+  .hero-search .hero-search-inner input[type="text"] {
+    height: 42px;
+    min-height: 42px;
+    font-size: 14px;
+  }
+
+  .hero-search .button.button-primary {
+    height: 42px;
+    min-height: 42px;
+    padding: 0 18px;
+    border-radius: 12px;
+    font-size: 13.5px;
+  }
+}
+
+/* 8. Auth Pages (/login, /register, /forgot-password) — rich tactile hover & active colors */
+.auth-card .button,
+.auth-card .auth-submit,
+.auth-card .auth-forgot-link,
+.auth-card .auth-note a,
+.auth-card .auth-show-password,
+.auth-card .auth-login-options label,
+.auth-card .auth-form input:not([type="checkbox"]),
+.auth-card .auth-form select {
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.auth-card .auth-submit:hover:not(:disabled),
+.auth-card .button-primary:hover:not(:disabled) {
+  background-color: #6d0f2a !important;
+  border-color: #6d0f2a !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(143, 21, 56, 0.26) !important;
+  transform: translateY(-1px) !important;
+}
+
+.auth-card .auth-submit:active:not(:disabled),
+.auth-card .button-primary:active:not(:disabled) {
+  background-color: #580b21 !important;
+  transform: translateY(0) !important;
+  box-shadow: 0 2px 6px rgba(143, 21, 56, 0.2) !important;
+}
+
+.auth-card .button-secondary:hover:not(:disabled) {
+  background-color: #fdf2f5 !important;
+  border-color: #c87990 !important;
+  color: #6d0f2a !important;
+  box-shadow: 0 4px 12px rgba(143, 21, 56, 0.08) !important;
+}
+
+.auth-card .auth-form input:not([type="checkbox"]):hover:not(:disabled),
+.auth-card .auth-form select:hover:not(:disabled) {
+  border-color: #c49aa7;
+  background-color: #fffcfd;
+}
+
+.auth-card .auth-show-password:hover {
+  color: #8f1538;
+  background-color: rgba(143, 21, 56, 0.1);
+}
+
+.auth-card .auth-show-password:active {
+  background-color: rgba(143, 21, 56, 0.16);
+}
+
+.auth-card .auth-login-options label {
+  cursor: pointer;
+}
+
+.auth-card .auth-login-options label:hover {
+  color: #8f1538;
+}
+
+.auth-card .auth-forgot-link:hover,
+.auth-card .auth-note a:hover {
+  color: #650d26;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 9. Topbar overflow guard when Admin Override opens Officer View with org switcher */
+@media (max-width: 1380px) {
+  .topbar .brand-copy span {
+    display: none;
+  }
+
+  .topbar:has(.portal-org-switcher) .topbar-user-name {
+    display: none;
+  }
+
+  .topbar .portal-org-switcher {
+    max-width: 118px;
+  }
+
+  .topbar .portal-switcher {
+    padding-inline: 10px;
+    font-size: 12.5px;
+  }
+}
+
+/* 10. Admin Analytics Bento Graph Layout — zero vertical voids, balanced proportions */
+.admin-analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+
+.admin-analytics-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.admin-analytics-card--wide {
+  grid-column: 1 / -1;
+}
+
+.admin-analytics-card .admin-chart-header {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.admin-chart-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.admin-chart-title-group h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.admin-chart-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted, #6f6871);
+}
+
+.admin-chart-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.admin-chart-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid #eadbe0;
+  border-radius: 9999px;
+  background: #fdf6f8;
+  color: #6d0f2a;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-analytics-card .admin-analytics-chart {
+  margin-top: 0;
+}
+
+.admin-analytics-card--wide .admin-hbar-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+  row-gap: 9px;
+}
+
+.admin-analytics-card--wide .admin-analytics-chart-graphic {
+  max-height: 230px;
+}
+
+.admin-analytics-card .admin-analytics-chart-labels {
+  box-sizing: border-box;
+  margin-top: 6px;
+}
+
+@media (max-width: 960px) {
+  .admin-analytics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-analytics-card--wide .admin-hbar-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Hide native WebKit search clear button on SearchableSelect combobox inputs */
+input[type="search"].searchable-select-input::-webkit-search-decoration,
+input[type="search"].searchable-select-input::-webkit-search-cancel-button,
+input[type="search"].searchable-select-input::-webkit-search-results-button,
+input[type="search"].searchable-select-input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* 11. Admin Timeframed Analytics Chart Controls, Custom Range & Empty-State Jump Overlay */
+.admin-tf-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-tf-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-tf-title-icon {
+  color: var(--crimson, #8f1538);
+  flex-shrink: 0;
+}
+
+.admin-tf-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.admin-tf-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 32px 0 14px !important;
+  line-height: 34px;
+  border: 1px solid #dfd1d6;
+  border-radius: 9999px;
+  background: #fffdfb;
+  color: #2b1d23;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.admin-tf-select:hover {
+  border-color: #c7a9b3;
+  background: #fdf6f8;
+}
+
+.admin-tf-select:focus-visible,
+.admin-tf-select:open {
+  border-color: var(--crimson, #8f1538);
+  box-shadow: 0 0 0 3px rgba(143, 21, 56, 0.14);
+  outline: none;
+}
+
+.admin-tf-select-wrap .filter-select-caret {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+  color: #6b5860;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms ease;
+}
+
+.admin-tf-divider {
+  height: 1px;
+  margin: 12px 0;
+  background: #efe5e8;
+}
+
+.admin-tf-custom-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border: 1px solid #e7d9de;
+  border-radius: 12px;
+  background: #faf5f7;
+}
+
+.admin-tf-custom-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-tf-custom-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #6b5860;
+}
+
+.admin-tf-custom-selects {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-tf-custom-selects select {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 30px 0 12px !important;
+  line-height: 34px;
+  border: 1px solid #dfd1d6;
+  border-radius: 10px;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b5860' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px 14px;
+  color: #2b1d23;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.admin-tf-custom-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.admin-tf-custom-actions .button {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  font-size: 13px;
+}
+
+.admin-tf-reset-link {
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: #5b4d54;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-tf-reset-link:hover {
+  color: var(--crimson, #8f1538);
+  text-decoration: underline;
+}
+
+.admin-tf-summary {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.admin-tf-total-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13.5px;
+  color: #4f4248;
+}
+
+.admin-tf-total-line strong {
+  font-size: 19px;
+  font-weight: 800;
+  color: #1f161b;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-tf-total-line small {
+  font-size: 12.5px;
+  color: var(--muted, #6f6871);
+}
+
+.admin-tf-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-tf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border: 1px solid #ece1e5;
+  border-radius: 9999px;
+  background: #faf5f7;
+  font-size: 12px;
+  color: #45383e;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-tf-pill strong {
+  color: #1f161b;
+  font-weight: 700;
+}
+
+.admin-tf-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.admin-tf-chart-stage {
+  position: relative;
+}
+
+.admin-tf-bar-val {
+  fill: #2b1d23;
+  font-size: 11px;
+  font-weight: 700;
+  stroke: #ffffff;
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+
+.admin-tf-smooth-line {
+  transition: stroke 160ms ease;
+}
+
+.admin-tf-empty-overlay {
+  position: absolute;
+  top: 12%;
+  left: 9%;
+  right: 4%;
+  bottom: 24%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px dashed #d8c6cd;
+  border-radius: 12px;
+  background: rgba(255, 253, 253, 0.94);
+  text-align: center;
+  z-index: 4;
+}
+
+.admin-tf-empty-overlay > strong {
+  font-size: 13.5px;
+  color: #23161b;
+}
+
+.admin-tf-empty-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #5b4d54;
+}
+
+.admin-tf-empty-secondary {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #dfd1d6;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #2b1d23;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.admin-tf-empty-secondary:hover {
+  border-color: #c87990;
+  background: #fdf2f5;
+  color: #6d0f2a;
+}
+
+.admin-tf-empty-primary {
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--crimson, #8f1538);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.admin-tf-empty-primary:hover {
+  background: #6d0f2a;
+}
+
+.admin-tf-empty-none {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted, #6f6871);
+}
+
+.admin-tf-axis-labels .admin-chart-label-text {
+  font-size: 10.5px;
+}
+
+.admin-tf-axis-labels.is-dense .admin-chart-label-text {
+  font-size: 10px;
+}
+
+@media (max-width: 640px) {
+  .admin-tf-custom-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .admin-tf-empty-overlay {
+    position: static;
+    margin-top: 10px;
+  }
+}
+
+/* ==========================================================================
+   Unified Custom Dropdown Design System (All Native <select> Elements)
+   ========================================================================== */
+select option {
+  background-color: #ffffff;
+  color: #2b1d23;
+  font-family: inherit;
+}
+
+select option:checked {
+  background-color: #f6e4ea;
+  color: #6f0f2b;
+  font-weight: 700;
+}
+
+.filter-select-control .filter-select-caret {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms ease;
+}
+
+@supports (appearance: base-select) {
+  select,
+  .portal-main select,
+  .modal select,
+  .auth-card select,
+  .topbar select,
+  .topbar select.portal-org-switcher,
+  .data-table select,
+  .data-table-wrap select,
+  .data-table-wrap .data-table td select,
+  ::picker(select) {
+    -webkit-appearance: base-select !important;
+    appearance: base-select !important;
+  }
+
+  select,
+  .portal-main select,
+  .modal select,
+  .auth-card select,
+  .topbar select,
+  .data-table-wrap .data-table td select {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b5860' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 14px 14px;
+  }
+
+  select:open,
+  .portal-main select:open,
+  .modal select:open,
+  .auth-card select:open,
+  .topbar select:open,
+  .data-table-wrap .data-table td select:open {
+    border-color: var(--crimson, #8f1538) !important;
+    box-shadow: 0 0 0 3px rgba(143, 21, 56, 0.14);
+    outline: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238f1538' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
+  }
+
+  .filter-select-control select,
+  .filter-select-control select:open,
+  .admin-tf-select,
+  .admin-tf-select:open {
+    background-image: none !important;
+  }
+
+  select::picker-icon {
+    display: none !important;
+  }
+
+  select:open + .filter-select-caret {
+    transform: translateY(-50%) rotate(180deg);
+    stroke: var(--crimson, #8f1538);
+    color: var(--crimson, #8f1538);
+  }
+
+  ::picker(select) {
+    margin-top: 6px;
+    padding: 6px;
+    min-width: anchor-size(width);
+    max-height: 280px;
+    overflow-y: auto;
+    border: 1px solid #e2d5d9;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 18px 40px -10px rgba(48, 18, 28, 0.2), 0 4px 12px rgba(48, 18, 28, 0.06);
+    color: #2b1d23;
+    font-family: inherit;
+    scrollbar-width: thin;
+    scrollbar-color: #d8c6cc transparent;
+  }
+
+  select option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background: transparent;
+    color: #2b1d23;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  select option + option {
+    margin-top: 2px;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: #fbf2f5;
+    color: #7d1128;
+    outline: none;
+  }
+
+  select option:checked {
+    background: #f6e4ea;
+    color: #6f0f2b;
+    font-weight: 700;
+  }
+
+  select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    content: "✓";
+    color: var(--crimson, #8f1538);
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  select option:disabled {
+    color: #9e8e94;
+    background: transparent;
+    cursor: not-allowed;
+  }
+
+  select optgroup {
+    padding: 4px 0;
+  }
+
+  select optgroup::before {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #7a6a71;
   }
 }

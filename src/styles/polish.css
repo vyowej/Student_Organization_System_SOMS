@@ -1042,7 +1042,8 @@ table.dataTable.no-footer { border-bottom: 0; }
 .attendance-summary > article {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
+  align-items: flex-start;
   gap: 6px;
   min-height: 92px;
   padding: var(--card-padding);

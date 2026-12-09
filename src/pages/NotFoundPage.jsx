@@ -4,11 +4,14 @@ import PageHeader from '../components/layout/PageHeader.jsx'
 import WmsuLogo from '../components/ui/WmsuLogo.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { dashboardByRole } from '../data/navigation.js'
+import { hasOrganizationWorkspace } from '../data/orgWorkspace.js'
 
 export function NotFoundPage() {
   const { pathname } = useLocation()
   const { currentUser } = useAuth()
-  const dashboardPath = currentUser ? (dashboardByRole[currentUser.role] || '/officer/dashboard') : null
+  const dashboardPath = currentUser && hasOrganizationWorkspace(currentUser)
+    ? (dashboardByRole[currentUser.role] || '/organizations')
+    : null
 
   return (
     <Card className="access-denied-card" style={{ maxWidth: '560px', margin: '48px auto', textAlign: 'center' }}>
@@ -53,7 +56,7 @@ export function PortalNotFoundPage({ home = '/officer/dashboard', portalLabel = 
         </p>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <Link className="button button-primary" to={home}>
-            Return to {portalLabel} Dashboard
+            Return to {portalLabel.endsWith('Dashboard') ? portalLabel : `${portalLabel} Dashboard`}
           </Link>
           <Link className="button button-secondary" to="/organizations">
             Explore Organizations

@@ -9,9 +9,11 @@ import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
+import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { organizationCategories as allCategories } from '../data/studentEvents.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const preferenceOptions = [
   ['membershipRequests', 'Membership Requests'],
@@ -56,7 +58,7 @@ export default function OfficerSettingsPage() {
   } = useOutletContext()
   const { showToast } = useToast()
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
-  const organization = adminOrganizations.find((item) => String(item.id) === String(currentUser?.organizationId)) || adminOrganizations[0]
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
   const { can } = officerPermissions
 
@@ -569,20 +571,24 @@ export default function OfficerSettingsPage() {
             ? 'Changing the assigned faculty adviser requires Student Affairs / Admin approval.'
             : 'Organization deactivation requires Student Affairs / Admin approval. Submitting this request will not immediately deactivate or delete your organization.'}</p>
           {requestType === 'ADVISER_CHANGE' && availableReplacementAdvisers.length > 0 && (
-            <label>
+            <div className="form-field">
               <span>Requested Faculty Adviser</span>
-              <select onChange={(event) => setRequestedAdviserId(event.target.value)} value={requestedAdviserId}>
-                {availableReplacementAdvisers.map((adv) => {
+              <SearchableSelect
+                allowClear={false}
+                onChange={(nextVal) => setRequestedAdviserId(nextVal)}
+                options={availableReplacementAdvisers.map((adv) => {
                   const advId = adv.adviser_id ?? adv.id
                   const unitLabel = adv.college_acronym || adv.college_name || adv.department_name || 'Faculty'
-                  return (
-                    <option key={advId} value={String(advId)}>
-                      {adv.last_name}, {adv.first_name} ({unitLabel})
-                    </option>
-                  )
+                  return {
+                    value: String(advId),
+                    label: `${adv.last_name}, ${adv.first_name}`,
+                    sublabel: [unitLabel, adv.email].filter(Boolean).join(' · '),
+                  }
                 })}
-              </select>
-            </label>
+                placeholder="Search faculty adviser…"
+                value={String(requestedAdviserId || '')}
+              />
+            </div>
           )}
           {requestType === 'ADVISER_CHANGE' && availableReplacementAdvisers.length === 0 && (
             <p className="auth-error" role="alert">No alternative faculty advisers are currently available for reassignment.</p>

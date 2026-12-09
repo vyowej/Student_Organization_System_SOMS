@@ -25,6 +25,7 @@ import { downloadFileFromEndpoint } from '../data/fileDownload.js'
 import AcademicStructureCard from '../components/admin/AcademicStructureCard.jsx'
 import AuditLogTracker from '../components/admin/AuditLogTracker.jsx'
 import ChangePasswordModal from '../components/auth/ChangePasswordModal.jsx'
+import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 
 const decisionOptions = ['APPROVED', 'RETURNED', 'REJECTED']
 const roleOptions = ['Organization Officer', 'Faculty Adviser', 'Student Affairs Admin']
@@ -46,6 +47,28 @@ function Status({ value }) {
 }
 
 function FilterSelect({ label, onChange, options, value }) {
+  if (Array.isArray(options) && options.length > 8) {
+    const items = options.map((option) => ({
+      value: option,
+      label: option === 'All' ? 'All' : humanize(option),
+    }))
+    const hasAll = options[0] === 'All'
+    return (
+      <div className="admin-filter-field">
+        <span>{label}</span>
+        <SearchableSelect
+          allowClear={hasAll}
+          ariaLabel={label}
+          emptyOptionLabel={hasAll ? 'All' : ''}
+          emptyOptionValue={hasAll ? 'All' : ''}
+          onChange={onChange}
+          options={items}
+          placeholder={`Search ${String(label || '').toLowerCase()}…`}
+          value={value}
+        />
+      </div>
+    )
+  }
   return (
     <label className="admin-filter-field">
       <span>{label}</span>
@@ -565,63 +588,63 @@ function OrganizationEditModalContent({
           </select>
         </label>
         {values.scope !== 'UNIVERSITY' && (
-          <label>
+          <div className="form-field">
             <span>College</span>
-            <select
-              onChange={(event) =>
+            <SearchableSelect
+              emptyOptionLabel="Select college"
+              onChange={(nextVal) =>
                 setForm((current) => ({
                   ...values,
                   ...current,
-                  collegeId: event.target.value,
+                  collegeId: nextVal,
                   departmentId: '',
                 }))
               }
+              options={colleges.map((col) => ({
+                value: String(col.id),
+                label: col.acronym ? `${col.acronym} — ${col.name}` : col.name,
+                acronym: col.acronym || '',
+              }))}
+              placeholder="Search college…"
               value={values.collegeId}
-            >
-              <option value="">Select college</option>
-              {colleges.map((col) => (
-                <option key={col.id} value={String(col.id)}>
-                  {col.acronym ? `${col.acronym} — ${col.name}` : col.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         )}
         {values.scope === 'DEPARTMENT' && (
-          <label>
+          <div className="form-field">
             <span>Department</span>
-            <select
-              onChange={(event) =>
-                setForm((current) => ({ ...values, ...current, departmentId: event.target.value }))
+            <SearchableSelect
+              emptyOptionLabel="Select department"
+              onChange={(nextVal) =>
+                setForm((current) => ({ ...values, ...current, departmentId: nextVal }))
               }
+              options={filteredDepartments.map((dept) => ({
+                value: String(dept.id),
+                label: dept.acronym ? `${dept.acronym} — ${dept.name}` : dept.name,
+                acronym: dept.acronym || '',
+                sublabel: dept.college_name || '',
+              }))}
+              placeholder="Search department…"
               value={values.departmentId}
-            >
-              <option value="">Select department</option>
-              {filteredDepartments.map((dept) => (
-                <option key={dept.id} value={String(dept.id)}>
-                  {dept.acronym ? `${dept.acronym} — ${dept.name}` : dept.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         )}
-        <label>
+        <div className="form-field">
           <span>Faculty Adviser</span>
-          <select
-            onChange={(event) =>
-              setForm((current) => ({ ...values, ...current, adviserId: event.target.value }))
+          <SearchableSelect
+            emptyOptionLabel="Unassigned"
+            onChange={(nextVal) =>
+              setForm((current) => ({ ...values, ...current, adviserId: nextVal }))
             }
+            options={advisers.map((adv) => ({
+              value: String(adv.adviser_id ?? adv.id),
+              label: adv.name || `${adv.first_name || ''} ${adv.last_name || ''}`.trim(),
+              sublabel: [adv.college_acronym || adv.college_name, adv.email].filter(Boolean).join(' · '),
+            }))}
+            placeholder="Search faculty adviser…"
             value={values.adviserId}
-          >
-            <option value="">Unassigned</option>
-            {advisers.map((adv) => (
-              <option key={adv.adviser_id ?? adv.id} value={String(adv.adviser_id ?? adv.id)}>
-                {adv.name || `${adv.first_name || ''} ${adv.last_name || ''}`.trim()}
-                {adv.college_acronym ? ` (${adv.college_acronym})` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
         <label>
           <span>Eligible Student Level</span>
           <select
@@ -876,14 +899,19 @@ function OrganizationCreateModal({
               <span>College</span>
               <span aria-hidden="true" className="required-asterisk">*</span>
             </label>
-            <select id="create-org-college" onChange={handleCollegeChange} required value={collegeId}>
-              <option value="">Select College</option>
-              {colleges.map((col) => (
-                <option key={col.id} value={col.id}>
-                  {col.name} {col.acronym ? `(${col.acronym})` : ''}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              emptyOptionLabel="Select College"
+              id="create-org-college"
+              onChange={(nextVal) => handleCollegeChange({ target: { value: nextVal } })}
+              options={colleges.map((col) => ({
+                value: String(col.id),
+                label: col.acronym ? `${col.name} (${col.acronym})` : col.name,
+                acronym: col.acronym || '',
+              }))}
+              placeholder="Search college…"
+              required
+              value={String(collegeId || '')}
+            />
           </div>
         )}
 
@@ -893,19 +921,20 @@ function OrganizationCreateModal({
               <span>Department</span>
               <span aria-hidden="true" className="required-asterisk">*</span>
             </label>
-            <select
+            <SearchableSelect
+              emptyOptionLabel="Select Department"
               id="create-org-dept"
-              onChange={(e) => setDepartmentId(e.target.value)}
+              onChange={(nextVal) => setDepartmentId(nextVal)}
+              options={filteredDepartments.map((dept) => ({
+                value: String(dept.id),
+                label: dept.acronym ? `${dept.name} (${dept.acronym})` : dept.name,
+                acronym: dept.acronym || '',
+                sublabel: dept.college_name || '',
+              }))}
+              placeholder="Search department…"
               required
-              value={departmentId}
-            >
-              <option value="">Select Department</option>
-              {filteredDepartments.map((dept) => (
-                <option key={dept.id} value={dept.id}>
-                  {dept.name} {dept.acronym ? `(${dept.acronym})` : ''}
-                </option>
-              ))}
-            </select>
+              value={String(departmentId || '')}
+            />
           </div>
         )}
 
@@ -913,15 +942,18 @@ function OrganizationCreateModal({
           <label className="admin-field-label" htmlFor="create-org-adviser">
             <span>Prepared Faculty Adviser (Optional)</span>
           </label>
-          <select id="create-org-adviser" onChange={(e) => setAdviserId(e.target.value)} value={adviserId}>
-            <option value="">Auto-prepare or Assign Later</option>
-            {advisers.map((adv) => (
-              <option key={adv.adviser_id ?? adv.id} value={adv.adviser_id ?? adv.id}>
-                {adv.name || `${adv.first_name || ''} ${adv.last_name || ''}`.trim()}{' '}
-                {adv.college_acronym ? `(${adv.college_acronym})` : ''}
-              </option>
-            ))}
-          </select>
+          <SearchableSelect
+            emptyOptionLabel="Auto-prepare or Assign Later"
+            id="create-org-adviser"
+            onChange={(nextVal) => setAdviserId(nextVal)}
+            options={advisers.map((adv) => ({
+              value: String(adv.adviser_id ?? adv.id),
+              label: adv.name || `${adv.first_name || ''} ${adv.last_name || ''}`.trim(),
+              sublabel: [adv.college_acronym || adv.college_name, adv.email].filter(Boolean).join(' · '),
+            }))}
+            placeholder="Search faculty adviser…"
+            value={String(adviserId || '')}
+          />
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1077,16 +1109,18 @@ function PrepareAdviserModal({ open, onClose, onCreate, departments = [], organi
             <label className="admin-field-label" htmlFor="admin-adv-dept">
               <span>Department (optional)</span>
             </label>
-            <select
+            <SearchableSelect
+              emptyOptionLabel="Select department…"
               id="admin-adv-dept"
-              onChange={(e) => setForm((p) => ({ ...p, departmentId: e.target.value }))}
-              value={form.departmentId}
-            >
-              <option value="">Select department…</option>
-              {departments.map((dept) => (
-                <option key={dept.id} value={dept.id}>{dept.name}</option>
-              ))}
-            </select>
+              onChange={(nextVal) => setForm((p) => ({ ...p, departmentId: nextVal }))}
+              options={departments.map((dept) => ({
+                value: String(dept.id),
+                label: dept.acronym ? `${dept.name} (${dept.acronym})` : dept.name,
+                sublabel: dept.college_name || '',
+              }))}
+              placeholder="Search department…"
+              value={String(form.departmentId || '')}
+            />
           </div>
           <div className="modal-field-compact">
             <label className="admin-field-label" htmlFor="admin-adv-pwd">
@@ -1107,18 +1141,18 @@ function PrepareAdviserModal({ open, onClose, onCreate, departments = [], organi
           <label className="admin-field-label" htmlFor="admin-adv-org">
             <span>Assign to Organization (optional)</span>
           </label>
-          <select
+          <SearchableSelect
+            emptyOptionLabel="Keep in prepared adviser pool…"
             id="admin-adv-org"
-            onChange={(e) => setForm((p) => ({ ...p, organizationId: e.target.value }))}
-            value={form.organizationId}
-          >
-            <option value="">Keep in prepared adviser pool…</option>
-            {organizations.map((org) => (
-              <option key={org.id} value={org.id}>
-                {org.acronym ? `${org.acronym} — ${org.name}` : org.name}
-              </option>
-            ))}
-          </select>
+            onChange={(nextVal) => setForm((p) => ({ ...p, organizationId: nextVal }))}
+            options={organizations.map((org) => ({
+              value: String(org.id),
+              label: org.acronym ? `${org.acronym} — ${org.name}` : org.name,
+              sublabel: [org.category, org.college].filter(Boolean).join(' · '),
+            }))}
+            placeholder="Search organization…"
+            value={String(form.organizationId || '')}
+          />
         </div>
 
         <label className="admin-checkbox-row">
@@ -1280,15 +1314,774 @@ function getChartUnitLabel(title, value) {
   return value === 1 ? 'record' : 'records'
 }
 
-function AnalyticsChart({ title, rows, type, lineColor = '#8f1538', filter }) {
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function getDaysInMonth(year, monthIndex) {
+  return new Date(year, monthIndex + 1, 0).getDate()
+}
+
+function getMondayOfWeek(refDate) {
+  const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate())
+  const day = d.getDay()
+  const diff = day === 0 ? -6 : 1 - day
+  d.setDate(d.getDate() + diff)
+  return d
+}
+
+function formatShortDateRange(startDate, endDate) {
+  const sameYear = startDate.getFullYear() === endDate.getFullYear()
+  const s = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
+  const e = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  return `${s} – ${e}`
+}
+
+function buildTimeframeModel(mode, targetMonth, customRange, now = new Date()) {
+  if (mode === 'WEEK') {
+    const mon = getMondayOfWeek(now)
+    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6, 23, 59, 59, 999)
+    const slots = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)
+      return {
+        key: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
+        label: SHORT_DAYS[d.getDay()],
+        subLabel: `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}`,
+        fullLabel: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+        showTick: true,
+        startDate: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0),
+        endDate: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999),
+      }
+    })
+    return {
+      periodNoun: 'this week',
+      subtitle: `This Week · ${formatShortDateRange(mon, sun)}`,
+      bucketType: 'day-wide',
+      startDate: new Date(mon.getFullYear(), mon.getMonth(), mon.getDate(), 0, 0, 0, 0),
+      endDate: sun,
+      slots,
+    }
+  }
+
+  if (mode === 'MONTH') {
+    const year = targetMonth ? targetMonth.year : now.getFullYear()
+    const month = targetMonth ? targetMonth.month : now.getMonth()
+    const days = getDaysInMonth(year, month)
+    const start = new Date(year, month, 1, 0, 0, 0, 0)
+    const end = new Date(year, month, days, 23, 59, 59, 999)
+    const monthTitle = start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    const isCurrentMonth = year === now.getFullYear() && month === now.getMonth()
+    const slots = Array.from({ length: days }, (_, i) => {
+      const dayNum = i + 1
+      const d = new Date(year, month, dayNum)
+      const showTick = dayNum === 1 || dayNum % 5 === 0 || dayNum === days
+      return {
+        key: `${year}-${month + 1}-${dayNum}`,
+        label: String(dayNum),
+        subLabel: '',
+        fullLabel: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        showTick,
+        startDate: new Date(year, month, dayNum, 0, 0, 0, 0),
+        endDate: new Date(year, month, dayNum, 23, 59, 59, 999),
+      }
+    })
+    return {
+      periodNoun: isCurrentMonth ? 'this month' : monthTitle,
+      subtitle: isCurrentMonth ? `This Month · ${monthTitle}` : `Month View · ${monthTitle}`,
+      bucketType: 'day-dense',
+      startDate: start,
+      endDate: end,
+      slots,
+    }
+  }
+
+  if (mode === 'CUSTOM' && customRange?.startDate && customRange?.endDate) {
+    let start = new Date(customRange.startDate)
+    let end = new Date(customRange.endDate)
+    if (start > end) {
+      const tmp = start
+      start = end
+      end = tmp
+    }
+    start.setHours(0, 0, 0, 0)
+    end.setHours(23, 59, 59, 999)
+    const daySpan = Math.max(1, Math.round((end - start) / 86400000) + 1)
+
+    if (daySpan <= 45) {
+      const dense = daySpan > 14
+      const slots = Array.from({ length: daySpan }, (_, i) => {
+        const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
+        const showTick = !dense || i === 0 || i === daySpan - 1 || (i + 1) % 5 === 0
+        return {
+          key: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
+          label: dense ? `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}` : SHORT_DAYS[d.getDay()],
+          subLabel: dense ? '' : `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}`,
+          fullLabel: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+          showTick,
+          startDate: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0),
+          endDate: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999),
+        }
+      })
+      return {
+        periodNoun: 'this custom range',
+        subtitle: `Custom Range · ${formatShortDateRange(start, end)}`,
+        bucketType: dense ? 'day-dense' : 'day-wide',
+        startDate: start,
+        endDate: end,
+        slots,
+      }
+    }
+
+    const slots = []
+    const cursor = new Date(start.getFullYear(), start.getMonth(), 1)
+    const endMonth = new Date(end.getFullYear(), end.getMonth(), 1)
+    while (cursor <= endMonth && slots.length < 24) {
+      const y = cursor.getFullYear()
+      const m = cursor.getMonth()
+      const mStart = new Date(y, m, 1, 0, 0, 0, 0)
+      const mEnd = new Date(y, m + 1, 0, 23, 59, 59, 999)
+      slots.push({
+        key: `${y}-${m + 1}`,
+        label: SHORT_MONTHS[m],
+        subLabel: start.getFullYear() !== end.getFullYear() ? String(y).slice(-2) : '',
+        fullLabel: mStart.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+        showTick: true,
+        startDate: mStart < start ? start : mStart,
+        endDate: mEnd > end ? end : mEnd,
+      })
+      cursor.setMonth(cursor.getMonth() + 1)
+    }
+    return {
+      periodNoun: 'this custom range',
+      subtitle: `Custom Range · ${formatShortDateRange(start, end)}`,
+      bucketType: 'month',
+      startDate: start,
+      endDate: end,
+      slots,
+    }
+  }
+
+  // Default: YEAR ('This Year')
+  const year = now.getFullYear()
+  const start = new Date(year, 0, 1, 0, 0, 0, 0)
+  const end = new Date(year, 11, 31, 23, 59, 59, 999)
+  const slots = SHORT_MONTHS.map((mLabel, mIdx) => {
+    const mStart = new Date(year, mIdx, 1, 0, 0, 0, 0)
+    const mEnd = new Date(year, mIdx + 1, 0, 23, 59, 59, 999)
+    return {
+      key: `${year}-${mIdx + 1}`,
+      label: mLabel,
+      subLabel: '',
+      fullLabel: mStart.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      showTick: true,
+      startDate: mStart,
+      endDate: mEnd,
+    }
+  })
+  return {
+    periodNoun: `this year (${year})`,
+    subtitle: `This Year · ${year}`,
+    bucketType: 'month',
+    startDate: start,
+    endDate: end,
+    slots,
+  }
+}
+
+function buildMonotoneSplinePath(pts) {
+  if (!pts.length) return ''
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`
+  const n = pts.length
+  const dx = []
+  const dy = []
+  const slopes = []
+  for (let i = 0; i < n - 1; i += 1) {
+    dx.push(pts[i + 1].x - pts[i].x)
+    dy.push(pts[i + 1].y - pts[i].y)
+    slopes.push(dx[i] === 0 ? 0 : dy[i] / dx[i])
+  }
+  const tangents = new Array(n).fill(0)
+  tangents[0] = slopes[0]
+  tangents[n - 1] = slopes[n - 2]
+  for (let i = 1; i < n - 1; i += 1) {
+    if (slopes[i - 1] * slopes[i] <= 0) {
+      tangents[i] = 0
+    } else {
+      const w1 = 2 * dx[i] + dx[i - 1]
+      const w2 = dx[i] + 2 * dx[i - 1]
+      tangents[i] = (w1 + w2) / (w1 / slopes[i - 1] + w2 / slopes[i])
+    }
+  }
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`
+  for (let i = 0; i < n - 1; i += 1) {
+    const segDx = dx[i] / 3
+    const cp1x = pts[i].x + segDx
+    const cp1y = pts[i].y + tangents[i] * segDx
+    const cp2x = pts[i + 1].x - segDx
+    const cp2y = pts[i + 1].y - tangents[i + 1] * segDx
+    d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${pts[i + 1].x.toFixed(2)} ${pts[i + 1].y.toFixed(2)}`
+  }
+  return d
+}
+
+function TimeframedAnalyticsChart({
+  title,
+  records = [],
+  getDate,
+  streams = [],
+  type = 'bar',
+  lineColor = '#8f1538',
+  unitSingular = 'record',
+  unitPlural = 'records',
+  emptyNoun = 'records',
+  defaultMode = 'YEAR',
+  fullWidth = false,
+}) {
+  const [now] = useState(() => new Date())
+  const [mode, setMode] = useState(defaultMode)
+  const [targetMonth, setTargetMonth] = useState(null)
   const [hoveredIndex, setHoveredIndex] = useState(null)
 
-  const width = 420
-  const height = 180
+  const defaultWeekStart = useMemo(() => getMondayOfWeek(now), [now])
+  const [draftFrom, setDraftFrom] = useState({
+    year: defaultWeekStart.getFullYear(),
+    month: defaultWeekStart.getMonth(),
+    day: defaultWeekStart.getDate(),
+  })
+  const [draftTo, setDraftTo] = useState({
+    year: now.getFullYear(),
+    month: now.getMonth(),
+    day: now.getDate(),
+  })
+  const [appliedCustomRange, setAppliedCustomRange] = useState(() => ({
+    startDate: new Date(now.getFullYear(), 0, 1),
+    endDate: new Date(now.getFullYear(), now.getMonth(), now.getDate()),
+  }))
+
+  const parsedRecords = useMemo(
+    () =>
+      records
+        .map((item) => ({ item, date: parseRecordDate(getDate(item)) }))
+        .filter((entry) => entry.date),
+    [records, getDate]
+  )
+
+  const latestDate = useMemo(() => {
+    if (!parsedRecords.length) return null
+    return parsedRecords.reduce((latest, entry) => (entry.date > latest ? entry.date : latest), parsedRecords[0].date)
+  }, [parsedRecords])
+
+  const yearOptions = useMemo(() => {
+    const years = new Set([now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1])
+    parsedRecords.forEach((entry) => years.add(entry.date.getFullYear()))
+    return Array.from(years).sort((a, b) => b - a)
+  }, [now, parsedRecords])
+
+  const model = useMemo(
+    () => buildTimeframeModel(mode, targetMonth, appliedCustomRange, now),
+    [mode, targetMonth, appliedCustomRange, now]
+  )
+
+  const periodRecords = useMemo(
+    () => parsedRecords.filter((entry) => entry.date >= model.startDate && entry.date <= model.endDate),
+    [parsedRecords, model.startDate, model.endDate]
+  )
+
+  const streamTotals = useMemo(
+    () =>
+      streams.map((stream) => ({
+        ...stream,
+        count: periodRecords.filter((entry) => stream.match(entry.item)).length,
+      })),
+    [streams, periodRecords]
+  )
+
+  const slotRows = useMemo(
+    () =>
+      model.slots.map((slot) => {
+        const matched = periodRecords.filter((entry) => entry.date >= slot.startDate && entry.date <= slot.endDate)
+        return {
+          ...slot,
+          value: matched.length,
+        }
+      }),
+    [model.slots, periodRecords]
+  )
+
+  const totalCount = periodRecords.length
+  const maxVal = Math.max(...slotRows.map((r) => r.value), 0)
+
+  const width = fullWidth ? 760 : 440
+  const height = fullWidth ? 214 : 204
+  const left = 36
+  const right = width - 16
+  const top = 30
+  const bottom = height - 20
+
+  let ticks = [0, 1, 2, 3, 4]
+  if (maxVal === 0) {
+    ticks = [0, 1, 2, 3, 4]
+  } else if (maxVal <= 2) {
+    ticks = [0, 1, 2]
+  } else if (maxVal === 3) {
+    ticks = [0, 1, 2, 3]
+  } else if (maxVal <= 6) {
+    ticks = [0, 2, 4, 6]
+  } else {
+    const step = Math.ceil(maxVal / 4)
+    ticks = [0, step, step * 2, step * 3, step * 4]
+  }
+  const chartMax = Math.max(ticks[ticks.length - 1], maxVal, 1)
+
+  const slotWidth = (right - left) / Math.max(slotRows.length, 1)
+  const points = slotRows.map((row, index) => ({
+    x: left + (index + 0.5) * slotWidth,
+    y: bottom - (row.value / chartMax) * (bottom - top),
+  }))
+
+  const smoothLinePath = type === 'line' ? buildMonotoneSplinePath(points) : ''
+  const smoothAreaPath =
+    type === 'line' && points.length > 1
+      ? `${smoothLinePath} L ${points[points.length - 1].x.toFixed(2)} ${bottom} L ${points[0].x.toFixed(2)} ${bottom} Z`
+      : ''
+
+  const chartId = title.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+  const activePoint = hoveredIndex !== null && points[hoveredIndex] ? points[hoveredIndex] : null
+  const activeRow = hoveredIndex !== null && slotRows[hoveredIndex] ? slotRows[hoveredIndex] : null
+
+  const fromDaysCount = getDaysInMonth(draftFrom.year, draftFrom.month)
+  const toDaysCount = getDaysInMonth(draftTo.year, draftTo.month)
+
+  const handleModeChange = (nextMode) => {
+    setMode(nextMode)
+    setHoveredIndex(null)
+    if (nextMode === 'MONTH') {
+      setTargetMonth(null)
+    }
+  }
+
+  const handleApplyRange = () => {
+    const startDate = new Date(
+      draftFrom.year,
+      draftFrom.month,
+      Math.min(draftFrom.day, getDaysInMonth(draftFrom.year, draftFrom.month))
+    )
+    const endDate = new Date(
+      draftTo.year,
+      draftTo.month,
+      Math.min(draftTo.day, getDaysInMonth(draftTo.year, draftTo.month))
+    )
+    setAppliedCustomRange({ startDate, endDate })
+    setMode('CUSTOM')
+    setHoveredIndex(null)
+  }
+
+  const handleResetToWeek = () => {
+    const mon = getMondayOfWeek(now)
+    setDraftFrom({ year: mon.getFullYear(), month: mon.getMonth(), day: mon.getDate() })
+    setDraftTo({ year: now.getFullYear(), month: now.getMonth(), day: now.getDate() })
+    setTargetMonth(null)
+    setMode('WEEK')
+    setHoveredIndex(null)
+  }
+
+  const handleJumpToLatestMonth = () => {
+    if (!latestDate) return
+    setTargetMonth({ year: latestDate.getFullYear(), month: latestDate.getMonth() })
+    setMode('MONTH')
+    setHoveredIndex(null)
+  }
+
+  const handleViewThisYear = () => {
+    setTargetMonth(null)
+    setMode('YEAR')
+    setHoveredIndex(null)
+  }
+
+  const latestDateFormatted = latestDate
+    ? latestDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    : ''
+  const latestMonthLabel = latestDate
+    ? `${SHORT_MONTHS[latestDate.getMonth()]} ${latestDate.getFullYear()}`
+    : ''
+
+  return (
+    <Card className={`admin-section-card admin-analytics-card admin-tf-card${fullWidth ? ' admin-analytics-card--wide' : ''}`}>
+      <div className="admin-tf-header">
+        <div className="admin-chart-title-group">
+          <h2 className="admin-tf-title">
+            <svg aria-hidden="true" className="admin-tf-title-icon" fill="none" height="17" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="17">
+              <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+              <polyline points="16 7 22 7 22 13" />
+            </svg>
+            <span>{title}</span>
+          </h2>
+          <p className="admin-chart-subtitle">{model.subtitle}</p>
+        </div>
+
+        <div className="admin-tf-select-wrap">
+          <select
+            aria-label={`${title} timeframe`}
+            className="admin-tf-select"
+            onChange={(e) => handleModeChange(e.target.value)}
+            value={mode}
+          >
+            <option value="WEEK">This Week</option>
+            <option value="MONTH">This Month</option>
+            <option value="YEAR">This Year</option>
+            <option value="CUSTOM">Custom Range</option>
+          </select>
+          <svg aria-hidden="true" className="filter-select-caret" height="15" viewBox="0 0 24 24" width="15"><path d="m6 9 6 6 6-6" /></svg>
+        </div>
+      </div>
+
+      <div className="admin-tf-divider" />
+
+      {mode === 'CUSTOM' && (
+        <div className="admin-tf-custom-panel" role="region" aria-label={`${title} custom date range`}>
+          <div className="admin-tf-custom-row">
+            <span className="admin-tf-custom-label">FROM</span>
+            <div className="admin-tf-custom-selects">
+              <select
+                aria-label="From year"
+                onChange={(e) => setDraftFrom((prev) => ({ ...prev, year: Number(e.target.value) }))}
+                value={draftFrom.year}
+              >
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+              <select
+                aria-label="From month"
+                onChange={(e) => setDraftFrom((prev) => ({ ...prev, month: Number(e.target.value) }))}
+                value={draftFrom.month}
+              >
+                {SHORT_MONTHS.map((m, idx) => (
+                  <option key={m} value={idx}>{m}</option>
+                ))}
+              </select>
+              <select
+                aria-label="From day"
+                onChange={(e) => setDraftFrom((prev) => ({ ...prev, day: Number(e.target.value) }))}
+                value={Math.min(draftFrom.day, fromDaysCount)}
+              >
+                {Array.from({ length: fromDaysCount }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={d}>Day {d}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="admin-tf-custom-row">
+            <span className="admin-tf-custom-label">TO</span>
+            <div className="admin-tf-custom-selects">
+              <select
+                aria-label="To year"
+                onChange={(e) => setDraftTo((prev) => ({ ...prev, year: Number(e.target.value) }))}
+                value={draftTo.year}
+              >
+                {yearOptions.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+              <select
+                aria-label="To month"
+                onChange={(e) => setDraftTo((prev) => ({ ...prev, month: Number(e.target.value) }))}
+                value={draftTo.month}
+              >
+                {SHORT_MONTHS.map((m, idx) => (
+                  <option key={m} value={idx}>{m}</option>
+                ))}
+              </select>
+              <select
+                aria-label="To day"
+                onChange={(e) => setDraftTo((prev) => ({ ...prev, day: Number(e.target.value) }))}
+                value={Math.min(draftTo.day, toDaysCount)}
+              >
+                {Array.from({ length: toDaysCount }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={d}>Day {d}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="admin-tf-custom-actions">
+            <button className="admin-tf-reset-link" onClick={handleResetToWeek} type="button">
+              Reset to Week
+            </button>
+            <Button onClick={handleApplyRange} type="button" variant="primary">
+              Apply Range
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className="admin-tf-summary">
+        <div className="admin-tf-total-line">
+          <span>Period total:</span>
+          <strong>{totalCount.toLocaleString()}</strong>
+          <small>({totalCount} {totalCount === 1 ? unitSingular : unitPlural})</small>
+        </div>
+        {streamTotals.length > 0 && (
+          <div className="admin-tf-pills">
+            {streamTotals.map((stream) => (
+              <span className="admin-tf-pill" key={stream.label}>
+                <i aria-hidden="true" className="admin-tf-pill-dot" style={{ backgroundColor: stream.color }} />
+                <span>{stream.label}</span>
+                <strong>{stream.count}</strong>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="admin-analytics-chart admin-tf-chart-stage" onMouseLeave={() => setHoveredIndex(null)}>
+        <svg
+          aria-label={`${title} (${model.subtitle})`}
+          className={`admin-analytics-chart-graphic admin-analytics-chart-${type}`}
+          role="img"
+          viewBox={`0 0 ${width} ${height}`}
+        >
+          <defs>
+            <linearGradient id={`tf-area-${chartId}`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor={lineColor} stopOpacity="0.24" />
+              <stop offset="65%" stopColor={lineColor} stopOpacity="0.06" />
+              <stop offset="100%" stopColor={lineColor} stopOpacity="0.0" />
+            </linearGradient>
+            <linearGradient id={`tf-bar-${chartId}`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor={lineColor} stopOpacity="1" />
+              <stop offset="100%" stopColor={lineColor} stopOpacity="0.82" />
+            </linearGradient>
+          </defs>
+
+          {ticks.map((tickVal) => {
+            const y = bottom - (tickVal / chartMax) * (bottom - top)
+            return (
+              <g key={tickVal}>
+                <line
+                  className="admin-analytics-chart-gridline"
+                  stroke={tickVal === 0 ? '#dfd4d8' : '#efe7ea'}
+                  strokeDasharray={tickVal === 0 ? 'none' : '3 3'}
+                  strokeWidth="1"
+                  x1={left}
+                  x2={right}
+                  y1={y}
+                  y2={y}
+                />
+                <text className="admin-analytics-chart-tick" textAnchor="end" x={left - 8} y={y + 4}>
+                  {tickVal}
+                </text>
+              </g>
+            )
+          })}
+
+          {type === 'line' ? (
+            <>
+              {points.length > 1 && totalCount > 0 && (
+                <path
+                  d={smoothAreaPath}
+                  fill={`url(#tf-area-${chartId})`}
+                />
+              )}
+              {points.length > 1 && (
+                <path
+                  className="admin-tf-smooth-line"
+                  d={smoothLinePath}
+                  fill="none"
+                  stroke={totalCount > 0 ? lineColor : '#dfd4d8'}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={totalCount > 0 ? '2.4' : '1.8'}
+                />
+              )}
+              {hoveredIndex !== null && activePoint && (
+                <line
+                  className="admin-chart-cursor-line"
+                  opacity="0.55"
+                  stroke={lineColor}
+                  strokeDasharray="3 3"
+                  strokeWidth="1.25"
+                  x1={activePoint.x}
+                  x2={activePoint.x}
+                  y1={top}
+                  y2={bottom}
+                />
+              )}
+              {points.map((point, index) => {
+                const isHovered = hoveredIndex === index
+                const val = slotRows[index].value
+                const r = isHovered ? 5.2 : val > 0 ? 4.2 : 2.1
+                return (
+                  <g key={slotRows[index].key}>
+                    {(val > 0 || isHovered) && (
+                      <circle
+                        cx={point.x}
+                        cy={point.y}
+                        fill={lineColor}
+                        fillOpacity={isHovered ? '0.2' : '0.13'}
+                        r={isHovered ? 9 : 7.5}
+                      />
+                    )}
+                    <circle
+                      className="admin-analytics-chart-point"
+                      cx={point.x}
+                      cy={point.y}
+                      fill={val > 0 || isHovered ? '#ffffff' : '#faf6f8'}
+                      r={r}
+                      stroke={isHovered || val > 0 ? lineColor : '#d9cdd2'}
+                      strokeWidth={val > 0 || isHovered ? 2.4 : 1.3}
+                    />
+                    {val > 0 && (
+                      <text className="admin-tf-bar-val" textAnchor="middle" x={point.x} y={point.y - 13}>
+                        {val}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </>
+          ) : (
+            slotRows.map((row, index) => {
+              const dense = slotRows.length > 14
+              const barWidth = dense
+                ? Math.max(6, Math.min(14, slotWidth * 0.62))
+                : Math.min(34, Math.max(14, slotWidth * 0.44))
+              const barHeight = chartMax ? (row.value / chartMax) * (bottom - top) : 0
+              const isHovered = hoveredIndex === index
+              const opacity = hoveredIndex !== null ? (isHovered ? 1 : 0.5) : 1
+              return (
+                <g key={row.key} style={{ opacity, transition: 'opacity 140ms ease' }}>
+                  {barHeight > 0 ? (
+                    <>
+                      <text
+                        className="admin-tf-bar-val"
+                        textAnchor="middle"
+                        x={points[index].x}
+                        y={Math.max(top - 4, bottom - barHeight - 6)}
+                      >
+                        {row.value}
+                      </text>
+                      <rect
+                        className="admin-analytics-chart-bar"
+                        fill={`url(#tf-bar-${chartId})`}
+                        height={barHeight}
+                        rx="4"
+                        ry="4"
+                        width={barWidth}
+                        x={points[index].x - barWidth / 2}
+                        y={bottom - barHeight}
+                      />
+                    </>
+                  ) : (
+                    <rect
+                      className="admin-analytics-chart-bar"
+                      fill={isHovered ? lineColor : '#e2d8dc'}
+                      height="3"
+                      rx="1.5"
+                      ry="1.5"
+                      width={barWidth}
+                      x={points[index].x - barWidth / 2}
+                      y={bottom - 3}
+                    />
+                  )}
+                </g>
+              )
+            })
+          )}
+
+          {slotRows.map((row, index) => (
+            <rect
+              className="admin-chart-hover-zone"
+              fill="transparent"
+              height={bottom - top}
+              key={`hit-${row.key}`}
+              onMouseEnter={() => setHoveredIndex(index)}
+              onMouseMove={() => setHoveredIndex(index)}
+              width={slotWidth}
+              x={left + index * slotWidth}
+              y={top}
+            />
+          ))}
+        </svg>
+
+        {totalCount === 0 && (
+          <div className="admin-tf-empty-overlay" role="status">
+            <strong>No {emptyNoun} recorded in {model.periodNoun} yet.</strong>
+            {latestDate ? (
+              <>
+                <div className="admin-tf-empty-meta">
+                  <span>Latest record: <strong>{latestDateFormatted}</strong></span>
+                  <button className="admin-tf-empty-secondary" onClick={handleViewThisYear} type="button">
+                    View This Year ({now.getFullYear()})
+                  </button>
+                </div>
+                <button className="admin-tf-empty-primary" onClick={handleJumpToLatestMonth} type="button">
+                  Jump to {latestMonthLabel}
+                </button>
+              </>
+            ) : (
+              <p className="admin-tf-empty-none">Records will appear here automatically once logged.</p>
+            )}
+          </div>
+        )}
+
+        {totalCount > 0 && hoveredIndex !== null && activeRow && activePoint && (
+          <div
+            className={`admin-chart-tooltip ${activePoint.y < 55 ? 'is-flipped' : ''}`}
+            style={{
+              left: `clamp(68px, ${(activePoint.x / width) * 100}%, calc(100% - 68px))`,
+              top: `${(activePoint.y / height) * 100}%`,
+            }}
+          >
+            <div className="admin-chart-tooltip-header">
+              <span className="admin-chart-tooltip-badge" style={{ backgroundColor: lineColor }} />
+              <span className="admin-chart-tooltip-title">{activeRow.fullLabel}</span>
+            </div>
+            <div className="admin-chart-tooltip-body">
+              <strong>{activeRow.value}</strong>
+              <span>{activeRow.value === 1 ? unitSingular : unitPlural}</span>
+            </div>
+          </div>
+        )}
+
+        <div
+          className={`admin-analytics-chart-labels admin-tf-axis-labels${model.bucketType === 'day-dense' ? ' is-dense' : ''}`}
+          style={{
+            gridTemplateColumns: `repeat(${Math.max(slotRows.length, 1)}, minmax(0, 1fr))`,
+            paddingLeft: `${(left / width) * 100}%`,
+            paddingRight: `${((width - right) / width) * 100}%`,
+          }}
+        >
+          {slotRows.map((row, index) => (
+            <div
+              className={`admin-analytics-chart-label${hoveredIndex === index ? ' is-hovered' : ''}`}
+              key={row.key}
+              onMouseEnter={() => setHoveredIndex(index)}
+            >
+              {row.showTick ? (
+                <span className="admin-chart-label-text" title={row.fullLabel}>
+                  <span className="admin-chart-label-main">{row.label}</span>
+                  {row.subLabel && <span className="admin-chart-label-sub">{row.subLabel}</span>}
+                </span>
+              ) : (
+                <span aria-hidden="true" className="admin-chart-label-text">&nbsp;</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f1538', filter, fullWidth = false }) {
+  const [hoveredIndex, setHoveredIndex] = useState(null)
+
+  const width = fullWidth ? 760 : 420
+  const height = fullWidth ? 200 : 180
   const left = 36
   const right = width - 16
   const top = 16
-  const bottom = height - 26
+  const bottom = height - 24
 
   const barPalette = [
     { start: '#8f1538', end: '#b8294e' },
@@ -1306,10 +2099,16 @@ function AnalyticsChart({ title, rows, type, lineColor = '#8f1538', filter }) {
     const sortedRows = [...rows].sort((a, b) => (b.value || 0) - (a.value || 0))
     const hMax = Math.max(...sortedRows.map((r) => r.value || 0), 1)
     return (
-      <Card className="admin-section-card admin-analytics-card">
+      <Card className={`admin-section-card admin-analytics-card${fullWidth ? ' admin-analytics-card--wide' : ''}`}>
         <div className="admin-chart-header">
-          <h2>{title}</h2>
-          {filter}
+          <div className="admin-chart-title-group">
+            <h2>{title}</h2>
+            {subtitle && <p className="admin-chart-subtitle">{subtitle}</p>}
+          </div>
+          <div className="admin-chart-header-meta">
+            {summary && <span className="admin-chart-summary-pill">{summary}</span>}
+            {filter}
+          </div>
         </div>
         <div className="admin-analytics-chart admin-hbar-wrap">
           <ul aria-label={title} className="admin-hbar-list">
@@ -1381,10 +2180,16 @@ function AnalyticsChart({ title, rows, type, lineColor = '#8f1538', filter }) {
         : lineColor
 
   return (
-    <Card className="admin-section-card admin-analytics-card">
+    <Card className={`admin-section-card admin-analytics-card${fullWidth ? ' admin-analytics-card--wide' : ''}`}>
       <div className="admin-chart-header">
-        <h2>{title}</h2>
-        {filter}
+        <div className="admin-chart-title-group">
+          <h2>{title}</h2>
+          {subtitle && <p className="admin-chart-subtitle">{subtitle}</p>}
+        </div>
+        <div className="admin-chart-header-meta">
+          {summary && <span className="admin-chart-summary-pill">{summary}</span>}
+          {filter}
+        </div>
       </div>
       <div className="admin-analytics-chart" onMouseLeave={() => setHoveredIndex(null)}>
         <svg
@@ -1495,7 +2300,9 @@ function AnalyticsChart({ title, rows, type, lineColor = '#8f1538', filter }) {
             </>
           ) : (
             rows.map((row, index) => {
-              const barWidth = Math.min(36, Math.max(12, slotWidth * 0.56))
+              const barWidth = fullWidth
+                ? Math.min(34, Math.max(16, slotWidth * 0.44))
+                : Math.min(36, Math.max(12, slotWidth * 0.56))
               const barHeight = chartMax ? (row.value / chartMax) * (bottom - top) : 0
               const gradId =
                 rows.length <= 6
@@ -1579,7 +2386,11 @@ function AnalyticsChart({ title, rows, type, lineColor = '#8f1538', filter }) {
 
         <div
           className="admin-analytics-chart-labels"
-          style={{ gridTemplateColumns: `repeat(${Math.max(rows.length, 1)}, minmax(0, 1fr))` }}
+          style={{
+            gridTemplateColumns: `repeat(${Math.max(rows.length, 1)}, minmax(0, 1fr))`,
+            paddingLeft: `${(left / width) * 100}%`,
+            paddingRight: `${((width - right) / width) * 100}%`,
+          }}
         >
           {rows.map((row, index) => {
             const monthMatch = String(row.label || '').match(/^([A-Za-z]{3})\s+(\d{2})$/)
@@ -1868,7 +2679,7 @@ function OrganizationStandingChart({ rows, total, organizations = [] }) {
               aria-label="Search organizations standing"
               className="admin-standing-search-input"
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by name, acronym, category, college, adviser..."
+              placeholder="Search organizations, colleges, or advisers…"
               type="text"
               value={searchQuery}
             />
@@ -1948,8 +2759,16 @@ function AdminDashboard({ data }) {
             label="Active Portal Accounts"
             value={activeAccounts.toLocaleString()}
           />
-          <Metric label="Pending Organization Applications" value={pendingApplications} />
-          <Metric label="Events Awaiting Review" value={pendingEvents} />
+          <Metric
+            detail={pendingApplications ? 'Awaiting accreditation review' : 'All applications reviewed'}
+            label="Pending Organization Applications"
+            value={pendingApplications}
+          />
+          <Metric
+            detail={pendingEvents ? 'Pending admin approval' : 'All events reviewed'}
+            label="Events Awaiting Review"
+            value={pendingEvents}
+          />
         </div>
       </PageHeader>
 
@@ -3260,32 +4079,32 @@ export default function AdminPortalPage() {
               <option>{data.adminSettings.semester}</option>
             </select>
           </label>
-          <label className="admin-filter-field">
+          <div className="admin-filter-field">
             <span>College</span>
-            <select
-              aria-label="Filter college"
-              onChange={(event) => setReportFilters((current) => ({ ...current, college: event.target.value }))}
+            <SearchableSelect
+              allowClear
+              ariaLabel="Filter college"
+              emptyOptionLabel="All Colleges"
+              emptyOptionValue="All Colleges"
+              onChange={(nextVal) => setReportFilters((current) => ({ ...current, college: nextVal || 'All Colleges' }))}
+              options={['All Colleges', ...new Set((data.academicColleges || []).map((col) => col.name))]}
+              placeholder="Search college…"
               value={reportFilters.college}
-            >
-              {['All Colleges', ...new Set((data.academicColleges || []).map((col) => col.name))].map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-          </label>
-          <label className="admin-filter-field">
+            />
+          </div>
+          <div className="admin-filter-field">
             <span>Category</span>
-            <select
-              aria-label="Filter organization category"
-              onChange={(event) => setReportFilters((current) => ({ ...current, category: event.target.value }))}
+            <SearchableSelect
+              allowClear
+              ariaLabel="Filter organization category"
+              emptyOptionLabel="All Categories"
+              emptyOptionValue="All Categories"
+              onChange={(nextVal) => setReportFilters((current) => ({ ...current, category: nextVal || 'All Categories' }))}
+              options={['All Categories', ...new Set(data.adminOrganizations.map((organization) => organization.category).filter(Boolean))]}
+              placeholder="Search category…"
               value={reportFilters.category}
-            >
-              {['All Categories', ...new Set(data.adminOrganizations.map((organization) => organization.category))].map(
-                (value) => (
-                  <option key={value}>{value}</option>
-                )
-              )}
-            </select>
-          </label>
+            />
+          </div>
           <label className="admin-filter-field">
             <span>Event Type</span>
             <select
@@ -3604,15 +4423,14 @@ export default function AdminPortalPage() {
 
         <div className="admin-analytics-grid">
           <AnalyticsChart
-            filter={
-              <MonthIntervalDropdown
-                ariaLabel="Category interval"
-                intervals={monthIntervals}
-                onChange={setAnalyticsMonthInterval}
-                value={analyticsMonthInterval}
-              />
-            }
+            fullWidth
             rows={categoryRows}
+            subtitle={
+              selectedMonthObj
+                ? `Active organizations across categories during ${selectedMonthObj.label}`
+                : 'Distribution of recognized WMSU organizations across all categories'
+            }
+            summary={`${categoryRows.reduce((s, r) => s + (r.value || 0), 0)} orgs · ${categoryRows.length} categories`}
             title={
               selectedMonthObj
                 ? `Active categories (${selectedMonthObj.shortLabel})`
@@ -3620,54 +4438,66 @@ export default function AdminPortalPage() {
             }
             type="horizontal-bars"
           />
-          <AnalyticsChart
-            filter={
-              <MonthIntervalDropdown
-                ariaLabel="Events interval"
-                intervals={monthIntervals}
-                onChange={setAnalyticsMonthInterval}
-                value={analyticsMonthInterval}
-              />
-            }
-            rows={eventsChartData}
-            title={selectedMonthObj ? `Events in ${selectedMonthObj.shortLabel}` : 'Events per 1-month interval'}
+          <TimeframedAnalyticsChart
+            defaultMode="YEAR"
+            emptyNoun="events"
+            fullWidth
+            getDate={(ev) => ev.startDatetime || ev.date || ev.submittedDate || ev.createdAt}
+            lineColor="#8f1538"
+            records={orgEvents}
+            streams={[
+              { label: 'Published', color: '#8f1538', match: (ev) => ev.status === 'PUBLISHED' },
+              { label: 'Approved', color: '#18794e', match: (ev) => ev.status === 'APPROVED' },
+              { label: 'Pending / Draft', color: '#c08346', match: (ev) => ['PENDING', 'SUBMITTED', 'DRAFT'].includes(ev.status) },
+            ]}
+            title="Events by Timeframe"
             type="bar"
+            unitPlural="events"
+            unitSingular="event"
           />
-          <AnalyticsChart
-            filter={
-              <MonthIntervalDropdown
-                ariaLabel="Attendance interval"
-                intervals={monthIntervals}
-                onChange={setAnalyticsMonthInterval}
-                value={analyticsMonthInterval}
-              />
-            }
+          <TimeframedAnalyticsChart
+            defaultMode="YEAR"
+            emptyNoun="verified check-ins"
+            getDate={(reg) => reg.checkInDate || reg.registrationDate}
             lineColor="#4a0b1f"
-            rows={attendanceTrends}
-            title={
-              selectedMonthObj
-                ? `Verified check-ins (${selectedMonthObj.shortLabel})`
-                : 'Verified attendance trends (1-month)'
-            }
+            records={attendedRegistrations}
+            streams={[
+              { label: 'QR Scan', color: '#4a0b1f', match: (r) => r.method === 'QR_SCAN' },
+              { label: 'Manual', color: '#18794e', match: (r) => r.method === 'MANUAL' },
+              { label: 'Self Check-In', color: '#c08346', match: (r) => r.method === 'SELF_CHECKIN' || !r.method },
+            ]}
+            title="Verified Attendance Trends"
             type="line"
+            unitPlural="check-ins"
+            unitSingular="check-in"
           />
-          <AnalyticsChart
-            filter={
-              <MonthIntervalDropdown
-                ariaLabel="Officer onboarding interval"
-                intervals={monthIntervals}
-                onChange={setAnalyticsMonthInterval}
-                value={analyticsMonthInterval}
-              />
-            }
-            lineColor="#d97706"
-            rows={membershipTrends}
-            title={
-              selectedMonthObj
-                ? `Officer onboarding (${selectedMonthObj.shortLabel})`
-                : 'Officer onboarding trends (1-month)'
-            }
+          <TimeframedAnalyticsChart
+            defaultMode="YEAR"
+            emptyNoun="officer records"
+            getDate={(m) => m.joinedDate || m.approvedDate || m.dateJoined}
+            lineColor="#c08346"
+            records={data.officerMembers || []}
+            streams={[
+              {
+                label: 'Executive',
+                color: '#8f1538',
+                match: (m) => ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO'].includes(m.rawPosition || m.position),
+              },
+              {
+                label: 'Other Officers',
+                color: '#c08346',
+                match: (m) => (m.rawPosition || m.position) === 'OTHER_OFFICER',
+              },
+              {
+                label: 'Members',
+                color: '#18794e',
+                match: (m) => (m.rawPosition || m.position) === 'MEMBER',
+              },
+            ]}
+            title="Officer Onboarding Trends"
             type="line"
+            unitPlural="officers"
+            unitSingular="officer"
           />
         </div>
 

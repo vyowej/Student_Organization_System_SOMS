@@ -8,11 +8,13 @@ import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
+import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import SearchBar, { matchesQuery } from '../components/ui/SearchBar.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const statusTone = {
   PENDING_VERIFICATION: 'warning',
@@ -33,8 +35,7 @@ export default function OfficerReportsPage() {
     officerPermissions: contextPermissions,
   } = useOutletContext() || {}
 
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization = adminOrganizations?.find((item) => String(item.id) === String(orgId)) || adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
   const { can } = officerPermissions
   const { showToast } = useToast()
@@ -402,20 +403,20 @@ export default function OfficerReportsPage() {
       <Modal onClose={() => { resetReportForm(); setAddModalOpen(false) }} open={addModalOpen} size="xl" title="Submit Accomplishment Report">
         <form className="officer-org-form officer-accomplishment-form" onSubmit={handleSubmitReport}>
           {orgEvents.length > 0 && (
-            <label>
-              Link to Completed Event (Optional)
-              <select
-                onChange={(event) => handleSelectEvent(event.target.value)}
-                value={reportForm.selectedEventId}
-              >
-                <option value="">— Select an organization event or type custom title below —</option>
-                {orgEvents.map((event) => (
-                  <option key={event.id} value={event.id}>
-                    {event.title} ({event.date || 'Recent'})
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="form-field">
+              <span>Link to Completed Event (Optional)</span>
+              <SearchableSelect
+                emptyOptionLabel="Select an organization event or type custom title below"
+                onChange={(nextVal) => handleSelectEvent(nextVal)}
+                options={orgEvents.map((event) => ({
+                  value: String(event.id),
+                  label: event.title,
+                  sublabel: [event.date || 'Recent', event.location || event.venue].filter(Boolean).join(' · '),
+                }))}
+                placeholder="Search organization event…"
+                value={String(reportForm.selectedEventId || '')}
+              />
+            </div>
           )}
 
           <label>

@@ -23,6 +23,7 @@ import {
   sanitizeNumericStudentId,
 } from '../data/officerHierarchy.js'
 import { canModifyTargetOfficer, getOfficerPermissions } from '../data/officerPermissions.js'
+import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 import { formatDisplayName, isValidEmail } from '../data/displayName.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
 
@@ -63,10 +64,7 @@ export default function OfficerMembersPage() {
   } = useOutletContext()
   const { showToast } = useToast()
 
-  const orgId = currentUser?.organizationId || adminOrganizations[0]?.id
-  const organization =
-    adminOrganizations?.find((item) => String(item.id) === String(orgId)) ||
-    adminOrganizations[0] || { name: 'Your Organization', acronym: 'ORG' }
+  const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
   const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
   const { can, assignableRoles } = officerPermissions
 
@@ -905,6 +903,7 @@ export default function OfficerMembersPage() {
                 Course / Program <span aria-hidden="true" className="required-asterisk">*</span>
               </label>
               <SearchableSelect
+                fallbackToPrograms
                 id="enroll-program"
                 onChange={(val) => setEnrollForm((prev) => ({ ...prev, program: val }))}
                 options={academicPrograms}
