@@ -1,8 +1,23 @@
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+function resolveBackendPort() {
+  if (process.env.BACKEND_PORT) return process.env.BACKEND_PORT
+  const envPath = path.resolve('backend/.env')
+  if (existsSync(envPath)) {
+    const match = readFileSync(envPath, 'utf8').match(/^PORT\s*=\s*(\d+)/m)
+    if (match) return match[1]
+  }
+  return '5000'
+}
+
+const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${resolveBackendPort()}`
+
 // Vite Frontend Configuration (vite.config.js)
-// Proxies /api/* requests during local development to the Express backend on port 5000
+// Proxies /api/* requests during local development to the Express backend
 // and splits heavy vendor libraries into cacheable chunks for fast production loads.
 export default defineConfig({
   plugins: [react()],
@@ -37,7 +52,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:5000',
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },

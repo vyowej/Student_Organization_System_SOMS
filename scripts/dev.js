@@ -153,6 +153,7 @@ ensureBackendEnv(rootDir);
 let backend = null;
 let frontend = null;
 let backendExited = false;
+let backendPort = process.env.PORT || '5000';
 let isShuttingDown = false;
 let dbNoticeMessage = '';
 let dbHintMessage = '';
@@ -225,9 +226,13 @@ backend = spawn(process.execPath, [path.join(backendDir, 'server.js')], {
 });
 
 prefixStream(backend.stdout, '\x1b[36m[BACKEND]\x1b[0m', false, (line) => {
-  if (/^Server running on port \d+/.test(stripAnsi(line)) && resolveBackendReady) {
-    resolveBackendReady(true);
-    resolveBackendReady = null;
+  const portMatch = stripAnsi(line).match(/^Server running on port (\d+)/);
+  if (portMatch) {
+    backendPort = portMatch[1];
+    if (resolveBackendReady) {
+      resolveBackendReady(true);
+      resolveBackendReady = null;
+    }
   }
 });
 prefixStream(backend.stderr, '\x1b[31m[BACKEND ERROR]\x1b[0m', true, (line) => {
@@ -280,7 +285,12 @@ if (!existsSync(viteBin)) {
 frontend = spawn(process.execPath, [viteBin], {
   cwd: rootDir,
   stdio: 'pipe',
-  env: { ...process.env, FORCE_COLOR: '1' },
+  env: {
+    ...process.env,
+    FORCE_COLOR: '1',
+    BACKEND_PORT: String(backendPort),
+    VITE_API_PROXY_TARGET: `http://127.0.0.1:${backendPort}`,
+  },
 });
 
 prefixStream(frontend.stdout, '\x1b[32m[FRONTEND]\x1b[0m', false, (line) => {
