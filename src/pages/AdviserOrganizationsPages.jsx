@@ -236,7 +236,8 @@ export function CalendarOfEvents({ events = [], organizationName = 'Organization
         </div>
       )}
 
-      <div className="adviser-calendar-grid">
+      <div className="adviser-calendar-scroll">
+        <div className="adviser-calendar-grid">
         {weekDays.map((day) => <div className="adviser-calendar-weekday" key={day}>{day.slice(0, 3)}</div>)}
         {calendarDays.map((day, index) => {
           const key = day ? eventDateKey(day) : `empty-${index}`
@@ -306,6 +307,7 @@ export function CalendarOfEvents({ events = [], organizationName = 'Organization
             </div>
           )
         })}
+        </div>
       </div>
 
       <section aria-live="polite" className="adviser-selected-date">

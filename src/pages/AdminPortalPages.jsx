@@ -1834,7 +1834,12 @@ function TimeframedAnalyticsChart({
         )}
       </div>
 
-      <div className="admin-analytics-chart admin-tf-chart-stage" onMouseLeave={() => setHoveredIndex(null)}>
+      <div className="analytics-chart-scroll">
+      <div
+        className="admin-analytics-chart admin-tf-chart-stage"
+        onMouseLeave={() => setHoveredIndex(null)}
+        style={slotRows.length > 8 ? { minWidth: `${Math.max(slotRows.length * 42, 480)}px` } : undefined}
+      >
         <svg
           aria-label={`${title} (${model.subtitle})`}
           className={`admin-analytics-chart-graphic admin-analytics-chart-${type}`}
@@ -2069,6 +2074,7 @@ function TimeframedAnalyticsChart({
           ))}
         </div>
       </div>
+      </div>
     </Card>
   )
 }
@@ -2191,7 +2197,12 @@ function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f
           {filter}
         </div>
       </div>
-      <div className="admin-analytics-chart" onMouseLeave={() => setHoveredIndex(null)}>
+      <div className="analytics-chart-scroll">
+      <div
+        className="admin-analytics-chart"
+        onMouseLeave={() => setHoveredIndex(null)}
+        style={rows.length > 8 ? { minWidth: `${Math.max(rows.length * 42, 480)}px` } : undefined}
+      >
         <svg
           aria-label={`${title}. ${chartDescription}`}
           className={`admin-analytics-chart-graphic admin-analytics-chart-${type}`}
@@ -2428,6 +2439,7 @@ function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f
             )
           })}
         </div>
+      </div>
       </div>
     </Card>
   )

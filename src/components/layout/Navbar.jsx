@@ -42,6 +42,9 @@ function NotificationPopover({
   const open = openAtPath === location.pathname
   const [filter, setFilter] = useState('All')
   const [moreOpen, setMoreOpen] = useState(false)
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 1024px)').matches : false,
+  )
   const triggerRef = useRef(null)
   const dialogRef = useRef(null)
   const wasOpen = useRef(false)
@@ -50,6 +53,14 @@ function NotificationPopover({
     if (filter === 'Unread') return !item.read
     return true
   })
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const mq = window.matchMedia('(max-width: 1024px)')
+    const onChange = (event) => setIsCompactViewport(event.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     if (!open) {
@@ -61,7 +72,7 @@ function NotificationPopover({
     const previousFocus = document.activeElement
     const previousOverflow = document.body.style.overflow
     const dialog = dialogRef.current
-    if (window.matchMedia('(max-width: 1024px)').matches) document.body.style.overflow = 'hidden'
+    if (isCompactViewport) document.body.style.overflow = 'hidden'
     const focusable = () => [...(dialog?.querySelectorAll('button:not([disabled]), a[href]') ?? [])]
     focusable()[0]?.focus()
 
@@ -92,7 +103,7 @@ function NotificationPopover({
       document.body.style.overflow = previousOverflow
       if (previousFocus instanceof HTMLElement && !dialog?.contains(previousFocus)) previousFocus.focus()
     }
-  }, [open])
+  }, [open, isCompactViewport])
 
   function openItem(item) {
     onMarkNotificationRead(item)
@@ -142,7 +153,7 @@ function NotificationPopover({
       {open && (
         <>
           <button aria-label={`Close ${title.toLowerCase()}`} className="notification-popover-backdrop" onClick={() => setOpenAtPath(null)} type="button" />
-          <section aria-label={title} aria-modal={window.matchMedia('(max-width: 1024px)').matches} className="notification-popover" ref={dialogRef} role="dialog" tabIndex={-1}>
+          <section aria-label={title} aria-modal={isCompactViewport} className="notification-popover" ref={dialogRef} role="dialog" tabIndex={-1}>
             <div aria-hidden="true" className="notification-sheet-handle" />
             <header className="notification-popover-header">
               <h2>{title}</h2>
@@ -241,8 +252,23 @@ export default function Navbar({
     })
   }
 
+  const topbarRef = useRef(null)
+  useEffect(() => {
+    const el = topbarRef.current
+    if (!el || typeof window === 'undefined') return undefined
+    const syncHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height)
+      if (h > 0) document.documentElement.style.setProperty('--topbar-height', `${h}px`)
+    }
+    syncHeight()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(syncHeight)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   return (
-    <header className="topbar">
+    <header className="topbar" ref={topbarRef}>
       <div className="topbar-start">
         <button
           aria-controls="portal-sidebar"

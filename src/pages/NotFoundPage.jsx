@@ -18,7 +18,7 @@ export function NotFoundPage() {
       <WmsuLogo className="brand-seal" />
       <h1>Page Not Found</h1>
       <p>
-        We couldn&apos;t find a page matching <code>{pathname}</code>. It may have moved or been renamed.
+        We couldn&apos;t find a page matching <code className="text-wrap-anywhere">{pathname}</code>. It may have moved or been renamed.
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'center', marginTop: '12px' }}>
         {dashboardPath && (

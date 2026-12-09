@@ -54,7 +54,9 @@ export function QrCodeCanvas({
         className={`qr-code-error ${className}`}
         style={{
           width: size,
-          height: size,
+          maxWidth: '100%',
+          height: 'auto',
+          aspectRatio: '1 / 1',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -80,7 +82,9 @@ export function QrCodeCanvas({
         className={`qr-code-skeleton ${className}`}
         style={{
           width: size,
-          height: size,
+          maxWidth: '100%',
+          height: 'auto',
+          aspectRatio: '1 / 1',
           borderRadius: '12px',
           background: 'linear-gradient(135deg, #f5f2f4 25%, #ede8eb 50%, #f5f2f4 75%)',
           backgroundSize: '200% 200%',
@@ -107,7 +111,9 @@ export function QrCodeCanvas({
         src={dataUrl}
         style={{
           width: size,
-          height: size,
+          maxWidth: '100%',
+          height: 'auto',
+          aspectRatio: '1 / 1',
           borderRadius: '10px',
           imageRendering: 'pixelated',
           display: 'block',

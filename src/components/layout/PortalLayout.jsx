@@ -209,6 +209,9 @@ export default function PortalLayout({ role }) {
 
   return (
     <div className={`app-shell portal-layout${menuOpen ? ' sidebar-open' : ''}`}>
+      <a className="skip-to-content" href="#main-content">
+        Skip to main content
+      </a>
       <Navbar
         activeOrganizationId={activeOrganizationId}
         isMenuOpen={menuOpen}

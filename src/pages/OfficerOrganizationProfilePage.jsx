@@ -208,7 +208,7 @@ export default function OfficerOrganizationProfilePage() {
         <div className="officer-org-document" key={document.id}>
           <span aria-hidden="true" className="officer-org-document-icon"><Icon name="document" /></span>
           <div><strong>{document.title}</strong><small>{document.type} · Submitted {document.submittedDate}</small></div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
             <Badge tone={statusTone(document.status)}>{document.status}</Badge>
             {(document.hasFileData || (document.fileUrl && /^https?:\/\//i.test(document.fileUrl))) && (
               <Button

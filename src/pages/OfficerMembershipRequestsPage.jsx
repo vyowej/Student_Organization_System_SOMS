@@ -268,7 +268,7 @@ export default function OfficerMembershipRequestsPage() {
               )
             })}
           </div>
-          <label className="officer-member-search" style={{ margin: 0, minWidth: '220px' }}>
+          <label className="officer-member-search responsive-flex-search" style={{ margin: 0 }}>
             <span className="sr-only">Search applicants by name, numeric ID, or program</span>
             <Icon name="search" size={16} />
             <input

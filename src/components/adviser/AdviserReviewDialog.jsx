@@ -272,7 +272,7 @@ function AdviserReviewDialogContent({
                     {complianceDocuments.map((fileName, index) => (
                       <div className="adviser-report-file-card" key={`${fileName}-${index}`}>
                         <Icon name="document" size={16} />
-                        <span style={{ flex: 1 }}>
+                        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                           <strong>{item.fileName || fileName}</strong>
                           <small>{index === 0 && item.complianceFileName ? 'Uploaded compliance document' : 'Supporting document'}</small>
                         </span>
@@ -397,7 +397,7 @@ function AdviserReviewDialogContent({
                     {complianceDocuments.map((fileName, idx) => (
                       <div className="adviser-report-file-card" key={`${fileName}-${idx}`}>
                         <Icon name="document" size={16} />
-                        <span style={{ flex: 1 }}>
+                        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                           <strong>{fileName}</strong>
                           <small>{idx === 0 ? 'Uploaded compliance document' : 'Supporting attachment'}</small>
                         </span>

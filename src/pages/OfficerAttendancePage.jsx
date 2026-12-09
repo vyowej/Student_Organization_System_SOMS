@@ -350,7 +350,7 @@ export default function OfficerAttendancePage() {
           <Card className="officer-page-card attendance-station-card">
             <div className="officer-page-card-heading">
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                   <h2>Live Attendance Code Station</h2>
                   <span className={`attendance-live-badge ${sessionCodeData?.active ? 'is-active' : 'is-paused'}`}>
                     <span className="live-dot" />
@@ -514,7 +514,7 @@ export default function OfficerAttendancePage() {
                 <h2>Event Registration Roster</h2>
                 <p>Live attendees and check-in records for <strong>{selectedEvent?.title}</strong>.</p>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
                 <Badge tone="crimson">{checkedInCount} of {attendees.length} checked in</Badge>
                 {can.exportAttendance && (
                   <button
@@ -555,7 +555,7 @@ export default function OfficerAttendancePage() {
                 </button>
               </div>
 
-              <div style={{ flex: 1, minWidth: '220px' }}>
+              <div className="responsive-flex-search">
                 <SearchBar
                   label="Search registration records"
                   onChange={setRosterSearch}

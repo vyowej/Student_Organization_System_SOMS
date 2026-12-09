@@ -116,9 +116,11 @@ export default function StudentOrganizationDetailsPage() {
 
   if (!organization && portalData?.loading) {
     return (
-      <div className="student-page">
-        <div className="page-loading-state" style={{ minHeight: '50vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          Loading organization details...
+      <div aria-busy="true" aria-label="Loading organization details" className="student-page" role="status">
+        <div style={{ display: 'grid', gap: '16px', padding: '16px 0' }}>
+          <div className="skeleton-card" style={{ minHeight: '180px' }} />
+          <div className="skeleton-line" style={{ width: '280px', height: '22px' }} />
+          <div className="skeleton-card" style={{ minHeight: '240px' }} />
         </div>
       </div>
     )
@@ -882,7 +884,7 @@ export default function StudentOrganizationDetailsPage() {
               <dd>Approved &amp; On File</dd>
             </div>
           </dl>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
             {selectedDoc?.documentId && (selectedDoc?.hasFileData || (selectedDoc?.fileUrl && /^https?:\/\//i.test(selectedDoc.fileUrl))) && (
               <Button
                 onClick={async () => {

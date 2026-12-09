@@ -82,10 +82,21 @@ const pageTitles = {
 function RouteFallback() {
   return (
     <div
+      aria-busy="true"
+      aria-label="Loading workspace"
       className="page-loading-state"
-      style={{ minHeight: '50vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      role="status"
+      style={{
+        padding: 'clamp(16px, 3vw, 32px)',
+        maxWidth: '1220px',
+        margin: '0 auto',
+        display: 'grid',
+        gap: '16px',
+      }}
     >
-      Loading workspace...
+      <div className="skeleton-line" style={{ width: '240px', height: '24px' }} />
+      <div className="skeleton-line" style={{ width: '360px', maxWidth: '80%', height: '14px' }} />
+      <div className="skeleton-card" style={{ minHeight: '220px' }} />
     </div>
   )
 }

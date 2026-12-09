@@ -429,7 +429,7 @@ export default function OfficerReportsPage() {
             />
           </label>
 
-          <div className="officer-form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+          <div className="officer-form-row officer-form-row-2col">
             <label>
               Activity Date
               <input

@@ -100,7 +100,6 @@ export default function OfficerMembersPage() {
   const [enrollSaving, setEnrollSaving] = useState(false)
 
   const tableRef = useRef(null)
-  useStickyOffset(tableRef)
 
   const orgMembers = useMemo(
     () =>
@@ -131,6 +130,8 @@ export default function OfficerMembersPage() {
       return matchesSearch && matchesStatus && matchesPosition
     })
   }, [orgMembers, positionFilter, search, statusFilter])
+
+  useStickyOffset(tableRef, [filteredMembers])
 
   useEffect(() => {
     if (tableRef.current) {
