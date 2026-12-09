@@ -22,7 +22,9 @@ export default function RequireRole({ role }) {
   }
 
   if (!currentUser) return <Navigate replace state={{ from: location.pathname }} to="/login" />
-  if (role === 'STUDENT') return <Navigate replace to="/organizations" />
+  if (currentUser.status && currentUser.status !== 'ACTIVE' && !isGlobalAdminUser(currentUser)) {
+    return <Navigate replace to="/login" />
+  }
 
   // Global Admin override: full access across all system modules and portals
   if (isGlobalAdminUser(currentUser)) return <Outlet />

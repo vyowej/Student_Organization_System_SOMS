@@ -21,7 +21,7 @@ function formatPositionLabel(position, customTitle) {
 
 function mapUserRow(row) {
   if (!row) return null
-  const rawPrimaryRole = row.role === 'STUDENT' ? 'OFFICER' : (row.role || 'OFFICER')
+  const rawPrimaryRole = row.role || 'STUDENT'
   const isGlobalAdmin = Boolean(row.isGlobalAdmin || rawPrimaryRole === 'ADMIN')
   const isCoordinator = Boolean(row.isCoordinator || row.is_coordinator)
 
@@ -36,22 +36,24 @@ function mapUserRow(row) {
     (m) => !m.status || m.status === 'ACTIVE'
   )
   const rawRoles = Array.isArray(row.roles)
-    ? row.roles.map((r) => (r === 'STUDENT' ? 'OFFICER' : r))
+    ? row.roles
     : [rawPrimaryRole]
   const roles = new Set(rawRoles)
-  roles.delete('STUDENT')
 
   if (isGlobalAdmin) {
     roles.add('ADMIN')
     roles.add('ADVISER')
     roles.add('OFFICER')
+    roles.add('STUDENT')
   } else if (isCoordinator) {
     roles.add('ADVISER')
     roles.add('ADMIN')
   } else if (rawPrimaryRole === 'ADVISER') {
     roles.add('ADVISER')
-  } else {
+  } else if (rawPrimaryRole === 'OFFICER') {
     roles.add('OFFICER')
+  } else {
+    roles.add('STUDENT')
   }
 
   const defaultOrgId =
@@ -68,7 +70,9 @@ function mapUserRow(row) {
     ? 'ADMIN'
     : rawPrimaryRole === 'ADVISER'
       ? 'ADVISER'
-      : 'OFFICER'
+      : rawPrimaryRole === 'OFFICER'
+        ? 'OFFICER'
+        : 'STUDENT'
 
   const organizationRoles = Array.isArray(row.organizationRoles) && row.organizationRoles.length > 0
     ? row.organizationRoles.map((r) => ({
@@ -195,6 +199,10 @@ export function AuthProvider({ children }) {
       if (!response.ok) {
         return {
           ok: false,
+          code: payload.code || null,
+          rejectionReason: payload.rejectionReason || null,
+          canResubmit: Boolean(payload.canResubmit),
+          email: payload.email || null,
           error: payload.error || 'Invalid credentials or account not found.',
         }
       }
@@ -237,6 +245,14 @@ export function AuthProvider({ children }) {
           error: payload.error || 'Unable to register student account.',
         }
       }
+      if (payload.pendingApproval || payload.status === 'PENDING') {
+        return {
+          ok: true,
+          pendingApproval: true,
+          message: payload.message || 'Registration submitted. Your COR is pending administrator review.',
+          user: mapUserRow(payload),
+        }
+      }
       if (payload.token) {
         setAuthToken(payload.token, false)
       }
@@ -245,7 +261,7 @@ export function AuthProvider({ children }) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, String(mapped.id))
       }
       setCurrentUser(mapped)
-      return { ok: true, user: mapped }
+      return { ok: true, pendingApproval: false, user: mapped }
     } catch {
       return {
         ok: false,
@@ -372,6 +388,48 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  const resubmitStudentRegistration = useCallback(async (resubmitPayload) => {
+    try {
+      const response = await fetch('/api/users/register/resubmit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(resubmitPayload),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return {
+          ok: false,
+          error: payload.error || 'Unable to resubmit student registration.',
+        }
+      }
+      return {
+        ok: true,
+        pendingApproval: true,
+        message: payload.message || 'Registration resubmitted for administrator approval.',
+      }
+    } catch {
+      return {
+        ok: false,
+        error: 'Unable to reach the backend server. Please verify the API and PostgreSQL database are running.',
+      }
+    }
+  }, [])
+
+  const checkEmailAvailability = useCallback(async (email) => {
+    const clean = String(email || '').trim()
+    if (!clean) return { available: false, error: 'Email is required.' }
+    try {
+      const response = await fetch(`/api/users/check-email?email=${encodeURIComponent(clean)}`)
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { available: false, error: payload.error || 'Unable to verify email availability.' }
+      }
+      return payload
+    } catch {
+      return { available: true }
+    }
+  }, [])
+
   const setActiveRole = useCallback((nextRole, organizationId) => {
     if (!currentUser || nextRole === 'STUDENT') return false
     const allowed = currentUser.roles || [currentUser.role]
@@ -396,6 +454,8 @@ export function AuthProvider({ children }) {
     login,
     logout,
     registerStudent,
+    resubmitStudentRegistration,
+    checkEmailAvailability,
     registerTeacher,
     registerOfficer: registerStudent,
     refreshCurrentUser,
@@ -410,6 +470,8 @@ export function AuthProvider({ children }) {
     login,
     logout,
     registerStudent,
+    resubmitStudentRegistration,
+    checkEmailAvailability,
     registerTeacher,
     refreshCurrentUser,
     requestPasswordReset,

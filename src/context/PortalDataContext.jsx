@@ -67,12 +67,12 @@ function formatPositionLabel(position, customTitle) {
 
 function formatRoleLabel(role) {
   const map = {
-    STUDENT: 'Organization Officer',
+    STUDENT: 'Student',
     OFFICER: 'Organization Officer',
     ADVISER: 'Faculty Adviser',
     ADMIN: 'Student Affairs Admin',
   }
-  return map[String(role || '').toUpperCase()] || role || 'Organization Officer'
+  return map[String(role || '').toUpperCase()] || role || 'Student'
 }
 
 function normalizeAnnouncement(a) {
@@ -448,10 +448,12 @@ function normalizeUser(row) {
     displayName: row.displayName || fullName,
     email: row.email || '',
     role: formatRoleLabel(row.role),
-    rawRole: row.role === 'STUDENT' ? 'OFFICER' : (row.role || 'OFFICER'),
+    rawRole: row.role || 'STUDENT',
     isCoordinator: Boolean(row.is_coordinator || row.isCoordinator),
     corFileName: row.cor_file_name || row.corFileName || '',
     hasCor: Boolean(row.has_cor || row.hasCor),
+    corRejectionReason: row.cor_rejection_reason || row.corRejectionReason || null,
+    corReviewedAt: row.cor_reviewed_at || row.corReviewedAt || null,
     status: row.status || 'ACTIVE',
     programId: row.program_id ?? row.programId ?? null,
     program: row.program || row.program_name || row.adviser_department_name || '—',
@@ -2284,7 +2286,7 @@ export function PortalDataProvider({ children }) {
       'Organization Officer': 'OFFICER',
       'Faculty Adviser': 'ADVISER',
       'Student Affairs Admin': 'ADMIN',
-      Student: 'OFFICER',
+      Student: 'STUDENT',
     }
     const targetUser = rawUsers.find(
       (u) => String(u.id) === String(userId) || String(u.user_id) === String(userId) || String(u.student_number) === String(userId)
@@ -2311,6 +2313,27 @@ export function PortalDataProvider({ children }) {
     await refreshPortalData()
     return { ok: true }
   }, [currentUser?.dbUserId, currentUser?.id, rawUsers, refreshPortalData])
+
+  const verifyStudentRegistration = useCallback(async (userId, decision, rejectionReason = '') => {
+    try {
+      const response = await fetch(`/api/users/${userId}/verify-student`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decision,
+          rejection_reason: rejectionReason,
+        }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: payload.error || 'Unable to verify student registration.' }
+      }
+      await refreshPortalData()
+      return { ok: true, user: payload.user || null }
+    } catch {
+      return { ok: false, error: 'Network error while verifying student registration.' }
+    }
+  }, [refreshPortalData])
 
   const createAdviserAccount = useCallback(async (payload) => {
     try {
@@ -2791,6 +2814,7 @@ export function PortalDataProvider({ children }) {
     reviewOrganizationApplication,
     updateAdminUser,
     updateUserAccount: updateAdminUser,
+    verifyStudentRegistration,
     createAdviserAccount,
     pregenerateMissingAdvisers,
     submitAdviserChangeRequest,

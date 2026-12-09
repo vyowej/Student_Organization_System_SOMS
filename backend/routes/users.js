@@ -28,6 +28,46 @@ const {
   requireAdmin,
 } = require('../auth');
 
+const DUPLICATE_EMAIL_MESSAGE =
+  'This email address is already registered. Please use another email address or log in to your existing account.';
+
+const MAX_COR_FILE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_COR_EXT_RE = /\.(jpe?g|png|webp)$/i;
+const COR_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/i;
+
+function validateCorImagePayload(fileName, dataUrl) {
+  const cleanName = String(fileName || '').trim();
+  if (!cleanName || !ALLOWED_COR_EXT_RE.test(cleanName)) {
+    return { ok: false, error: 'COR must be a valid image file (JPG, JPEG, PNG, or WEBP).' };
+  }
+  const rawData = String(dataUrl || '').trim();
+  const match = rawData.match(COR_DATA_URL_RE);
+  if (!match) {
+    return { ok: false, error: 'COR image data must be a valid JPG, PNG, or WEBP image.' };
+  }
+  const base64Body = match[2].replace(/\s+/g, '');
+  const buffer = Buffer.from(base64Body, 'base64');
+  if (!buffer.length || buffer.length > MAX_COR_FILE_BYTES) {
+    return { ok: false, error: 'COR image must be non-empty and smaller than 5 MB.' };
+  }
+  const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng =
+    buffer.length >= 4 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47;
+  const isWebp =
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+
+  if (!isJpeg && !isPng && !isWebp) {
+    return { ok: false, error: 'Uploaded COR file is not a valid JPG, PNG, or WEBP image.' };
+  }
+  return { ok: true, cleanName, cleanData: `data:image/${match[1].toLowerCase()};base64,${base64Body}` };
+}
+
 function formatYearLevelLabel(yearNum) {
   const n = Number(yearNum);
   if (!Number.isFinite(n) || n < 1) return null;
@@ -130,6 +170,7 @@ async function buildUserProfile(target) {
     `SELECT u.id, u.email, u.first_name, u.middle_name, u.last_name, u.suffix, u.role, u.status, u.created_at, u.updated_at,
             s.id AS student_db_id, s.student_number, s.program_id, s.year_level,
             s.cor_file_name, (s.cor_file_data IS NOT NULL) AS has_cor,
+            s.cor_rejection_reason, s.cor_reviewed_at,
             p.name AS program_name, p.acronym AS program_acronym,
             d.id AS department_id, d.name AS department_name, d.acronym AS department_acronym,
             c.id AS student_college_id, c.name AS student_college_name, c.acronym AS student_college_acronym,
@@ -154,7 +195,7 @@ async function buildUserProfile(target) {
   const row = userRes.rows[0];
 
   const isCoordinator = Boolean(row.is_coordinator);
-  const effectivePrimaryRole = row.role === 'STUDENT' ? 'OFFICER' : row.role;
+  const effectivePrimaryRole = row.role || 'STUDENT';
   const roles = [effectivePrimaryRole];
   if (effectivePrimaryRole === 'ADMIN') {
     roles.push('ADVISER', 'OFFICER');
@@ -346,14 +387,11 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const result = await db.query(
       `SELECT u.id, u.email, u.first_name, u.middle_name, u.last_name, u.suffix,
-              CASE
-                WHEN u.role = 'ADMIN' THEN 'ADMIN'::user_role
-                WHEN u.role = 'ADVISER' THEN 'ADVISER'::user_role
-                ELSE 'OFFICER'::user_role
-              END AS role,
+              u.role,
               u.status, u.created_at, u.updated_at,
               s.id AS student_db_id, s.student_number, s.program_id, s.year_level, s.cor_file_name,
               (s.cor_file_data IS NOT NULL AND s.cor_file_data != '') AS has_cor,
+              s.cor_rejection_reason, s.cor_reviewed_at,
               p.name AS program_name, p.acronym AS program_acronym,
               d.id AS department_id, d.name AS department_name, d.acronym AS department_acronym,
               c.id AS student_college_id, c.name AS student_college_name, c.acronym AS student_college_acronym,
@@ -412,6 +450,8 @@ router.get('/', requireAuth, async (req, res) => {
       student_number: r.student_number || null,
       corFileName: r.cor_file_name || null,
       hasCor: Boolean(r.has_cor),
+      corRejectionReason: r.cor_rejection_reason || null,
+      corReviewedAt: r.cor_reviewed_at || null,
       adviserDbId: r.adviser_db_id || null,
       isCoordinator: Boolean(r.is_coordinator),
       employee_number: r.employee_number || null,
@@ -430,6 +470,57 @@ router.get('/', requireAuth, async (req, res) => {
     }));
 
     res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// GET /api/users/check-email — Case-insensitive email uniqueness check for registration
+router.get('/check-email', async (req, res) => {
+  try {
+    const cleanEmail = String(req.query?.email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return res.status(400).json({ available: false, error: 'Email is required.' });
+    }
+    const existing = await db.query(
+      'SELECT id, status FROM users WHERE lower(email) = lower($1) LIMIT 1',
+      [cleanEmail]
+    );
+    if (existing.rows.length > 0) {
+      return res.json({
+        available: false,
+        status: existing.rows[0].status,
+        error: DUPLICATE_EMAIL_MESSAGE,
+      });
+    }
+    return res.json({ available: true });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ available: false, error: 'Unable to verify email availability.' });
+  }
+});
+
+// GET /api/users/pending-students — List pending/rejected student registrations for Admin COR verification
+router.get('/pending-students', requireAdmin, async (req, res) => {
+  try {
+    const result = await db.query(
+      `SELECT u.id, u.email, u.first_name, u.middle_name, u.last_name, u.suffix,
+              u.role, u.status, u.created_at, u.updated_at,
+              s.id AS student_db_id, s.student_number, s.program_id, s.year_level,
+              s.cor_file_name, (s.cor_file_data IS NOT NULL AND s.cor_file_data != '') AS has_cor,
+              s.cor_rejection_reason, s.cor_reviewed_at,
+              p.name AS program_name, p.acronym AS program_acronym,
+              d.name AS department_name, c.name AS college_name
+         FROM users u
+         JOIN students s ON s.user_id = u.id
+    LEFT JOIN programs p ON p.id = s.program_id
+    LEFT JOIN departments d ON d.id = p.department_id
+    LEFT JOIN colleges c ON c.id = d.college_id
+        WHERE u.role = 'STUDENT' AND u.status IN ('PENDING', 'REJECTED')
+        ORDER BY CASE WHEN u.status = 'PENDING' THEN 0 ELSE 1 END, u.created_at DESC`
+    );
+    res.json(result.rows);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });
@@ -1002,6 +1093,115 @@ router.put('/:id/password', requireAuth, async (req, res) => {
   }
 });
 
+// PUT /api/users/:id/verify-student — Admin approves or rejects a pending student COR registration
+router.put('/:id/verify-student', requireAdmin, async (req, res) => {
+  const id = resolvePositiveInt(req.params.id);
+  if (!id) {
+    return res.status(400).json({ error: 'Valid student user ID is required.' });
+  }
+  const client = await db.pool.connect();
+  try {
+    const rawDecision = String(req.body?.decision || '').trim().toUpperCase();
+    const rejectionReason = String(req.body?.rejection_reason ?? req.body?.rejectionReason ?? '').trim();
+
+    if (!['APPROVE', 'APPROVED', 'REJECT', 'REJECTED'].includes(rawDecision)) {
+      return res.status(400).json({ error: 'Decision must be APPROVE or REJECT.' });
+    }
+    const isApprove = rawDecision.startsWith('APPROV');
+    if (!isApprove && !rejectionReason) {
+      return res.status(400).json({ error: 'A rejection reason is required when rejecting a student registration.' });
+    }
+
+    await client.query('BEGIN');
+    const userRes = await client.query(
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.role, u.status, s.id AS student_id
+         FROM users u
+         JOIN students s ON s.user_id = u.id
+        WHERE u.id = $1
+        LIMIT 1
+        FOR UPDATE`,
+      [id]
+    );
+    if (userRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Student registration not found.' });
+    }
+    const target = userRes.rows[0];
+    if (target.role !== 'STUDENT') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Only student registrations can be verified here.' });
+    }
+
+    if (isApprove) {
+      await client.query(
+        `UPDATE users
+            SET status = 'ACTIVE'::user_status,
+                role = 'STUDENT'::user_role,
+                updated_at = now()
+          WHERE id = $1`,
+        [id]
+      );
+      await client.query(
+        `UPDATE students
+            SET cor_rejection_reason = NULL,
+                cor_reviewed_by = $2,
+                cor_reviewed_at = now()
+          WHERE user_id = $1`,
+        [id, req.actor.id]
+      );
+    } else {
+      await client.query(
+        `UPDATE users
+            SET status = 'REJECTED'::user_status,
+                updated_at = now()
+          WHERE id = $1`,
+        [id]
+      );
+      await client.query(
+        `UPDATE students
+            SET cor_rejection_reason = $2,
+                cor_reviewed_by = $3,
+                cor_reviewed_at = now()
+          WHERE user_id = $1`,
+        [id, rejectionReason, req.actor.id]
+      );
+    }
+
+    await client.query('COMMIT');
+
+    await notifyUser(id, {
+      type: 'REGISTRATION',
+      title: isApprove ? 'Student Registration Approved' : 'Student Registration Rejected',
+      message: isApprove
+        ? 'Your Certificate of Registration (COR) has been verified and your student account is now active.'
+        : `Your registration was rejected: ${rejectionReason}. Please sign in on the registration page to update your details or upload a clearer COR.`,
+    });
+
+    await recordAuditLog({
+      userId: req.actor.id,
+      action: isApprove ? 'APPROVE_STUDENT_REGISTRATION' : 'REJECT_STUDENT_REGISTRATION',
+      entity: 'users',
+      entityId: id,
+      metadata: {
+        email: target.email,
+        decision: isApprove ? 'APPROVED' : 'REJECTED',
+        rejection_reason: isApprove ? null : rejectionReason,
+        description: `${isApprove ? 'Approved' : 'Rejected'} student COR registration for ${target.email}.`,
+      },
+      req,
+    });
+
+    const fullProfile = await buildUserProfile(id);
+    return res.json({ ok: true, user: fullProfile });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error(err);
+    return res.status(500).json({ error: 'Server error' });
+  } finally {
+    client.release();
+  }
+});
+
 // GET /api/users/:id/cor — Retrieve stored student COR file bytes & filename
 router.get('/:id/cor', requireAuth, async (req, res) => {
   try {
@@ -1017,7 +1217,7 @@ router.get('/:id/cor', requireAuth, async (req, res) => {
       return res.status(404).json({ error: 'COR record not found.' });
     }
     const record = result.rows[0];
-    if (!req.actor.isAdminOrCoordinator && !req.actor.isAdviser && req.actor.id !== record.user_id) {
+    if (!req.actor.isAdminOrCoordinator && req.actor.id !== record.user_id) {
       return res.status(403).json({ error: 'You are not authorized to access this COR document.' });
     }
     res.json(record);
@@ -1075,6 +1275,8 @@ router.post('/register', async (req, res) => {
       corFileName,
       cor_file_data,
       corFileData,
+      cor_confirmed,
+      corConfirmed,
       require_cor,
       organization_id,
       organizationId,
@@ -1122,11 +1324,14 @@ router.post('/register', async (req, res) => {
       userRole = 'STUDENT';
     }
 
+    const isPublicStudentRegistration = userRole === 'STUDENT' && !isDirectEnroll;
     const requestedStatus = String(status || '').toUpperCase();
     const userStatus =
-      actor && !actor.inactive && actor.isAdmin && ['ACTIVE', 'SUSPENDED', 'PENDING'].includes(requestedStatus)
+      actor && !actor.inactive && actor.isAdmin && ['ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED'].includes(requestedStatus)
         ? requestedStatus
-        : 'ACTIVE';
+        : isPublicStudentRegistration
+          ? 'PENDING'
+          : 'ACTIVE';
 
     const stdNumber = String(student_number || studentId || '').trim();
     if (stdNumber && !/^\d+$/.test(stdNumber)) {
@@ -1138,10 +1343,22 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Employee number is required for teacher registration.' });
     }
 
-    const resolvedCorName = String(cor_file_name || corFileName || '').trim() || null;
-    const resolvedCorData = cor_file_data || corFileData || null;
-    if (require_cor && userRole !== 'ADVISER' && !resolvedCorName) {
-      return res.status(400).json({ error: 'Certificate of Registration (COR) upload is required.' });
+    let resolvedCorName = String(cor_file_name || corFileName || '').trim() || null;
+    let resolvedCorData = cor_file_data || corFileData || null;
+    const isCorConfirmed = Boolean(cor_confirmed ?? corConfirmed);
+
+    if ((require_cor || isPublicStudentRegistration) && userRole !== 'ADVISER') {
+      const corCheck = validateCorImagePayload(resolvedCorName, resolvedCorData);
+      if (!corCheck.ok) {
+        return res.status(400).json({ error: corCheck.error });
+      }
+      if (isPublicStudentRegistration && !isCorConfirmed) {
+        return res.status(400).json({
+          error: 'Please review your uploaded COR image preview and confirm it before submitting.',
+        });
+      }
+      resolvedCorName = corCheck.cleanName;
+      resolvedCorData = corCheck.cleanData;
     }
 
     if (isDirectEnroll && preTargetOrgId > 0) {
@@ -1174,6 +1391,15 @@ router.post('/register', async (req, res) => {
     let assignedAdviserOrgName = null;
 
     await client.query('BEGIN');
+
+    const existingEmailRes = await client.query(
+      'SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1',
+      [cleanEmail]
+    );
+    if (existingEmailRes.rows.length > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: DUPLICATE_EMAIL_MESSAGE });
+    }
 
     const progId = needsStudentRecord ? await resolveOrEnsureProgramId(program_id, program, client) : null;
 
@@ -1306,6 +1532,12 @@ router.post('/register', async (req, res) => {
         title: `New Teacher Registered: ${lName}, ${fName}`,
         message: `${fName} ${lName} (${cleanEmail}) registered as a Faculty Teacher/Adviser${assignedAdviserOrgName ? (adviserRequestPending ? ` and requested assignment to ${assignedAdviserOrgName}` : ` assigned to ${assignedAdviserOrgName}`) : ''}.`,
       });
+    } else if (userRole === 'STUDENT' && userStatus === 'PENDING') {
+      await notifyAdmins({
+        type: 'REGISTRATION',
+        title: `Pending Student COR Review: ${lName}, ${fName}`,
+        message: `${fName} ${lName} (${cleanEmail}) submitted a student registration and COR for administrator verification.`,
+      });
     }
 
     await recordAuditLog({
@@ -1317,14 +1549,16 @@ router.post('/register', async (req, res) => {
         name: `${lName}, ${fName}`,
         email: cleanEmail,
         role: userRole,
+        status: userStatus,
         account_type: acctType || userRole,
         description: `New ${userRole === 'ADVISER' ? 'teacher / faculty adviser' : 'student'} account registered for ${fName} ${lName} (${cleanEmail}).`,
       },
       req,
     });
 
+    const isPendingStudent = userRole === 'STUDENT' && userStatus === 'PENDING';
     let sessionToken = null;
-    if (!isDirectEnroll && fullProfile?.id) {
+    if (!isDirectEnroll && !isPendingStudent && fullProfile?.id) {
       sessionToken = signSessionToken({ userId: fullProfile.id, role: fullProfile.role }, DEFAULT_TTL_SECONDS);
       setSessionCookie(res, req, sessionToken, false);
     }
@@ -1332,13 +1566,165 @@ router.post('/register', async (req, res) => {
     return res.status(201).json({
       ...fullProfile,
       ...(sessionToken ? { token: sessionToken } : {}),
+      pendingApproval: isPendingStudent,
       adviserRequestPending,
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     console.error(err);
     if (err.code === '23505') {
+      const detail = String(err.constraint || err.detail || '').toLowerCase();
+      if (detail.includes('email')) {
+        return res.status(409).json({ error: DUPLICATE_EMAIL_MESSAGE });
+      }
       return res.status(409).json({ error: 'An account with this email or student/employee number already exists.' });
+    }
+    return res.status(500).json({ error: 'Server error' });
+  } finally {
+    client.release();
+  }
+});
+
+// POST /api/users/register/resubmit — Allow a rejected student to correct details / replace COR and resubmit
+router.post('/register/resubmit', async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    const {
+      email,
+      password,
+      first_name,
+      firstName,
+      middle_name,
+      middleName,
+      last_name,
+      lastName,
+      student_number,
+      studentId,
+      program_id,
+      program,
+      year_level,
+      yearLevel,
+      cor_file_name,
+      corFileName,
+      cor_file_data,
+      corFileData,
+      cor_confirmed,
+      corConfirmed,
+    } = req.body || {};
+
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawPassword = typeof password === 'string' ? password : String(password || '');
+    if (!cleanEmail || !rawPassword) {
+      return res.status(400).json({ error: 'Email and password are required to resubmit your registration.' });
+    }
+
+    const corCheck = validateCorImagePayload(cor_file_name || corFileName, cor_file_data || corFileData);
+    if (!corCheck.ok) {
+      return res.status(400).json({ error: corCheck.error });
+    }
+    if (!Boolean(cor_confirmed ?? corConfirmed)) {
+      return res.status(400).json({ error: 'Please review and confirm your updated COR image before resubmitting.' });
+    }
+
+    const userRes = await client.query(
+      `SELECT u.id, u.email, u.password_hash, u.role, u.status, u.first_name, u.middle_name, u.last_name,
+              s.id AS student_db_id, s.student_number, s.program_id, s.year_level
+         FROM users u
+         JOIN students s ON s.user_id = u.id
+        WHERE lower(u.email) = lower($1)
+        LIMIT 1`,
+      [cleanEmail]
+    );
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ error: 'No student registration found for that email address.' });
+    }
+    const existing = userRes.rows[0];
+    const isMatch = existing.password_hash?.startsWith('$2')
+      ? await bcrypt.compare(rawPassword, existing.password_hash)
+      : false;
+    if (!isMatch) {
+      return res.status(401).json({ error: 'Incorrect password. Please enter the password you used during registration.' });
+    }
+    if (existing.role !== 'STUDENT' || existing.status !== 'REJECTED') {
+      return res.status(400).json({ error: 'Only rejected student registrations can be resubmitted here.' });
+    }
+
+    const nextStdNum = String(student_number || studentId || existing.student_number || '').trim();
+    if (!/^\d+$/.test(nextStdNum)) {
+      return res.status(400).json({ error: 'Student ID must contain digits only.' });
+    }
+
+    await client.query('BEGIN');
+    const progId = (program_id || program)
+      ? await resolveOrEnsureProgramId(program_id, program, client)
+      : existing.program_id;
+    const validYear = (year_level ?? yearLevel) !== undefined
+      ? parseYearLevelNumber(year_level ?? yearLevel)
+      : existing.year_level;
+
+    await client.query(
+      `UPDATE users
+          SET first_name = $2,
+              middle_name = $3,
+              last_name = $4,
+              status = 'PENDING'::user_status,
+              updated_at = now()
+        WHERE id = $1`,
+      [
+        existing.id,
+        String(first_name || firstName || existing.first_name).trim(),
+        middle_name !== undefined || middleName !== undefined
+          ? (String(middle_name ?? middleName ?? '').trim() || null)
+          : existing.middle_name,
+        String(last_name || lastName || existing.last_name).trim(),
+      ]
+    );
+
+    await client.query(
+      `UPDATE students
+          SET student_number = $2,
+              program_id = $3,
+              year_level = $4,
+              cor_file_name = $5,
+              cor_file_data = $6,
+              cor_rejection_reason = NULL,
+              cor_reviewed_by = NULL,
+              cor_reviewed_at = NULL
+        WHERE user_id = $1`,
+      [existing.id, nextStdNum, progId, validYear, corCheck.cleanName, corCheck.cleanData]
+    );
+    await client.query('COMMIT');
+
+    await notifyAdmins({
+      type: 'REGISTRATION',
+      title: `Resubmitted Student COR: ${cleanEmail}`,
+      message: `${cleanEmail} updated their registration and uploaded a new COR for review.`,
+    });
+
+    await recordAuditLog({
+      userId: existing.id,
+      action: 'STUDENT_RESUBMIT_REGISTRATION',
+      entity: 'users',
+      entityId: existing.id,
+      metadata: {
+        email: cleanEmail,
+        description: `Student ${cleanEmail} resubmitted registration with a new COR image.`,
+      },
+      req,
+    });
+
+    const fullProfile = await buildUserProfile(existing.id);
+    return res.json({
+      ok: true,
+      pendingApproval: true,
+      user: fullProfile,
+      message: 'Your updated registration and COR have been resubmitted for administrator approval.',
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error(err);
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Student ID is already assigned to another account.' });
     }
     return res.status(500).json({ error: 'Server error' });
   } finally {
@@ -1361,7 +1747,8 @@ router.post('/login', async (req, res) => {
     }
 
     const result = await db.query(
-      `SELECT u.id, u.email, u.first_name, u.last_name, u.suffix, u.password_hash, u.role, u.status
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.suffix, u.password_hash, u.role, u.status,
+              s.cor_rejection_reason
          FROM users u
     LEFT JOIN students s ON s.user_id = u.id
     LEFT JOIN advisers a ON a.user_id = u.id
@@ -1425,6 +1812,21 @@ router.post('/login', async (req, res) => {
         },
         req,
       });
+      if (user.status === 'PENDING') {
+        return res.status(403).json({
+          code: 'PENDING_APPROVAL',
+          error: 'Your registration and Certificate of Registration (COR) are still pending administrator review. You can sign in once approved.',
+        });
+      }
+      if (user.status === 'REJECTED') {
+        return res.status(403).json({
+          code: 'REGISTRATION_REJECTED',
+          canResubmit: true,
+          email: user.email,
+          rejectionReason: user.cor_rejection_reason || 'Please review your registration details and upload a clear COR image.',
+          error: `Your registration was rejected: ${user.cor_rejection_reason || 'Please upload a clearer COR image and resubmit.'}`,
+        });
+      }
       return res.status(403).json({ error: `This account is ${user.status.toLowerCase()}. Please contact Student Affairs.` });
     }
 
@@ -1535,16 +1937,15 @@ router.put('/:id', requireAuth, async (req, res) => {
 
     const requestedRawRole = isAdminActor && role ? String(role).toUpperCase() : current.role;
     const isDemotingToStudent = isAdminActor && requestedRawRole === 'STUDENT';
-    const normalizedRole = requestedRawRole === 'STUDENT' ? 'OFFICER' : requestedRawRole;
-    const validRole = isAdminActor && ['OFFICER', 'ADVISER', 'ADMIN'].includes(normalizedRole)
-      ? normalizedRole
+    const validRole = isAdminActor && ['STUDENT', 'OFFICER', 'ADVISER', 'ADMIN'].includes(requestedRawRole)
+      ? requestedRawRole
       : current.role;
-    const roleChanged = isAdminActor && Boolean(role) && (isDemotingToStudent || validRole !== current.role);
+    const roleChanged = isAdminActor && Boolean(role) && validRole !== current.role;
 
-    // Map UI status 'INACTIVE' to 'PENDING' if passed, since user_status ENUM is ('ACTIVE', 'SUSPENDED', 'PENDING')
+    // Map UI status 'INACTIVE' to 'PENDING' if passed
     let statusUpper = isAdminActor && status ? String(status).toUpperCase() : current.status;
     if (statusUpper === 'INACTIVE') statusUpper = 'PENDING';
-    const validStatus = isAdminActor && ['ACTIVE', 'SUSPENDED', 'PENDING'].includes(statusUpper) ? statusUpper : current.status;
+    const validStatus = isAdminActor && ['ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED'].includes(statusUpper) ? statusUpper : current.status;
 
     await db.query(
       `UPDATE users
@@ -1682,5 +2083,6 @@ router.put('/:id', requireAuth, async (req, res) => {
 });
 
 router.buildUserProfile = buildUserProfile;
+router.validateCorImagePayload = validateCorImagePayload;
 
 module.exports = router;

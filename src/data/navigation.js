@@ -1,8 +1,15 @@
 export const dashboardByRole = {
+  STUDENT: '/student/dashboard',
   OFFICER: '/officer/dashboard',
   ADVISER: '/adviser/dashboard',
   ADMIN: '/admin/dashboard',
 }
+
+export const studentPages = [
+  { path: 'dashboard', title: 'Student Dashboard', description: 'Your verified student profile, campus events, and organization directory.', to: '/student/dashboard' },
+  { path: 'organizations', title: 'Organizations Directory', description: 'Browse accredited student organizations across WMSU.', to: '/organizations' },
+  { path: 'events', title: 'Campus Events', description: 'Explore upcoming campus events and manage your registrations.', to: '/events' },
+]
 
 export const officerPages = [
   { path: 'dashboard', title: 'Officer Dashboard', description: 'An overview of your organization’s activity and requests.', to: '/officer/dashboard' },
@@ -41,6 +48,12 @@ export const adminPages = [
 ]
 
 export const roleNavigation = {
+  Student: {
+    pages: studentPages,
+    home: '/student/dashboard',
+    notifications: '/events',
+    profile: '/student/dashboard',
+  },
   'Organization Officer': {
     pages: officerPages.filter((page) => page.path !== 'events/create'),
     home: '/officer/dashboard',

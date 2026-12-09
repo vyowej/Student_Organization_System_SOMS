@@ -267,3 +267,7 @@ export function AdviserLayout() {
 export function OfficerLayout() {
   return <PortalLayout role="Organization Officer" />
 }
+
+export function StudentLayout() {
+  return <PortalLayout role="Student" />
+}

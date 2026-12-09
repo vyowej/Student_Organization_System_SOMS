@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Card from '../components/ui/Card.jsx'
 import Input from '../components/ui/Input.jsx'
@@ -45,6 +45,8 @@ function AuthenticationPage({ page }) {
   const {
     login,
     registerStudent,
+    resubmitStudentRegistration,
+    checkEmailAvailability,
     registerTeacher,
     requestPasswordReset,
     sendPasswordResetOtp,
@@ -92,6 +94,11 @@ function AuthenticationPage({ page }) {
   const [resetCompleted, setResetCompleted] = useState(false)
 
   const [registrationStep, setRegistrationStep] = useState(1)
+  const isResubmitMode = searchParams.get('resubmit') === '1'
+  const prefillEmail = searchParams.get('email') || ''
+  const corInputRef = useRef(null)
+  const [pendingSubmitted, setPendingSubmitted] = useState(false)
+  const [loginRejection, setLoginRejection] = useState(null)
   const [form, setForm] = useState({
     title: '',
     lastName: '',
@@ -99,7 +106,7 @@ function AuthenticationPage({ page }) {
     middleName: '',
     studentId: '',
     employeeNumber: '',
-    email: '',
+    email: prefillEmail,
     password: '',
     confirmPassword: '',
     program: '',
@@ -112,6 +119,7 @@ function AuthenticationPage({ page }) {
     committee: 'Programs & Events Committee',
     corFileName: '',
     corFileData: null,
+    corConfirmed: false,
   })
 
   const organizationOptions = useMemo(
@@ -161,10 +169,17 @@ function AuthenticationPage({ page }) {
       return
     }
     setSubmitting(true)
+    setLoginRejection(null)
     const result = await login(trimmedId, password, rememberMe)
     setSubmitting(false)
     if (!result.ok) {
       setError(result.error)
+      if (result.code === 'REGISTRATION_REJECTED') {
+        setLoginRejection({
+          email: result.email || trimmedId,
+          reason: result.rejectionReason || result.error,
+        })
+      }
       return
     }
     await refreshPortalData()
@@ -176,7 +191,13 @@ function AuthenticationPage({ page }) {
   async function handleCorFileChange(event) {
     const file = event.target.files?.[0]
     if (!file) {
-      setForm((current) => ({ ...current, corFileName: '', corFileData: null }))
+      return
+    }
+    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const allowedExtRe = /\.(jpe?g|png|webp)$/i
+    if (!allowedMimeTypes.includes(file.type) && !allowedExtRe.test(file.name)) {
+      setError('COR must be an image file (JPG, JPEG, PNG, or WEBP).')
+      event.target.value = ''
       return
     }
     const check = validateUploadFile(file)
@@ -191,11 +212,22 @@ function AuthenticationPage({ page }) {
         ...current,
         corFileName: file.name,
         corFileData: dataUrl,
+        corConfirmed: false,
       }))
       setError('')
     } catch {
-      setError('Unable to read the selected COR file.')
+      setError('Unable to read the selected COR image.')
     }
+  }
+
+  function handleRemoveCorFile() {
+    if (corInputRef.current) corInputRef.current.value = ''
+    setForm((current) => ({
+      ...current,
+      corFileName: '',
+      corFileData: null,
+      corConfirmed: false,
+    }))
   }
 
   function validateRegistrationStep(step) {
@@ -253,17 +285,23 @@ function AuthenticationPage({ page }) {
       setError('Complete Course / Program, Year Level, and password fields.')
       return false
     }
-    if (!form.corFileName) {
-      setError('Please upload your COR before submitting.')
+    if (!form.corFileName || !form.corFileData) {
+      setError('Please upload an image of your Certificate of Registration (COR) before submitting.')
       return false
     }
-    if (form.password.length < 6) {
-      setError('Use a password with at least 6 characters.')
+    if (!form.corConfirmed) {
+      setError('Please review your COR preview and check the confirmation box before submitting.')
       return false
     }
-    if (form.password !== form.confirmPassword) {
-      setError('The password confirmation does not match.')
-      return false
+    if (!isResubmitMode) {
+      if (form.password.length < 6) {
+        setError('Use a password with at least 6 characters.')
+        return false
+      }
+      if (form.password !== form.confirmPassword) {
+        setError('The password confirmation does not match.')
+        return false
+      }
     }
     return true
   }
@@ -271,7 +309,20 @@ function AuthenticationPage({ page }) {
   async function handleRegister(event) {
     event.preventDefault()
     if (registrationStep === 1) {
-      if (validateRegistrationStep(1)) setRegistrationStep(2)
+      if (!validateRegistrationStep(1)) return
+      if (!isResubmitMode) {
+        setSubmitting(true)
+        const emailCheck = await checkEmailAvailability(form.email.trim())
+        setSubmitting(false)
+        if (!emailCheck?.available) {
+          setError(
+            emailCheck?.error ||
+              'This email address is already registered. Please use another email address or log in to your existing account.',
+          )
+          return
+        }
+      }
+      setRegistrationStep(2)
       return
     }
     if (!validateRegistrationStep(2)) return
@@ -312,7 +363,7 @@ function AuthenticationPage({ page }) {
         p.acronym === form.program ||
         String(p.id) === String(form.programId)
     )
-    const result = await registerStudent({
+    const studentPayload = {
       first_name: form.firstName.trim(),
       middle_name: form.middleName.trim(),
       last_name: form.lastName.trim(),
@@ -327,16 +378,29 @@ function AuthenticationPage({ page }) {
       committee: form.committee,
       cor_file_name: form.corFileName,
       cor_file_data: form.corFileData,
+      cor_confirmed: form.corConfirmed,
       require_cor: true,
-    })
+    }
+    const result = isResubmitMode
+      ? await resubmitStudentRegistration(studentPayload)
+      : await registerStudent(studentPayload)
     setSubmitting(false)
     if (!result.ok) {
       setError(result.error)
       return
     }
+    if (result.pendingApproval) {
+      setPendingSubmitted(true)
+      setSuccess(
+        result.message ||
+          'Registration submitted! Your Certificate of Registration (COR) is now pending administrator verification. You can sign in once approved.',
+      )
+      showToast('Registration submitted for administrator COR verification.', 'success')
+      return
+    }
     await refreshPortalData()
     showToast('Student account created with COR on file.', 'success')
-    navigate(result.user?.organizationId ? '/officer/dashboard' : '/organizations', { replace: true })
+    navigate(resolveUserLandingPath(result.user, dashboardByRole), { replace: true })
   }
 
   async function handleForgotPasswordSubmit(event) {
@@ -511,14 +575,42 @@ function AuthenticationPage({ page }) {
               </label>
               <Link className="auth-forgot-link" to="/forgot-password">Forgot Password?</Link>
             </div>
-            {error && <p className="auth-error" role="alert">{error}</p>}
+            {loginRejection && (
+              <div className="auth-error" role="alert" style={{ display: 'grid', gap: '8px', textAlign: 'left' }}>
+                <strong>Registration Rejected</strong>
+                <span>{loginRejection.reason}</span>
+                <Link
+                  className="button button-secondary button-sm"
+                  to={`/register/student?resubmit=1&email=${encodeURIComponent(loginRejection.email)}`}
+                >
+                  Update Details &amp; Resubmit COR
+                </Link>
+              </div>
+            )}
+            {error && !loginRejection && <p className="auth-error" role="alert">{error}</p>}
             <Button className="auth-submit" disabled={submitting} type="submit">
               {submitting ? 'Signing in...' : 'Login'}
             </Button>
           </form>
         )}
 
-        {page === 'register' && (
+        {page === 'register' && pendingSubmitted && (
+          <div className="auth-form" style={{ display: 'grid', gap: '14px' }}>
+            <div className="auth-success" role="status" style={{ display: 'grid', gap: '6px' }}>
+              <strong>Registration Submitted — Pending Administrator Review</strong>
+              <span>{success}</span>
+            </div>
+            <p style={{ margin: 0, fontSize: '14px', color: 'var(--muted)' }}>
+              An administrator will review your uploaded Certificate of Registration (COR) and activate your Student account. You will not be able to access student features until your COR is approved.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              <Link className="button button-primary" to="/login">Go to Sign In</Link>
+              <Link className="button button-secondary" to="/">Back to Home</Link>
+            </div>
+          </div>
+        )}
+
+        {page === 'register' && !pendingSubmitted && (
           <form className="auth-form auth-register-form" noValidate onSubmit={handleRegister}>
             <div aria-label={`Registration step ${registrationStep} of 2`} className="auth-registration-progress">
               <span aria-current={registrationStep === 1 ? 'step' : undefined} className={registrationStep === 1 ? 'is-current' : 'is-complete'}>
@@ -810,23 +902,85 @@ function AuthenticationPage({ page }) {
 
                 <div className="form-field auth-field-full">
                   <label className="admin-field-label" htmlFor="register-cor-upload">
-                    Certificate of Registration (COR) <span className="required-asterisk">*</span>
+                    Certificate of Registration (COR) Image <span className="required-asterisk">*</span>
                   </label>
                   <input
-                    accept=".pdf,.jpg,.jpeg,.png"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                     className="input"
                     id="register-cor-upload"
                     onChange={handleCorFileChange}
-                    required
+                    ref={corInputRef}
+                    required={!form.corFileData}
+                    style={form.corFileData ? { display: 'none' } : undefined}
                     type="file"
                   />
-                  {form.corFileName ? (
-                    <small className="file-upload-selected">
-                      Attached COR: <strong>{form.corFileName}</strong>
-                    </small>
+                  {form.corFileData ? (
+                    <div
+                      style={{
+                        border: '1px solid var(--border)',
+                        borderRadius: '12px',
+                        padding: '12px',
+                        background: '#faf8f9',
+                        display: 'grid',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <small className="file-upload-selected text-wrap-anywhere" style={{ margin: 0 }}>
+                          Selected COR: <strong>{form.corFileName}</strong>
+                        </small>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                          <Button
+                            onClick={() => corInputRef.current?.click()}
+                            size="sm"
+                            variant="secondary"
+                          >
+                            Replace COR
+                          </Button>
+                          <Button
+                            onClick={handleRemoveCorFile}
+                            size="sm"
+                            variant="danger"
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      </div>
+                      <div
+                        style={{
+                          borderRadius: '10px',
+                          overflow: 'hidden',
+                          border: '1px solid var(--border)',
+                          background: '#ffffff',
+                          maxHeight: '280px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <img
+                          alt="Uploaded Certificate of Registration preview"
+                          src={form.corFileData}
+                          style={{ maxWidth: '100%', maxHeight: '260px', objectFit: 'contain', display: 'block' }}
+                        />
+                      </div>
+                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+                        <input
+                          checked={Boolean(form.corConfirmed)}
+                          onChange={(event) =>
+                            setForm((current) => ({ ...current, corConfirmed: event.target.checked }))
+                          }
+                          style={{ marginTop: '3px', flexShrink: 0 }}
+                          type="checkbox"
+                        />
+                        <span>
+                          I confirm this COR image is mine, is clear and readable, and will be reviewed by an administrator before my account is activated.
+                        </span>
+                      </label>
+                    </div>
                   ) : (
                     <small className="auth-registration-hint">
-                      Required: Upload your current semester COR (PDF, JPG, or PNG).
+                      Required: Upload a clear photo or screenshot of your current semester COR (JPG, PNG, or WEBP, max 5 MB). You will preview and confirm it before submitting.
                     </small>
                   )}
                 </div>

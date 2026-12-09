@@ -28,7 +28,7 @@ import ChangePasswordModal from '../components/auth/ChangePasswordModal.jsx'
 import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 
 const decisionOptions = ['APPROVED', 'RETURNED', 'REJECTED']
-const roleOptions = ['Organization Officer', 'Faculty Adviser', 'Student Affairs Admin']
+const roleOptions = ['Student', 'Organization Officer', 'Faculty Adviser', 'Student Affairs Admin']
 
 function toneFor(status = '') {
   if (['ACTIVE', 'APPROVED', 'ACCREDITED', 'PUBLISHED', 'VERIFIED'].includes(status)) return 'success'
@@ -2898,6 +2898,47 @@ export default function AdminPortalPage() {
   const [publishTarget, setPublishTarget] = useState(null)
   const [saveSettingsOpen, setSaveSettingsOpen] = useState(false)
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
+  const [corReviewTarget, setCorReviewTarget] = useState(null)
+  const [corPreview, setCorPreview] = useState({ loading: false, dataUrl: '', fileName: '', error: '' })
+  const [corRejectionReason, setCorRejectionReason] = useState('')
+  const [corSubmitting, setCorSubmitting] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    if (!corReviewTarget?.id) {
+      setCorPreview({ loading: false, dataUrl: '', fileName: '', error: '' })
+      return undefined
+    }
+    setCorPreview({ loading: true, dataUrl: '', fileName: corReviewTarget.corFileName || '', error: '' })
+    fetch(`/api/users/${corReviewTarget.id}/cor`)
+      .then(async (res) => {
+        const payload = await res.json().catch(() => ({}))
+        if (!active) return
+        if (!res.ok || !payload?.cor_file_data) {
+          setCorPreview({
+            loading: false,
+            dataUrl: '',
+            fileName: payload?.cor_file_name || corReviewTarget.corFileName || '',
+            error: payload?.error || 'COR image is unavailable.',
+          })
+          return
+        }
+        setCorPreview({
+          loading: false,
+          dataUrl: payload.cor_file_data,
+          fileName: payload.cor_file_name || corReviewTarget.corFileName || 'COR',
+          error: '',
+        })
+      })
+      .catch(() => {
+        if (active) {
+          setCorPreview({ loading: false, dataUrl: '', fileName: '', error: 'Network error loading COR preview.' })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [corReviewTarget])
 
   // Clean 1-month interval dropdown states for Analytics
   const [analyticsMonthInterval, setAnalyticsMonthInterval] = useState('ALL_12M')
@@ -3117,8 +3158,10 @@ export default function AdminPortalPage() {
 
   if (pathname.endsWith('/users')) {
     const pendingResetRequests = (data.passwordResetRequests || []).filter((r) => r.status === 'PENDING')
+    const pendingStudents = (data.adminUsers || []).filter(
+      (item) => item.rawRole === 'STUDENT' && ['PENDING', 'REJECTED'].includes(item.status),
+    )
     const rows = data.adminUsers
-      .filter((item) => item.role !== 'Student')
       .filter((item) => roleFilter === 'All' || item.role === roleFilter)
       .filter((item) => matches(item))
 
@@ -3155,10 +3198,70 @@ export default function AdminPortalPage() {
           <FilterSelect
             label="Account status"
             onChange={setStatusFilter}
-            options={['All', 'ACTIVE', 'INACTIVE', 'SUSPENDED']}
+            options={['All', 'ACTIVE', 'PENDING', 'REJECTED', 'SUSPENDED']}
             value={statusFilter}
           />
         </FilterBar>
+        {pendingStudents.length > 0 && (
+          <Card className="admin-section-card" style={{ marginBottom: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '16px' }}>
+                  Pending Student COR Verifications ({pendingStudents.filter((s) => s.status === 'PENDING').length})
+                </h2>
+                <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
+                  Review uploaded Certificates of Registration (COR) before activating student accounts.
+                </p>
+              </div>
+              <Badge tone="warning">COR REVIEW</Badge>
+            </div>
+            <div style={{ display: 'grid', gap: '10px' }}>
+              {pendingStudents.map((student) => (
+                <div
+                  key={student.id}
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-subtle, #faf9f8)',
+                  }}
+                >
+                  <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <strong>{formatDisplayName(student)}</strong>{' '}
+                    <Badge tone={student.status === 'PENDING' ? 'warning' : 'danger'}>
+                      {student.status}
+                    </Badge>
+                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                      {student.email} · ID: {student.studentId || student.userId} · {[student.program, student.yearLevel].filter(Boolean).join(' · ')}
+                    </div>
+                    {student.corRejectionReason && (
+                      <div style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '4px' }}>
+                        Rejection reason: {student.corRejectionReason}
+                      </div>
+                    )}
+                  </div>
+                  <div className="admin-row-actions">
+                    <Button
+                      onClick={() => {
+                        setCorReviewTarget(student)
+                        setCorRejectionReason(student.corRejectionReason || '')
+                      }}
+                      size="sm"
+                      variant="primary"
+                    >
+                      Review COR
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
         {pendingResetRequests.length > 0 && (
           <Card className="admin-section-card" style={{ marginBottom: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
@@ -3336,6 +3439,133 @@ export default function AdminPortalPage() {
         </Card>
 
         <RecordModal item={selected} onClose={() => setSelected(null)} />
+
+        <Modal
+          onClose={() => {
+            if (!corSubmitting) {
+              setCorReviewTarget(null)
+              setCorRejectionReason('')
+            }
+          }}
+          open={Boolean(corReviewTarget)}
+          size="lg"
+          title={corReviewTarget ? `Verify Student COR — ${formatDisplayName(corReviewTarget)}` : 'Verify Student COR'}
+        >
+          {corReviewTarget && (
+            <div style={{ display: 'grid', gap: '16px' }}>
+              <dl className="detail-list">
+                <div>
+                  <dt>Student Name</dt>
+                  <dd>{formatDisplayName(corReviewTarget)}</dd>
+                </div>
+                <div>
+                  <dt>WMSU Email</dt>
+                  <dd className="text-wrap-anywhere">{corReviewTarget.email}</dd>
+                </div>
+                <div>
+                  <dt>Student Number</dt>
+                  <dd className="tabular-nums">{corReviewTarget.studentId || corReviewTarget.userId}</dd>
+                </div>
+                <div>
+                  <dt>Program &amp; Year</dt>
+                  <dd>{[corReviewTarget.programName || corReviewTarget.program, corReviewTarget.yearLevel].filter(Boolean).join(' · ') || '—'}</dd>
+                </div>
+                <div>
+                  <dt>Registration Status</dt>
+                  <dd><Badge tone={corReviewTarget.status === 'PENDING' ? 'warning' : 'danger'}>{corReviewTarget.status}</Badge></dd>
+                </div>
+                <div>
+                  <dt>COR File</dt>
+                  <dd className="text-wrap-anywhere">{corPreview.fileName || corReviewTarget.corFileName || '—'}</dd>
+                </div>
+              </dl>
+
+              <div
+                style={{
+                  border: '1px solid var(--border)',
+                  borderRadius: '12px',
+                  padding: '12px',
+                  background: '#faf8f9',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: '220px',
+                }}
+              >
+                {corPreview.loading ? (
+                  <div aria-busy="true" className="skeleton-card" style={{ width: '100%', minHeight: '220px' }} />
+                ) : corPreview.dataUrl ? (
+                  <img
+                    alt={`COR for ${formatDisplayName(corReviewTarget)}`}
+                    src={corPreview.dataUrl}
+                    style={{ maxWidth: '100%', maxHeight: '420px', objectFit: 'contain', borderRadius: '8px' }}
+                  />
+                ) : (
+                  <p style={{ margin: 0, color: 'var(--danger)' }}>{corPreview.error || 'No COR image available.'}</p>
+                )}
+              </div>
+
+              <label className="form-field" htmlFor="admin-cor-rejection-reason">
+                <span>Rejection Reason (required if rejecting)</span>
+                <textarea
+                  className="input"
+                  id="admin-cor-rejection-reason"
+                  onChange={(event) => setCorRejectionReason(event.target.value)}
+                  placeholder="Explain why the COR was rejected (e.g., blurry photo, wrong semester, mismatched student ID)..."
+                  rows={3}
+                  value={corRejectionReason}
+                />
+              </label>
+
+              <div className="modal-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'flex-end' }}>
+                <Button disabled={corSubmitting} onClick={() => setCorReviewTarget(null)} variant="secondary">
+                  Close
+                </Button>
+                <Button
+                  disabled={corSubmitting}
+                  onClick={async () => {
+                    if (!corRejectionReason.trim()) {
+                      showToast('Enter a rejection reason before rejecting.', 'error')
+                      return
+                    }
+                    setCorSubmitting(true)
+                    const res = await data.verifyStudentRegistration(corReviewTarget.id, 'REJECT', corRejectionReason.trim())
+                    setCorSubmitting(false)
+                    if (!res?.ok) {
+                      showToast(res?.error || 'Unable to reject registration.', 'error')
+                      return
+                    }
+                    showToast(`Rejected registration for ${formatDisplayName(corReviewTarget)}.`, 'info')
+                    setCorReviewTarget(null)
+                    setCorRejectionReason('')
+                  }}
+                  variant="danger"
+                >
+                  Reject Registration
+                </Button>
+                <Button
+                  disabled={corSubmitting}
+                  loading={corSubmitting}
+                  onClick={async () => {
+                    setCorSubmitting(true)
+                    const res = await data.verifyStudentRegistration(corReviewTarget.id, 'APPROVE')
+                    setCorSubmitting(false)
+                    if (!res?.ok) {
+                      showToast(res?.error || 'Unable to approve registration.', 'error')
+                      return
+                    }
+                    showToast(`Approved ${formatDisplayName(corReviewTarget)} as Student.`, 'success')
+                    setCorReviewTarget(null)
+                    setCorRejectionReason('')
+                  }}
+                  variant="primary"
+                >
+                  Approve Registration
+                </Button>
+              </div>
+            </div>
+          )}
+        </Modal>
 
         <PrepareAdviserModal
           departments={data.academicDepartments}

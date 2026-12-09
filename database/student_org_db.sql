@@ -8,7 +8,7 @@
 -- 1. ENUM TYPES (Roles, Statuses, Scopes, and Categories)
 -- ============================================================
 CREATE TYPE user_role              AS ENUM ('STUDENT', 'OFFICER', 'ADVISER', 'ADMIN');
-CREATE TYPE user_status            AS ENUM ('ACTIVE', 'SUSPENDED', 'PENDING');
+CREATE TYPE user_status            AS ENUM ('ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED');
 
 CREATE TYPE org_scope              AS ENUM ('UNIVERSITY', 'COLLEGE', 'DEPARTMENT');
 CREATE TYPE org_type               AS ENUM ('STUDENT_COUNCIL', 'ACADEMIC', 'TECHNOLOGY', 'LEADERSHIP',
@@ -80,8 +80,11 @@ CREATE TABLE students (
     student_number VARCHAR(50) NOT NULL UNIQUE,
     program_id     INTEGER     NOT NULL REFERENCES programs(id),
     year_level     INTEGER     NOT NULL CHECK (year_level BETWEEN 1 AND 6),
-    cor_file_name  VARCHAR(255),
-    cor_file_data  TEXT
+    cor_file_name        VARCHAR(255),
+    cor_file_data        TEXT,
+    cor_rejection_reason TEXT,
+    cor_reviewed_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    cor_reviewed_at      TIMESTAMPTZ
 );
 
 -- Faculty adviser profiles linked 1-to-1 with users and affiliated with a college

@@ -144,7 +144,14 @@ async function applyIncrementalMigrations(client, { verbose = true } = {}) {
     if (verbose) console.log(...args);
   };
 
-  log('[MIGRATE] Ensuring education_level and organization categories types are registered...');
+  log('[MIGRATE] Ensuring education_level, user_status, and student COR verification columns...');
+  await client.query("ALTER TYPE user_status ADD VALUE IF NOT EXISTS 'REJECTED'").catch(() => null);
+  await client.query(`
+    ALTER TABLE students
+      ADD COLUMN IF NOT EXISTS cor_rejection_reason TEXT,
+      ADD COLUMN IF NOT EXISTS cor_reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS cor_reviewed_at TIMESTAMPTZ;
+  `).catch(() => null);
   await client.query(`
     DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'education_level') THEN

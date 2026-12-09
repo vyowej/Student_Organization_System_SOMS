@@ -25,6 +25,10 @@ const AdviserLayout = lazy(() =>
 const OfficerLayout = lazy(() =>
   import('./components/layout/PortalLayout.jsx').then((m) => ({ default: m.OfficerLayout })),
 )
+const StudentLayout = lazy(() =>
+  import('./components/layout/PortalLayout.jsx').then((m) => ({ default: m.StudentLayout })),
+)
+const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage.jsx'))
 const EventDetailsPage = lazy(() => import('./pages/EventDetailsPage.jsx'))
 const StudentOrganizationDetailsPage = lazy(() => import('./pages/StudentOrganizationDetailsPage.jsx'))
 const AdminPortalPage = lazy(() => import('./pages/AdminPortalPages.jsx'))
@@ -52,6 +56,7 @@ const OfficerSettingsPage = lazy(() => import('./pages/OfficerSettingsPage.jsx')
 
 const pageTitles = {
   '/': 'Student Organization Management System',
+  '/student/dashboard': 'Student Dashboard',
   '/organizations': 'Organizations Directory',
   '/events': 'Campus Events',
   '/login': 'Sign In',
@@ -131,11 +136,13 @@ function RoleRedirect({ target = 'dashboard' }) {
   const mapByRole = {
     dashboard: dashboardByRole,
     notifications: {
+      STUDENT: '/events',
       OFFICER: '/officer/announcements',
       ADVISER: '/adviser/approvals',
       ADMIN: '/admin/approvals',
     },
     profile: {
+      STUDENT: '/student/dashboard',
       OFFICER: '/officer/organization',
       ADVISER: '/adviser/organizations',
       ADMIN: '/admin/settings',
@@ -184,9 +191,16 @@ function App() {
                 <Route path="student/notifications" element={<RoleRedirect target="notifications" />} />
                 <Route path="student/profile" element={<RoleRedirect target="profile" />} />
                 <Route path="student/my-organizations" element={<Navigate to="/organizations" replace />} />
-                <Route path="student/*" element={<Navigate to="/organizations" replace />} />
-
                 <Route path="*" element={<NotFoundPage />} />
+              </Route>
+
+              {/* Verified Student portal routes */}
+              <Route element={<RequireRole role="STUDENT" />}>
+                <Route path="student" element={<StudentLayout />}>
+                  <Route index element={<Navigate to="dashboard" replace />} />
+                  <Route path="dashboard" element={<StudentDashboardPage />} />
+                  <Route path="*" element={<PortalNotFoundPage home="/student/dashboard" portalLabel="Student Dashboard" />} />
+                </Route>
               </Route>
 
               {/* Organization Officer portal routes */}
