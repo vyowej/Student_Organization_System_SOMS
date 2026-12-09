@@ -102,7 +102,7 @@ router.get('/:id/file', requireAuth, async (req, res) => {
 });
 
 // GET /api/documents — List all documents with optional organization_id, type, and status filters
-router.get('/', async (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   try {
     const { organization_id, type, status } = req.query;
     let queryText = `${DOCUMENT_SELECT_QUERY} WHERE 1=1`;
@@ -135,7 +135,7 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/documents/org/:organization_id — List documents for an organization with optional type/status filters
-router.get('/org/:organization_id', async (req, res) => {
+router.get('/org/:organization_id', requireAuth, async (req, res) => {
   try {
     const organizationId = resolvePositiveInt(req.params.organization_id);
     if (!organizationId) {

@@ -483,7 +483,8 @@ export default function OfficerMembersPage() {
           className="officer-member-table-wrap using-datatables"
           key={filteredMembers.length + '-' + filteredMembers.map((m) => `${m.id}-${m.position}-${m.committee}`).join('-').slice(0, 80)}
         >
-          <table className="officer-member-table" ref={tableRef}>
+          {filteredMembers.length > 0 ? (
+            <table className="officer-member-table" ref={tableRef}>
             <thead>
               <tr>
                 <th className="cell-sticky cell-sticky-1">Officer</th>
@@ -563,7 +564,7 @@ export default function OfficerMembersPage() {
               })}
             </tbody>
           </table>
-          {filteredMembers.length === 0 && (
+          ) : (
             <p className="officer-inline-empty officer-member-empty">
               No officers match those search and filter settings.
             </p>

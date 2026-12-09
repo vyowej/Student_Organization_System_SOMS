@@ -55,6 +55,7 @@ export default function QrScannerModal({ open, onClose, onScan, eventTitle }) {
           { fps: 10, qrbox: { width: 220, height: 220 } },
           (decodedText) => {
             if (!cancelled && decodedText) {
+              cancelled = true
               stopScanner(instance).then(() => {
                 onScanRef.current?.(decodedText)
               })

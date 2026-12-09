@@ -142,11 +142,11 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
   const [selectedLog, setSelectedLog] = useState(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [copiedPayload, setCopiedPayload] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
 
   // KPI Metrics Calculation
   const metrics = useMemo(() => {
     const total = logs.length
-    const now = Date.now()
     const oneDayMs = 24 * 60 * 60 * 1000
 
     let todayCount = 0
@@ -155,7 +155,7 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
 
     logs.forEach((item) => {
       if (item.actor) uniqueActors.add(item.actor)
-      if (item.createdAt && now - new Date(item.createdAt).getTime() <= oneDayMs) {
+      if (item.createdAt && nowMs - new Date(item.createdAt).getTime() <= oneDayMs) {
         todayCount += 1
       }
       const act = String(item.action).toUpperCase()
@@ -177,7 +177,7 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
       decisionsCount,
       uniqueActorsCount: uniqueActors.size,
     }
-  }, [logs])
+  }, [logs, nowMs])
 
   // Extract distinct dynamic options
   const actionOptions = useMemo(() => {
@@ -198,7 +198,7 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
   // Filtered rows
   const filteredLogs = useMemo(() => {
     const query = search.trim().toLowerCase()
-    const now = Date.now()
+    const now = nowMs
 
     return logs
       .filter((item) => {
@@ -250,7 +250,7 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
         const idB = Number(b.id) || 0
         return idB - idA
       })
-  }, [logs, search, entityFilter, actionFilter, roleFilter, periodFilter])
+  }, [logs, search, entityFilter, actionFilter, roleFilter, periodFilter, nowMs])
 
   // Refresh handler
   const handleRefresh = useCallback(async () => {
@@ -258,6 +258,7 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
     setIsRefreshing(true)
     try {
       await onRefresh()
+      setNowMs(Date.now())
       showToast('Audit logs refreshed live from system records', 'success')
     } catch {
       showToast('Could not refresh logs at this time', 'danger')

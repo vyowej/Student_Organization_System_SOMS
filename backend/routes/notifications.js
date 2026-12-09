@@ -15,8 +15,8 @@ const { requireAuth, requireAdmin } = require('../auth');
  * synchronized into the user's notifications.
  */
 async function syncUserNotifications(userId) {
-  if (!userId || !Number.isFinite(Number(userId))) return;
-  const uid = Number(userId);
+  const uid = resolvePositiveInt(userId);
+  if (!uid) return;
 
   try {
     const userRes = await db.query(
@@ -56,8 +56,8 @@ async function syncUserNotifications(userId) {
       const preview = a.content.length > 120 ? `${a.content.slice(0, 120)}...` : a.content;
       const message = `${a.org_name}: "${preview}"`;
       const notifExists = await db.query(
-        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) LIMIT 1',
-        [uid, 'ANNOUNCEMENT', title]
+        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) AND message = $4 LIMIT 1',
+        [uid, 'ANNOUNCEMENT', title, message]
       );
       if (notifExists.rows.length === 0) {
         await db.query(
@@ -91,8 +91,8 @@ async function syncUserNotifications(userId) {
         : 'Upcoming';
       const message = `${ev.org_name} published a new event: "${ev.title}" on ${startDate}. Registration is now open!`;
       const notifExists = await db.query(
-        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) LIMIT 1',
-        [uid, 'EVENT', title]
+        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) AND message = $4 LIMIT 1',
+        [uid, 'EVENT', title, message]
       );
       if (notifExists.rows.length === 0) {
         await db.query(
@@ -258,7 +258,7 @@ router.post('/', requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'title and message are required' });
     }
 
-    let resolvedUserId = user_id && Number.isFinite(Number(user_id)) ? Number(user_id) : null;
+    let resolvedUserId = resolvePositiveInt(user_id);
     if (!resolvedUserId && role) {
       const roleLookup = await db.query('SELECT id FROM users WHERE role = $1 ORDER BY id ASC LIMIT 1', [String(role).toUpperCase()]);
       if (roleLookup.rows.length > 0) resolvedUserId = roleLookup.rows[0].id;

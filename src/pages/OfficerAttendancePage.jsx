@@ -65,13 +65,16 @@ export default function OfficerAttendancePage() {
   // Fetch or generate event session code whenever selected event changes
   useEffect(() => {
     let mounted = true
-    if (activeEventId && getEventAttendanceCode) {
-      getEventAttendanceCode(activeEventId).then((data) => {
-        if (mounted && data) {
-          setSessionCodeData(data)
-        }
-      })
+    if (!activeEventId || !getEventAttendanceCode) {
+      setSessionCodeData(null)
+      return undefined
     }
+    setSessionCodeData(null)
+    getEventAttendanceCode(activeEventId).then((data) => {
+      if (mounted) {
+        setSessionCodeData(data || null)
+      }
+    })
     return () => {
       mounted = false
     }

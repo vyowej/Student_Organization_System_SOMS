@@ -347,6 +347,7 @@ function normalizeRegistration(row) {
   const attendanceStatus = row.attendance_id || row.status === 'ATTENDED'
     ? (row.attendance_status === 'LATE' ? 'ATTENDED' : row.attendance_status || 'ATTENDED')
     : 'PENDING'
+  const rawMethod = row.checkin_method || row.method || row.checkInMethod || null
 
   return {
     id: `REG-${regId}`,
@@ -364,6 +365,8 @@ function normalizeRegistration(row) {
     lastName: row.last_name || '',
     suffix: row.suffix || '',
     status: row.status || 'REGISTERED',
+    method: rawMethod,
+    checkInMethod: rawMethod,
     registrationDate: formatDisplayDate(row.registered_at),
     registeredAt: row.registered_at,
     attendanceStatus,
@@ -1216,8 +1219,9 @@ export function PortalDataProvider({ children }) {
           userId = created.id || created.userId || null
         } else {
           const regErr = await regRes.json().catch(() => ({}))
-          if (!String(regErr.error || '').toLowerCase().includes('already exists')) {
-            return { ok: false, error: regErr.error || 'Unable to verify applicant details.' }
+          return {
+            ok: false,
+            error: regErr.error || 'Unable to verify applicant details. If you already have an account, please sign in first.',
           }
         }
       } catch (err) {
@@ -1630,7 +1634,7 @@ export function PortalDataProvider({ children }) {
       : '08:00'
     const cleanEndTime = eventPayload.endTime && /^\d{2}:\d{2}/.test(eventPayload.endTime)
       ? eventPayload.endTime.slice(0, 5)
-      : (cleanStartTime || '17:00')
+      : '23:59'
 
     const startDateObj = new Date(`${baseLocalDate}T${cleanStartTime}:00`)
     const endDateObj = new Date(`${baseLocalDate}T${cleanEndTime}:00`)

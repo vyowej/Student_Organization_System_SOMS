@@ -587,7 +587,7 @@ const APPLICATION_SELECT_QUERY = `
 `;
 
 // GET /api/members/applications — List all applications (for Admin, Officer, or Student)
-router.get('/applications', async (req, res) => {
+router.get('/applications', requireAuth, async (req, res) => {
   try {
     const { status, student_id, organization_id } = req.query;
     let queryText = `${APPLICATION_SELECT_QUERY} WHERE 1=1`;
@@ -622,7 +622,7 @@ router.get('/applications', async (req, res) => {
 });
 
 // GET /api/members/applications/org/:organization_id — List membership applications for an organization
-router.get('/applications/org/:organization_id', async (req, res) => {
+router.get('/applications/org/:organization_id', requireAuth, async (req, res) => {
   try {
     const organizationId = resolvePositiveInt(req.params.organization_id);
     if (!organizationId) {

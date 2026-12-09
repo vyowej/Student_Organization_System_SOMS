@@ -852,8 +852,8 @@ router.put('/:id', async (req, res) => {
       req.body.eligibility_notes !== undefined;
 
     const profileChanged =
-      (name !== undefined && name.trim() !== current.name) ||
-      (acronym !== undefined && (acronym ? acronym.trim() : null) !== current.acronym) ||
+      (typeof name === 'string' && name.trim() !== current.name) ||
+      (acronym !== undefined && (typeof acronym === 'string' && acronym.trim() ? acronym.trim() : null) !== current.acronym) ||
       (description !== undefined && description !== current.description) ||
       (mission !== undefined && mission !== current.mission) ||
       (vision !== undefined && vision !== current.vision) ||

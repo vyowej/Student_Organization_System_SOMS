@@ -51,9 +51,10 @@ function parseYearLevelNumber(value) {
  * programs yet, creates the college/department/program entry so student
  * registration links cleanly to `programs` in student_org_db.sql.
  */
-async function resolveOrEnsureProgramId(programIdInput, programLabelInput) {
-  if (programIdInput && Number.isFinite(Number(programIdInput))) {
-    const check = await db.query('SELECT id FROM programs WHERE id = $1', [Number(programIdInput)]);
+async function resolveOrEnsureProgramId(programIdInput, programLabelInput, queryable = db) {
+  const safeProgId = resolvePositiveInt(programIdInput);
+  if (safeProgId) {
+    const check = await queryable.query('SELECT id FROM programs WHERE id = $1', [safeProgId]);
     if (check.rows.length > 0) return check.rows[0].id;
   }
 
@@ -61,25 +62,25 @@ async function resolveOrEnsureProgramId(programIdInput, programLabelInput) {
   if (label) {
     const parenMatch = label.match(/\(([^)]+)\)\s*$/);
     const extractedCode = parenMatch ? parenMatch[1].trim() : label.split('—')[0].trim();
-    const found = await db.query(
+    const found = await queryable.query(
       'SELECT id FROM programs WHERE lower(acronym) = lower($1) OR lower(name) = lower($1) OR lower(acronym) = lower($2) LIMIT 1',
       [label, extractedCode]
     );
     if (found.rows.length > 0) return found.rows[0].id;
   }
 
-  const existingAny = await db.query('SELECT id FROM programs ORDER BY id ASC LIMIT 1');
+  const existingAny = await queryable.query('SELECT id FROM programs ORDER BY id ASC LIMIT 1');
   if (existingAny.rows.length > 0 && !label) {
     return existingAny.rows[0].id;
   }
 
   // Ensure a parent college & department exist for this program acronym/name
   let collegeId;
-  const colRes = await db.query('SELECT id FROM colleges ORDER BY id ASC LIMIT 1');
+  const colRes = await queryable.query('SELECT id FROM colleges ORDER BY id ASC LIMIT 1');
   if (colRes.rows.length > 0) {
     collegeId = colRes.rows[0].id;
   } else {
-    const newCol = await db.query(
+    const newCol = await queryable.query(
       `INSERT INTO colleges (name, acronym)
        VALUES ('College of Computing Studies', 'CCS')
        ON CONFLICT (acronym) DO UPDATE SET name = EXCLUDED.name
@@ -89,11 +90,11 @@ async function resolveOrEnsureProgramId(programIdInput, programLabelInput) {
   }
 
   let deptId;
-  const deptRes = await db.query('SELECT id FROM departments WHERE college_id = $1 ORDER BY id ASC LIMIT 1', [collegeId]);
+  const deptRes = await queryable.query('SELECT id FROM departments WHERE college_id = $1 ORDER BY id ASC LIMIT 1', [collegeId]);
   if (deptRes.rows.length > 0) {
     deptId = deptRes.rows[0].id;
   } else {
-    const newDept = await db.query(
+    const newDept = await queryable.query(
       `INSERT INTO departments (college_id, name, acronym)
        VALUES ($1, 'Department of Computer Science', 'DCS')
        ON CONFLICT (college_id, name) DO UPDATE SET acronym = EXCLUDED.acronym
@@ -105,7 +106,7 @@ async function resolveOrEnsureProgramId(programIdInput, programLabelInput) {
 
   const acronym = label.length <= 20 ? label.toUpperCase() : label.slice(0, 20).toUpperCase();
   const progName = label.length <= 10 ? `Bachelor of Science in ${acronym}` : label;
-  const createdProg = await db.query(
+  const createdProg = await queryable.query(
     `INSERT INTO programs (department_id, name, acronym)
      VALUES ($1, $2, $3)
      ON CONFLICT (acronym) DO UPDATE SET name = EXCLUDED.name
@@ -1159,9 +1160,7 @@ router.post('/register', async (req, res) => {
       }
     }
 
-    // resolve program & college outside tx where safe, or inside tx for atomicity
     const needsStudentRecord = userRole !== 'ADVISER' && (Boolean(stdNumber) || userRole === 'STUDENT' || userRole === 'OFFICER');
-    const progId = needsStudentRecord ? await resolveOrEnsureProgramId(program_id, program) : null;
     const password_hash = await bcrypt.hash(password, 10);
 
     let resolvedCollegeId = resolvePositiveInt(college_id || collegeId);
@@ -1175,6 +1174,8 @@ router.post('/register', async (req, res) => {
     let assignedAdviserOrgName = null;
 
     await client.query('BEGIN');
+
+    const progId = needsStudentRecord ? await resolveOrEnsureProgramId(program_id, program, client) : null;
 
     const userRes = await client.query(
       `INSERT INTO users (email, password_hash, first_name, middle_name, last_name, suffix, role, status)
@@ -1208,6 +1209,16 @@ router.post('/register', async (req, res) => {
           const rawPos = String(position || 'OTHER_OFFICER').trim().toUpperCase().replace(/[\s.-]+/g, '_');
           const resolvedPos = rawPos === 'PIO' ? 'PRO' : (validPos.includes(rawPos) ? rawPos : 'OTHER_OFFICER');
           const resolvedCustomTitle = (custom_title || customTitle || '').trim() || (resolvedPos === 'OTHER_OFFICER' && position && !validPos.includes(rawPos) ? String(position).trim() : null);
+          const SINGLE_SEAT_ROLES = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO'];
+          if (SINGLE_SEAT_ROLES.includes(resolvedPos)) {
+            await client.query(
+              `UPDATE organization_members
+                  SET position = 'MEMBER'::member_position,
+                      custom_title = NULL
+                WHERE organization_id = $1 AND position = $2::member_position AND status = 'ACTIVE' AND student_id != $3`,
+              [preTargetOrgId, resolvedPos, studentDbId]
+            );
+          }
           await client.query(
             `INSERT INTO organization_members (organization_id, student_id, position, custom_title, committee, status)
              VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
@@ -1522,11 +1533,13 @@ router.put('/:id', requireAuth, async (req, res) => {
     }
     const current = existingRes.rows[0];
 
-    const roleUpper = isAdminActor && role ? String(role).toUpperCase() : current.role;
-    const normalizedRole = roleUpper === 'STUDENT' ? 'OFFICER' : roleUpper;
+    const requestedRawRole = isAdminActor && role ? String(role).toUpperCase() : current.role;
+    const isDemotingToStudent = isAdminActor && requestedRawRole === 'STUDENT';
+    const normalizedRole = requestedRawRole === 'STUDENT' ? 'OFFICER' : requestedRawRole;
     const validRole = isAdminActor && ['OFFICER', 'ADVISER', 'ADMIN'].includes(normalizedRole)
       ? normalizedRole
       : current.role;
+    const roleChanged = isAdminActor && Boolean(role) && (isDemotingToStudent || validRole !== current.role);
 
     // Map UI status 'INACTIVE' to 'PENDING' if passed, since user_status ENUM is ('ACTIVE', 'SUSPENDED', 'PENDING')
     let statusUpper = isAdminActor && status ? String(status).toUpperCase() : current.status;
@@ -1555,33 +1568,8 @@ router.put('/:id', requireAuth, async (req, res) => {
       ]
     );
 
-    // Sync organization_members position and status with role changes
-    if (validRole === 'OFFICER') {
-      const studentRes = await db.query('SELECT id FROM students WHERE user_id = $1', [id]);
-      if (studentRes.rows.length > 0) {
-        const studentId = studentRes.rows[0].id;
-        const orgMem = await db.query(
-          'SELECT id, organization_id, position, status FROM organization_members WHERE student_id = $1 ORDER BY id DESC LIMIT 1',
-          [studentId]
-        );
-        if (orgMem.rows.length > 0) {
-          const targetMem = orgMem.rows[0];
-          const hasPres = await db.query(
-            "SELECT id FROM organization_members WHERE organization_id = $1 AND position = 'PRESIDENT' AND status = 'ACTIVE' AND id != $2",
-            [targetMem.organization_id, targetMem.id]
-          );
-          const defaultPos = hasPres.rows.length > 0 ? 'VICE_PRESIDENT' : 'PRESIDENT';
-          await db.query(
-            `UPDATE organization_members
-                SET status = 'ACTIVE'::member_status,
-                    left_at = NULL,
-                    position = CASE WHEN position = 'MEMBER' THEN $2::member_position ELSE position END
-              WHERE id = $1`,
-            [targetMem.id, defaultPos]
-          );
-        }
-      }
-    } else if (validRole === 'STUDENT') {
+    // Sync organization_members position and status only when an admin explicitly changes the user's role
+    if (roleChanged && isDemotingToStudent) {
       const studentRes = await db.query('SELECT id FROM students WHERE user_id = $1', [id]);
       if (studentRes.rows.length > 0) {
         const studentId = studentRes.rows[0].id;
@@ -1595,6 +1583,25 @@ router.put('/:id', requireAuth, async (req, res) => {
           "UPDATE organization_applications SET status = 'CANCELLED'::application_status WHERE applicant_id = $1 AND status = 'APPROVED'",
           [studentId]
         );
+      }
+    } else if (roleChanged && validRole === 'OFFICER') {
+      const studentRes = await db.query('SELECT id FROM students WHERE user_id = $1', [id]);
+      if (studentRes.rows.length > 0) {
+        const studentId = studentRes.rows[0].id;
+        const orgMem = await db.query(
+          'SELECT id, organization_id, position, status FROM organization_members WHERE student_id = $1 ORDER BY id DESC LIMIT 1',
+          [studentId]
+        );
+        if (orgMem.rows.length > 0) {
+          const targetMem = orgMem.rows[0];
+          await db.query(
+            `UPDATE organization_members
+                SET status = 'ACTIVE'::member_status,
+                    left_at = NULL
+              WHERE id = $1`,
+            [targetMem.id]
+          );
+        }
       }
     }
 

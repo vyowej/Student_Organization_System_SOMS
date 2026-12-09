@@ -98,6 +98,7 @@ export default function OfficerAnnouncementsPage() {
       title: form.title,
       content: form.content,
       status,
+      isPinned: Boolean(editingAnnouncement?.isPinned),
     })
     if (!saved) {
       setFormError('The announcement could not be saved. Verify your officer access and try again.')

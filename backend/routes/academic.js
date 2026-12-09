@@ -120,7 +120,7 @@ router.delete('/colleges/:id', requireAdmin, async (req, res) => {
     if (err.code === '23503') {
       return res.status(409).json({ error: 'Cannot delete college while departments or organizations reference it.' });
     }
-    res.status(400).json({ error: 'Cannot delete college while departments or organizations reference it.' });
+    res.status(500).json({ error: 'Server error' });
   }
 });
 
@@ -211,7 +211,7 @@ router.delete('/departments/:id', requireAdmin, async (req, res) => {
     if (err.code === '23503') {
       return res.status(409).json({ error: 'Cannot delete department while programs or organizations reference it.' });
     }
-    res.status(400).json({ error: 'Cannot delete department while programs or organizations reference it.' });
+    res.status(500).json({ error: 'Server error' });
   }
 });
 
@@ -308,7 +308,7 @@ router.delete('/programs/:id', requireAdmin, async (req, res) => {
     if (err.code === '23503') {
       return res.status(409).json({ error: 'Cannot delete program while students reference it.' });
     }
-    res.status(400).json({ error: 'Cannot delete program while students reference it.' });
+    res.status(500).json({ error: 'Server error' });
   }
 });
 

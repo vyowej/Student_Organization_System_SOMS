@@ -97,6 +97,10 @@ router.post('/', requireAdmin, async (req, res) => {
       req,
     });
 
+    if (!logRecord?.id) {
+      return res.status(500).json({ error: 'Failed to record audit log entry.' });
+    }
+
     const fullLog = await db.query(
       `SELECT al.*,
               u.email,

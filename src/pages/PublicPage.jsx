@@ -1118,6 +1118,6 @@ function AuthenticationPage({ page }) {
 }
 
 export default function PublicPage({ page }) {
-  if (page !== 'home') return <AuthenticationPage page={page} />
+  if (page !== 'home') return <AuthenticationPage key={page} page={page} />
   return <LandingPage />
 }

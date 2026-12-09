@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
@@ -78,6 +78,27 @@ export default function OfficerEventFormPage() {
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false)
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false)
   const { showToast } = useToast()
+
+  const hydratedEditIdRef = useRef(existing ? String(existing.id) : null)
+  useEffect(() => {
+    if (!editId || !existing) return
+    if (hydratedEditIdRef.current === String(existing.id)) return
+    hydratedEditIdRef.current = String(existing.id)
+
+    const loadedTimes = existing.time?.split('–').map((value) => value.trim()) ?? []
+    setTitle(existing.title ?? '')
+    setDate(toDateInputValue(existing.startDatetime || existing.date))
+    setLocation(existing.location ?? '')
+    setDescription(existing.description ?? '')
+    setCapacity(existing.capacity !== undefined && existing.capacity !== null ? String(existing.capacity) : '')
+    setCategory(existing.category ?? 'Academic')
+    setStartTime(toTimeInputValue(existing.startTime ?? loadedTimes[0]))
+    setEndTime(toTimeInputValue(existing.endTime ?? loadedTimes[1]))
+    setTargetAudience(existing.targetAudience ?? '')
+    setRegistrationDeadline(toDateInputValue(existing.registrationDeadline))
+    setBudget(existing.budget ?? '')
+    setComplianceFileName(existing.complianceFileName || existing.supportingDocuments?.[0] || '')
+  }, [editId, existing])
   const navigate = useNavigate()
 
   async function handleComplianceFileChange(event) {

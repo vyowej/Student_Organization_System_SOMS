@@ -15,10 +15,12 @@ import SearchBar from '../components/ui/SearchBar.jsx'
 import { usePortalData } from '../context/usePortalData.js'
 import { organizationCategories, studentOrganizations } from '../data/studentEvents.js'
 
+const EMPTY_ORGANIZATIONS = []
+
 export default function StudentOrganizationsPage() {
   const outletContext = useOutletContext() || {}
   const portalData = usePortalData()
-  const adminOrganizations = outletContext.adminOrganizations || portalData?.adminOrganizations || []
+  const adminOrganizations = outletContext.adminOrganizations || portalData?.adminOrganizations || EMPTY_ORGANIZATIONS
   const adminSettings = outletContext.adminSettings || portalData?.adminSettings || null
 
   const [searchParams] = useSearchParams()

@@ -6,6 +6,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { resolvePositiveInt } = require('../utils');
 const {
   notifyUser,
   notifyAdvisersForOrg,
@@ -17,8 +18,8 @@ const {
 } = require('../officerPermissions');
 
 async function resolveUserId(rawUserId) {
-  if (!rawUserId || !Number.isFinite(Number(rawUserId))) return null;
-  const uid = Number(rawUserId);
+  const uid = resolvePositiveInt(rawUserId);
+  if (!uid) return null;
   const res = await db.query('SELECT id FROM users WHERE id = $1 LIMIT 1', [uid]);
   return res.rows.length > 0 ? res.rows[0].id : null;
 }
@@ -178,8 +179,8 @@ router.post('/', async (req, res) => {
        RETURNING *`,
       [
         organization_id,
-        title.trim(),
-        content.trim(),
+        String(title || '').trim(),
+        String(content || '').trim(),
         validUserId,
         resolvedStatus,
         Boolean(is_pinned),

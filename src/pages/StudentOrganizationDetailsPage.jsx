@@ -114,6 +114,16 @@ export default function StudentOrganizationDetailsPage() {
   const membership = getMembershipForOrganization ? getMembershipForOrganization(id) : null
   const status = membership?.status ?? 'NOT_MEMBER'
 
+  if (!organization && portalData?.loading) {
+    return (
+      <div className="student-page">
+        <div className="page-loading-state" style={{ minHeight: '50vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          Loading organization details...
+        </div>
+      </div>
+    )
+  }
+
   if (!organization) {
     return (
       <div className="student-page">
