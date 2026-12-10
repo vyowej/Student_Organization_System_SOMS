@@ -169,41 +169,69 @@ async function resolveStrictAcademicProfile(input = {}, queryable = db) {
 }
 
 /**
- * Checks whether a student profile is eligible to be directly enrolled into
- * `org` at `position` (MEMBER or Officer rank).
+ * Loads a student's canonical academic profile (college, department, program level, year level)
+ * from the database for eligibility checks. Returns null if the student has no valid hierarchy.
  */
-function checkDirectEnrollmentEligibility(org, studentProfile, position = 'MEMBER') {
+async function loadStudentAcademicProfile(studentId, queryable = db) {
+  const safeStudentId = resolvePositiveInt(studentId);
+  if (!safeStudentId) return null;
+
+  const res = await queryable.query(
+    `SELECT s.year_level, p.level AS program_level, d.id AS department_id, c.id AS college_id
+       FROM students s
+       JOIN programs p ON p.id = s.program_id
+       JOIN departments d ON d.id = p.department_id
+       JOIN colleges c ON c.id = d.college_id
+      WHERE s.id = $1
+      LIMIT 1`,
+    [safeStudentId]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+
+  return {
+    collegeId: row.college_id ? Number(row.college_id) : null,
+    departmentId: row.department_id ? Number(row.department_id) : null,
+    programLevel: row.program_level ? String(row.program_level).toUpperCase() : 'UNDERGRADUATE',
+    yearLevel: row.year_level !== null && row.year_level !== undefined ? Number(row.year_level) : null,
+  };
+}
+
+/**
+ * Validates whether a student's academic profile (college, department, program level, year level)
+ * satisfies an organization's scope (UNIVERSITY, COLLEGE, DEPARTMENT) and academic eligibility rules.
+ *
+ * Fail-closed: COLLEGE orgs require a matching college_id; DEPARTMENT orgs require matching
+ * college_id and department_id; UNIVERSITY orgs allow students from any college/department.
+ */
+function checkOrganizationAcademicEligibility(org, studentProfile) {
   if (!org) {
     return { ok: false, error: 'Organization not found.' };
   }
-  if (String(org.status || '').toUpperCase() !== 'ACTIVE') {
-    return { ok: false, error: 'Cannot enroll students into an inactive organization.' };
-  }
-
-  const membershipType = String(org.membership_type || 'WIDE').toUpperCase();
-  const pos = String(position || 'MEMBER').toUpperCase();
-  if (membershipType === 'OFFICER_ONLY' && pos === 'MEMBER') {
+  if (!studentProfile) {
     return {
       ok: false,
-      error: 'This is an Officer-Accepting-Only organization. Assign an officer position (Ranks 1–7) instead of Regular Member.',
+      error: 'Student academic profile (college, department, program, year level) is required to verify eligibility.',
     };
   }
 
-  if (!studentProfile) {
-    return { ok: false, error: 'Student academic profile (college, department, program, year level) is required.' };
-  }
-
   const scope = String(org.scope || 'UNIVERSITY').toUpperCase();
-  if ((scope === 'COLLEGE' || scope === 'DEPARTMENT') && org.college_id) {
-    if (Number(studentProfile.collegeId) !== Number(org.college_id)) {
+
+  if (scope === 'COLLEGE' || scope === 'DEPARTMENT') {
+    const requiredCollegeId = org.college_id ? Number(org.college_id) : null;
+    const studentCollegeId = studentProfile.collegeId ? Number(studentProfile.collegeId) : null;
+    if (!requiredCollegeId || !studentCollegeId || studentCollegeId !== requiredCollegeId) {
       return {
         ok: false,
         error: `Eligibility mismatch: "${org.name}" is restricted to its designated college${org.college_name ? ` (${org.college_name})` : ''}.`,
       };
     }
   }
-  if (scope === 'DEPARTMENT' && org.department_id) {
-    if (Number(studentProfile.departmentId) !== Number(org.department_id)) {
+
+  if (scope === 'DEPARTMENT') {
+    const requiredDeptId = org.department_id ? Number(org.department_id) : null;
+    const studentDeptId = studentProfile.departmentId ? Number(studentProfile.departmentId) : null;
+    if (!requiredDeptId || !studentDeptId || studentDeptId !== requiredDeptId) {
       return {
         ok: false,
         error: `Eligibility mismatch: "${org.name}" is restricted to its designated department${org.department_name ? ` (${org.department_name})` : ''}.`,
@@ -237,10 +265,36 @@ function checkDirectEnrollmentEligibility(org, studentProfile, position = 'MEMBE
   return { ok: true };
 }
 
+/**
+ * Checks whether a student profile is eligible to be directly enrolled into
+ * `org` at `position` (MEMBER or Officer rank).
+ */
+function checkDirectEnrollmentEligibility(org, studentProfile, position = 'MEMBER') {
+  if (!org) {
+    return { ok: false, error: 'Organization not found.' };
+  }
+  if (String(org.status || '').toUpperCase() !== 'ACTIVE') {
+    return { ok: false, error: 'Cannot enroll students into an inactive organization.' };
+  }
+
+  const membershipType = String(org.membership_type || 'WIDE').toUpperCase();
+  const pos = String(position || 'MEMBER').toUpperCase();
+  if (membershipType === 'OFFICER_ONLY' && pos === 'MEMBER') {
+    return {
+      ok: false,
+      error: 'This is an Officer-Accepting-Only organization. Assign an officer position (Ranks 1–7) instead of Regular Member.',
+    };
+  }
+
+  return checkOrganizationAcademicEligibility(org, studentProfile);
+}
+
 module.exports = {
   WMSU_EMAIL_RE,
   isWmsuEmail,
   parseStrictYearLevel,
   resolveStrictAcademicProfile,
+  loadStudentAcademicProfile,
+  checkOrganizationAcademicEligibility,
   checkDirectEnrollmentEligibility,
 };

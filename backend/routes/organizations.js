@@ -20,6 +20,10 @@ const {
   requireOfficerPermission,
 } = require('../officerPermissions');
 const { requireAuth, requireAdmin, requireAdviserOrAdmin } = require('../auth');
+const {
+  loadStudentAcademicProfile,
+  checkOrganizationAcademicEligibility,
+} = require('../memberEligibility');
 
 const VALID_ORG_TYPES = [
   'STUDENT_COUNCIL',
@@ -284,7 +288,37 @@ const ORG_SELECT_QUERY = `
 // GET /api/organizations — Fetch organizations with college, department, and current adviser metadata
 router.get('/', async (req, res) => {
   try {
-    const { status, all, scope, org_type, membership_type, college_id, department_id } = req.query;
+    const {
+      status,
+      all,
+      scope,
+      org_type,
+      membership_type,
+      college_id,
+      department_id,
+      eligible_only,
+      eligibleOnly,
+    } = req.query;
+    const filterEligibleOnly = String(eligible_only ?? eligibleOnly ?? '').toLowerCase() === 'true';
+
+    let studentAcademicProfile = null;
+    if (filterEligibleOnly) {
+      const actorUserId = extractActorUserId(req);
+      const actor = actorUserId ? await resolveActorContext(actorUserId, null) : null;
+      if (!actor || actor.inactive) {
+        return res.status(401).json({ error: 'Authentication is required to filter eligible organizations.' });
+      }
+      if (!actor.isAdmin && !actor.isAdviser) {
+        if (!actor.user?.student_id) {
+          return res.json([]);
+        }
+        studentAcademicProfile = await loadStudentAcademicProfile(actor.user.student_id);
+        if (!studentAcademicProfile) {
+          return res.json([]);
+        }
+      }
+    }
+
     let queryText = ORG_SELECT_QUERY;
     const conditions = [];
     const params = [];
@@ -326,8 +360,12 @@ router.get('/', async (req, res) => {
     queryText += ' ORDER BY o.name ASC';
 
     const result = await db.query(queryText, params);
+    let rows = result.rows;
+    if (filterEligibleOnly && studentAcademicProfile) {
+      rows = rows.filter((row) => checkOrganizationAcademicEligibility(row, studentAcademicProfile).ok);
+    }
     const visibility = await resolvePrivateCodeVisibility(req);
-    const sanitized = result.rows.map((row) =>
+    const sanitized = rows.map((row) =>
       sanitizeOrganizationRow(row, visibility.canSeeAll || visibility.allowedOrgIds.has(Number(row.id)))
     );
     res.json(sanitized);

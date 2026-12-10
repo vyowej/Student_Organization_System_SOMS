@@ -2927,7 +2927,7 @@
 
 .toast-region {
   position: fixed;
-  z-index: 120;
+  z-index: 2500;
   top: 86px;
   right: 22px;
   display: grid;

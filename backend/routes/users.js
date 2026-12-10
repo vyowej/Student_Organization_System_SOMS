@@ -28,6 +28,11 @@ const {
   requireAuthAllowInactive,
   requireAdmin,
 } = require('../auth');
+const {
+  loadStudentAcademicProfile,
+  checkOrganizationAcademicEligibility,
+  checkDirectEnrollmentEligibility,
+} = require('../memberEligibility');
 
 const DUPLICATE_EMAIL_MESSAGE =
   'This email address is already registered. Please use another email address or log in to your existing account.';
@@ -1461,6 +1466,33 @@ router.post('/register', async (req, res) => {
 
       if (preTargetOrgId > 0 && stdInsert.rows[0]?.id) {
         const studentDbId = stdInsert.rows[0].id;
+        const targetOrgRes = await client.query(
+          `SELECT o.id, o.name, o.status, o.scope, o.college_id, o.department_id,
+                  o.eligible_level, o.min_year_level, o.max_year_level,
+                  COALESCE(o.membership_type, 'WIDE') AS membership_type,
+                  c.name AS college_name,
+                  d.name AS department_name
+             FROM organizations o
+        LEFT JOIN colleges c ON c.id = o.college_id
+        LEFT JOIN departments d ON d.id = o.department_id
+            WHERE o.id = $1
+            LIMIT 1`,
+          [preTargetOrgId]
+        );
+        const targetOrg = targetOrgRes.rows[0] || null;
+        if (!targetOrg) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Selected organization not found.' });
+        }
+        const studentAcademicProfile = await loadStudentAcademicProfile(studentDbId, client);
+        const regElig = (direct_enroll || directEnroll)
+          ? checkDirectEnrollmentEligibility(targetOrg, studentAcademicProfile, resolvedDirectPos)
+          : checkOrganizationAcademicEligibility(targetOrg, studentAcademicProfile);
+        if (!regElig.ok) {
+          await client.query('ROLLBACK');
+          return res.status(403).json({ error: regElig.error });
+        }
+
         if (direct_enroll || directEnroll) {
           const resolvedPos = resolvedDirectPos;
           const resolvedCustomTitle = resolvedPos === 'MEMBER'

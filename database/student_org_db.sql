@@ -512,13 +512,58 @@ CREATE TRIGGER trg_check_single_active_president
 -- Eligibility check function (checks scope, college, department, academic level, and year level)
 CREATE OR REPLACE FUNCTION student_can_join(p_org_id INTEGER, p_student_id INTEGER)
 RETURNS BOOLEAN AS $$
+DECLARE
+    v_org RECORD;
+    v_stu RECORD;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM organizations WHERE id = p_org_id) THEN
+    SELECT scope, college_id, department_id, eligible_level, min_year_level, max_year_level
+      INTO v_org
+      FROM organizations
+     WHERE id = p_org_id;
+
+    IF NOT FOUND THEN
         RETURN FALSE;
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM students WHERE id = p_student_id) THEN
+
+    SELECT s.year_level,
+           p.level AS program_level,
+           d.id AS department_id,
+           c.id AS college_id
+      INTO v_stu
+      FROM students s
+      JOIN programs p ON p.id = s.program_id
+      JOIN departments d ON d.id = p.department_id
+      JOIN colleges c ON c.id = d.college_id
+     WHERE s.id = p_student_id;
+
+    IF NOT FOUND THEN
         RETURN FALSE;
     END IF;
+
+    IF v_org.scope = 'COLLEGE' THEN
+        IF v_org.college_id IS NULL OR v_stu.college_id IS DISTINCT FROM v_org.college_id THEN
+            RETURN FALSE;
+        END IF;
+    ELSIF v_org.scope = 'DEPARTMENT' THEN
+        IF v_org.college_id IS NULL OR v_org.department_id IS NULL
+           OR v_stu.college_id IS DISTINCT FROM v_org.college_id
+           OR v_stu.department_id IS DISTINCT FROM v_org.department_id THEN
+            RETURN FALSE;
+        END IF;
+    END IF;
+
+    IF v_org.eligible_level IS NOT NULL AND v_stu.program_level IS DISTINCT FROM v_org.eligible_level THEN
+        RETURN FALSE;
+    END IF;
+
+    IF v_org.min_year_level IS NOT NULL AND (v_stu.year_level IS NULL OR v_stu.year_level < v_org.min_year_level) THEN
+        RETURN FALSE;
+    END IF;
+
+    IF v_org.max_year_level IS NOT NULL AND (v_stu.year_level IS NULL OR v_stu.year_level > v_org.max_year_level) THEN
+        RETURN FALSE;
+    END IF;
+
     RETURN TRUE;
 END;
 $$ LANGUAGE plpgsql STABLE;

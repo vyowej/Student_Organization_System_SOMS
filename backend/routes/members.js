@@ -34,6 +34,8 @@ const {
   isWmsuEmail,
   parseStrictYearLevel,
   resolveStrictAcademicProfile,
+  loadStudentAcademicProfile,
+  checkOrganizationAcademicEligibility,
   checkDirectEnrollmentEligibility,
 } = require('../memberEligibility');
 
@@ -409,6 +411,14 @@ router.post('/', async (req, res) => {
     }
 
     await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [orgIdNum]);
+
+    const targetOrg = await loadOrganizationForBulk(orgIdNum, client, false);
+    const studentProfile = await loadStudentAcademicProfile(resolvedStudentId, client);
+    const enrollElig = checkDirectEnrollmentEligibility(targetOrg, studentProfile, memberPosition);
+    if (!enrollElig.ok) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: enrollElig.error });
+    }
 
     const displacedStudentIds = [];
     if (SINGLE_SEAT_ROLES.includes(memberPosition)) {
@@ -903,14 +913,18 @@ router.post('/applications', requireAuth, async (req, res) => {
     }
 
     const orgRes = await db.query(
-      `SELECT id, name, status, scope, college_id, department_id,
-              eligible_level, min_year_level, max_year_level,
-              COALESCE(membership_type, 'WIDE') AS membership_type,
-              COALESCE(private_access_mode, 'INVITE_ONLY') AS private_access_mode,
-              private_access_code,
-              private_access_notes
-         FROM organizations
-        WHERE id = $1
+      `SELECT o.id, o.name, o.status, o.scope, o.college_id, o.department_id,
+              o.eligible_level, o.min_year_level, o.max_year_level,
+              COALESCE(o.membership_type, 'WIDE') AS membership_type,
+              COALESCE(o.private_access_mode, 'INVITE_ONLY') AS private_access_mode,
+              o.private_access_code,
+              o.private_access_notes,
+              c.name AS college_name,
+              d.name AS department_name
+         FROM organizations o
+    LEFT JOIN colleges c ON c.id = o.college_id
+    LEFT JOIN departments d ON d.id = o.department_id
+        WHERE o.id = $1
         LIMIT 1`,
       [orgIdNum]
     );
@@ -920,6 +934,13 @@ router.post('/applications', requireAuth, async (req, res) => {
     const org = orgRes.rows[0];
     if (org.status !== 'ACTIVE') {
       return res.status(400).json({ error: 'Applications are only accepted for active organizations.' });
+    }
+
+    // Enforce college, department, program level, and year level eligibility for ALL organization types
+    const applicantProfile = await loadStudentAcademicProfile(resolvedApplicantId);
+    const academicElig = checkOrganizationAcademicEligibility(org, applicantProfile);
+    if (!academicElig.ok) {
+      return res.status(403).json({ error: academicElig.error });
     }
 
     const rawAppType = String(application_type || applicationType || '').trim().toUpperCase();
@@ -963,37 +984,8 @@ router.post('/applications', requireAuth, async (req, res) => {
             error: 'A valid organization access code is required to apply to this Private Organization.',
           });
         }
-      } else if (mode === 'ELIGIBLE_ONLY') {
-        const stuRes = await db.query(
-          `SELECT s.year_level, p.level AS program_level, d.id AS department_id, c.id AS college_id
-             FROM students s
-             JOIN programs p ON p.id = s.program_id
-             JOIN departments d ON d.id = p.department_id
-             JOIN colleges c ON c.id = d.college_id
-            WHERE s.id = $1
-            LIMIT 1`,
-          [resolvedApplicantId]
-        );
-        const stu = stuRes.rows[0];
-        if (!stu) {
-          return res.status(403).json({ error: 'Student academic profile is required to verify eligibility for this Private Organization.' });
-        }
-        if ((org.scope === 'COLLEGE' || org.scope === 'DEPARTMENT') && org.college_id && Number(stu.college_id) !== Number(org.college_id)) {
-          return res.status(403).json({ error: 'Access restricted: This Private Organization only accepts eligible students from its designated college.' });
-        }
-        if (org.scope === 'DEPARTMENT' && org.department_id && Number(stu.department_id) !== Number(org.department_id)) {
-          return res.status(403).json({ error: 'Access restricted: This Private Organization only accepts eligible students from its designated department.' });
-        }
-        if (org.eligible_level && String(stu.program_level || '').toUpperCase() !== String(org.eligible_level).toUpperCase()) {
-          return res.status(403).json({ error: `Access restricted: This Private Organization is restricted to ${org.eligible_level.toLowerCase()} students.` });
-        }
-        if (org.min_year_level && Number(stu.year_level) < Number(org.min_year_level)) {
-          return res.status(403).json({ error: `Access restricted: Applicants must be at least Year ${org.min_year_level} to apply to this Private Organization.` });
-        }
-        if (org.max_year_level && Number(stu.year_level) > Number(org.max_year_level)) {
-          return res.status(403).json({ error: `Access restricted: Applicants must be Year ${org.max_year_level} or below to apply to this Private Organization.` });
-        }
       }
+      // Note: ELIGIBLE_ONLY academic scope/level/year checks are already enforced above for all orgs.
       finalAppType = 'MEMBER';
       finalDesiredPosition = 'MEMBER';
       finalDesiredCommittee = null;
@@ -1254,6 +1246,14 @@ router.put('/applications/:id/review', requireAuth, async (req, res) => {
     const displacedStudentIds = [];
 
     if (normalizedStatus === 'APPROVED' && assignedPos) {
+      const targetOrg = await loadOrganizationForBulk(app.organization_id, client, false);
+      const applicantProfile = await loadStudentAcademicProfile(app.applicant_id, client);
+      const approvalElig = checkOrganizationAcademicEligibility(targetOrg, applicantProfile);
+      if (!approvalElig.ok) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: approvalElig.error });
+      }
+
       const assignedCommittee = appType === 'MEMBER'
         ? 'General Membership'
         : (req.body.committee

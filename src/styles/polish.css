@@ -921,6 +921,7 @@ table.dataTable.no-footer { border-bottom: 0; }
 }
 
 /* 10 · Toast action (Undo) ------------------------------------------------- */
+.toast-region { z-index: 2500; }
 .toast { align-items: center; }
 .toast-action {
   flex: 0 0 auto;
