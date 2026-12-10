@@ -1,0 +1,24 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["express", "cors", "pg", "pg-native", "bcryptjs", "dotenv", "nodemailer"]
+  included_files = [
+    "database/student_org_db.sql",
+    "backend/*.js",
+    "backend/routes/*.js",
+    "backend/package.json"
+  ]
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
