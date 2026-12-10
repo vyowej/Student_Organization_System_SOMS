@@ -162,11 +162,10 @@ async function sendStudentAccountProvisionedEmail({
   organizationName,
   positionTitle,
 }) {
-  const cfg = readMailerConfig();
-  const transporter = getTransporter();
-  if (!transporter) {
+  if (!isMailerConfigured()) {
     return { skipped: true, reason: 'SMTP_NOT_CONFIGURED' };
   }
+  const { transporter, cfg } = getTransporter();
 
   const recipient = String(to || '').trim();
   const safeName = escapeHtml(recipientName || 'WMSU Student');

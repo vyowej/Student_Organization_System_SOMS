@@ -387,17 +387,17 @@ export default function OfficerMembersPage() {
         }
         breadcrumbs={[
           { label: 'Officer Dashboard', to: '/officer/dashboard' },
-          { label: 'Officers & RBAC' },
+          { label: 'Officers & Members' },
         ]}
-        description={`Manage the Faculty Adviser & Officer hierarchy, regular member roster, and RBAC permissions for ${organization.name}.`}
-        title="Officers, Members & RBAC"
+        description={`Manage the Faculty Adviser & Officer hierarchy, regular member roster, and role permissions for ${organization.name}.`}
+        title="Officers & Members"
       />
 
       {!can.manageOfficerHierarchy && !can.enrollOfficers && !can.manageRolePermissions && (
         <PositionAccessNotice
-          actionSummary="Hierarchy seat reassignments, role updates, demotions, removals, and RBAC configuration require authorized hierarchy permissions."
+          actionSummary="Hierarchy seat reassignments, role updates, demotions, removals, and role permission configuration require authorized hierarchy permissions."
           officerPermissions={officerPermissions}
-          requiredRole="President or an authorized officer via RBAC"
+          requiredRole="President or an authorized officer"
         />
       )}
 

@@ -491,7 +491,7 @@ function AdviserReviewDialogContent({
               </div>
             ) : (
               <div className="status-callout status-callout--warning">
-                <strong>RBAC Permission Restricted:</strong> Your Faculty Adviser role does not currently hold approval permission for this action in <b>{item.organizationName}</b>.
+                <strong>Permission Restricted:</strong> Your Faculty Adviser role does not currently hold approval permission for this action in <b>{item.organizationName}</b>.
               </div>
             )
           ) : (

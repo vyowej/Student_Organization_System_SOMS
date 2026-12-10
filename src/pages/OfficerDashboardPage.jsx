@@ -285,7 +285,7 @@ export default function OfficerDashboardPage() {
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '8px' }}>
               {canAccessOfficerRoute(officerPermissions, 'members') && (
                 <Link className="officer-org-text-link" to="/officer/members">
-                  {can.manageRolePermissions ? 'Manage RBAC & Hierarchy' : 'View Officers & RBAC'} <Icon name="arrow-right" size={13} />
+                  {can.manageRolePermissions ? 'Manage Officers & Permissions' : 'View Officers & Members'} <Icon name="arrow-right" size={13} />
                 </Link>
               )}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>

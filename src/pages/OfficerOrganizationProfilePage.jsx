@@ -292,7 +292,7 @@ export default function OfficerOrganizationProfilePage() {
           <>
             {can.editOrgProfile && <Button onClick={openEdit}><Icon name="edit" /> Edit Profile</Button>}
             {canAccessMembers && (
-              <Link className="button button-secondary" to="/officer/members">Officers &amp; RBAC</Link>
+              <Link className="button button-secondary" to="/officer/members">Officers &amp; Members</Link>
             )}
           </>
         )}

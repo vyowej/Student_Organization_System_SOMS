@@ -581,7 +581,7 @@ export default function OfficerSettingsPage() {
             ))}
           </ul>
         )}
-        <p className="officer-settings-help">Hierarchy positions and RBAC permissions are controlled by the Organization President and Student Affairs Administration.</p>
+        <p className="officer-settings-help">Hierarchy positions and role permissions are controlled by the Organization President and Student Affairs Administration.</p>
       </SettingsSection>
 
       {can.manageRolePermissions && (

@@ -840,7 +840,7 @@ export function AdviserOrganizationDetailsPage() {
             <Badge tone="success">{organization.status}</Badge>
             <Badge tone={orgTypeMeta.tone}>{orgTypeMeta.label}</Badge>
           </div>
-          <p>{organization.name} is under faculty guidance, RBAC hierarchy oversight, and compliance review.</p>
+          <p>{organization.name} is under faculty guidance, hierarchy oversight, and compliance review.</p>
         </div>
         <div className="adviser-profile-meta">
           <span className="adviser-profile-count">
@@ -856,7 +856,7 @@ export function AdviserOrganizationDetailsPage() {
       <Card className="adviser-panel">
         <div className="section-heading" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
           <div>
-            <h2 style={{ margin: 0 }}>Your Configured Adviser RBAC Permissions</h2>
+            <h2 style={{ margin: 0 }}>Your Configured Adviser Permissions</h2>
             <p className="muted-copy" style={{ margin: '4px 0 0' }}>
               Permissions active for Tier 0 · Faculty Adviser in {organization.name}.
             </p>
@@ -1049,7 +1049,7 @@ export function AdviserOrganizationDetailsPage() {
                           </Button>
                         </div>
                       ) : (
-                        <Badge tone="neutral">View Only (RBAC)</Badge>
+                        <Badge tone="neutral">View Only</Badge>
                       )}
                     </div>
                   )

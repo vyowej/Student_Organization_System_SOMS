@@ -104,7 +104,7 @@ export function RequireOfficerPermission({ routePath, children }) {
         replace
         state={{
           from: location.pathname,
-          reason: `Your current role (${officerPermissions.displayTitle || officerPermissions.positionTitle}) does not have RBAC permission to access this module.`,
+          reason: `Your current role (${officerPermissions.displayTitle || officerPermissions.positionTitle}) does not have permission to access this module.`,
         }}
         to="/access-denied"
       />

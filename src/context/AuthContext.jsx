@@ -13,6 +13,8 @@ import { clearAuthToken, setAuthToken } from '../lib/apiBase.js'
 const AuthContext = createContext(null)
 
 const SESSION_STORAGE_KEY = 'unidos-auth-user-id-v2'
+const ACTIVE_ROLE_STORAGE_KEY = 'unidos-active-portal-role'
+const ACTIVE_ORG_STORAGE_KEY = 'unidos-active-org-id'
 
 function formatPositionLabel(position, customTitle) {
   if (customTitle) return customTitle
@@ -174,12 +176,16 @@ export function AuthProvider({ children }) {
       }
       const data = await response.json()
       const mapped = mapUserRow(data)
+      const storedRole = sessionStorage.getItem(ACTIVE_ROLE_STORAGE_KEY)
+      const storedOrgRaw = sessionStorage.getItem(ACTIVE_ORG_STORAGE_KEY)
       setCurrentUser((prev) => {
-        if (!prev) return mapped
+        const preferredRole = prev?.role || storedRole
+        const resolvedRole = preferredRole && mapped.roles.includes(preferredRole) ? preferredRole : mapped.role
+        const preferredOrg = prev?.organizationId ?? (storedOrgRaw ? (Number(storedOrgRaw) || storedOrgRaw) : null)
         return {
           ...mapped,
-          role: mapped.roles.includes(prev.role) ? prev.role : mapped.role,
-          organizationId: prev.organizationId ?? mapped.organizationId,
+          role: resolvedRole,
+          organizationId: preferredOrg ?? mapped.organizationId,
         }
       })
       setAuthLoading(false)
@@ -228,6 +234,8 @@ export function AuthProvider({ children }) {
         setAuthToken(payload.token, rememberMe)
       }
       const mapped = mapUserRow(payload)
+      sessionStorage.removeItem(ACTIVE_ROLE_STORAGE_KEY)
+      sessionStorage.removeItem(ACTIVE_ORG_STORAGE_KEY)
       if (mapped?.id) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, String(mapped.id))
         if (typeof localStorage !== 'undefined') {
@@ -275,6 +283,8 @@ export function AuthProvider({ children }) {
         setAuthToken(payload.token, false)
       }
       const mapped = mapUserRow(payload)
+      sessionStorage.removeItem(ACTIVE_ROLE_STORAGE_KEY)
+      sessionStorage.removeItem(ACTIVE_ORG_STORAGE_KEY)
       if (mapped?.id) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, String(mapped.id))
       }
@@ -310,6 +320,8 @@ export function AuthProvider({ children }) {
         setAuthToken(payload.token, false)
       }
       const mapped = mapUserRow(payload)
+      sessionStorage.removeItem(ACTIVE_ROLE_STORAGE_KEY)
+      sessionStorage.removeItem(ACTIVE_ORG_STORAGE_KEY)
       if (mapped?.id) {
         sessionStorage.setItem(SESSION_STORAGE_KEY, String(mapped.id))
       }
@@ -337,6 +349,8 @@ export function AuthProvider({ children }) {
     }
     clearAuthToken()
     sessionStorage.removeItem(SESSION_STORAGE_KEY)
+    sessionStorage.removeItem(ACTIVE_ROLE_STORAGE_KEY)
+    sessionStorage.removeItem(ACTIVE_ORG_STORAGE_KEY)
     if (typeof localStorage !== 'undefined') localStorage.removeItem(SESSION_STORAGE_KEY)
     setCurrentUser(null)
   }, [currentUser?.id])
@@ -481,7 +495,16 @@ export function AuthProvider({ children }) {
   const setActiveRole = useCallback((nextRole, organizationId) => {
     if (!currentUser) return false
     const allowed = currentUser.roles || [currentUser.role]
-    if (!currentUser.isGlobalAdmin && !allowed.includes(nextRole)) return false
+    const coordinatorAllowed = currentUser.isCoordinator && ['ADVISER', 'ADMIN'].includes(nextRole)
+    if (!currentUser.isGlobalAdmin && !coordinatorAllowed && !allowed.includes(nextRole)) return false
+    const nextOrgId =
+      organizationId !== undefined
+        ? organizationId
+        : (currentUser.organizationId || currentUser.organizationRoles?.[0]?.organizationId || null)
+    sessionStorage.setItem(ACTIVE_ROLE_STORAGE_KEY, nextRole)
+    if (nextOrgId !== null && nextOrgId !== undefined && nextOrgId !== '') {
+      sessionStorage.setItem(ACTIVE_ORG_STORAGE_KEY, String(nextOrgId))
+    }
     setCurrentUser((prev) => {
       if (!prev) return prev
       return {

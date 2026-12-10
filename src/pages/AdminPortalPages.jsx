@@ -3319,7 +3319,7 @@ export default function AdminPortalPage() {
   if (pathname.endsWith('/users')) {
     const pendingResetRequests = (data.passwordResetRequests || []).filter((r) => r.status === 'PENDING')
     const pendingStudents = (data.adminUsers || []).filter(
-      (item) => item.rawRole === 'STUDENT' && ['PENDING', 'REJECTED'].includes(item.status),
+      (item) => ['STUDENT', 'OFFICER'].includes(item.rawRole) && ['PENDING', 'REJECTED'].includes(item.status),
     )
     const rows = data.adminUsers
       .filter((item) => roleFilter === 'All' || item.role === roleFilter)
@@ -3395,9 +3395,12 @@ export default function AdminPortalPage() {
                     <strong>{formatDisplayName(student)}</strong>{' '}
                     <Badge tone={student.status === 'PENDING' ? 'warning' : 'danger'}>
                       {student.status}
-                    </Badge>
+                    </Badge>{' '}
+                    {student.rawRole === 'OFFICER' && (
+                      <Badge tone="info">Officer</Badge>
+                    )}
                     <div style={{ fontSize: '13px', color: 'var(--muted)' }}>
-                      {student.email} · ID: {student.studentId || student.userId} · {[student.program, student.yearLevel].filter(Boolean).join(' · ')}
+                      {student.email} · ID: {student.studentId || student.userId} · {[student.program, student.yearLevel, student.organization && student.organization !== '—' ? student.organization : ''].filter(Boolean).join(' · ')}
                     </div>
                     {student.corRejectionReason && (
                       <div style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '4px' }}>
@@ -3629,32 +3632,60 @@ export default function AdminPortalPage() {
         >
           {corReviewTarget && (
             <div style={{ display: 'grid', gap: '16px' }}>
-              <dl className="detail-list">
-                <div>
-                  <dt>Student Name</dt>
-                  <dd>{formatDisplayName(corReviewTarget)}</dd>
-                </div>
-                <div>
-                  <dt>WMSU Email</dt>
-                  <dd className="text-wrap-anywhere">{corReviewTarget.email}</dd>
-                </div>
-                <div>
-                  <dt>Student Number</dt>
-                  <dd className="tabular-nums">{corReviewTarget.studentId || corReviewTarget.userId}</dd>
-                </div>
-                <div>
-                  <dt>Program &amp; Year</dt>
-                  <dd>{[corReviewTarget.programName || corReviewTarget.program, corReviewTarget.yearLevel].filter(Boolean).join(' · ') || '—'}</dd>
-                </div>
-                <div>
-                  <dt>Registration Status</dt>
-                  <dd><Badge tone={corReviewTarget.status === 'PENDING' ? 'warning' : 'danger'}>{corReviewTarget.status}</Badge></dd>
-                </div>
-                <div>
-                  <dt>COR File</dt>
-                  <dd className="text-wrap-anywhere">{corReviewTarget.corFileName || '—'}</dd>
-                </div>
-              </dl>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                  gap: '12px 18px',
+                  padding: '14px 16px',
+                  background: '#faf6f7',
+                  border: '1px solid #ece1e4',
+                  borderRadius: '12px',
+                }}
+              >
+                {[
+                  { label: 'Student Name', value: formatDisplayName(corReviewTarget) },
+                  { label: 'WMSU Email', value: corReviewTarget.email, wrap: true },
+                  { label: 'Student Number', value: corReviewTarget.studentId || corReviewTarget.userId, tabular: true },
+                  {
+                    label: 'Program & Year',
+                    value: [corReviewTarget.programName || corReviewTarget.program, corReviewTarget.yearLevel].filter(Boolean).join(' · ') || '—',
+                  },
+                  {
+                    label: 'Registration Status',
+                    node: (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px' }}>
+                        <Badge tone={corReviewTarget.status === 'PENDING' ? 'warning' : 'danger'}>{corReviewTarget.status}</Badge>
+                        {corReviewTarget.rawRole === 'OFFICER' && <Badge tone="info">Officer</Badge>}
+                      </div>
+                    ),
+                  },
+                  { label: 'COR File', value: corReviewTarget.corFileName || '—', wrap: true },
+                ].map((fact) => (
+                  <div key={fact.label} style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        letterSpacing: '0.04em',
+                        textTransform: 'uppercase',
+                        color: '#7a6a71',
+                        marginBottom: '3px',
+                      }}
+                    >
+                      {fact.label}
+                    </div>
+                    {fact.node || (
+                      <div
+                        className={`${fact.wrap ? 'text-wrap-anywhere ' : ''}${fact.tabular ? 'tabular-nums' : ''}`.trim()}
+                        style={{ fontSize: '14px', fontWeight: 600, color: '#24191e', lineHeight: 1.4 }}
+                      >
+                        {fact.value}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
 
               <CorDocumentPreview
                 endpoint={`/api/users/${corReviewTarget.id}/cor`}
@@ -3713,7 +3744,7 @@ export default function AdminPortalPage() {
                       showToast(res?.error || 'Unable to approve registration.', 'error')
                       return
                     }
-                    showToast(`Approved ${formatDisplayName(corReviewTarget)} as Student.`, 'success')
+                    showToast(`Approved COR and activated account for ${formatDisplayName(corReviewTarget)}.`, 'success')
                     setCorReviewTarget(null)
                     setCorRejectionReason('')
                   }}
@@ -4262,6 +4293,30 @@ export default function AdminPortalPage() {
           description="Global approval queue for cross-campus organization applications, adviser change requests, event proposals, and compliance documents."
           title="Approval Center"
         />
+        {(() => {
+          const pendingCorList = (data.adminUsers || []).filter(
+            (u) => ['STUDENT', 'OFFICER'].includes(u.rawRole) && u.status === 'PENDING'
+          )
+          if (pendingCorList.length === 0) return null
+          return (
+            <Card className="admin-section-card" style={{ marginBottom: '16px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '16px' }}>
+                    Pending Student &amp; Officer COR Verifications ({pendingCorList.length})
+                  </h2>
+                  <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--muted)' }}>
+                    {pendingCorList.slice(0, 3).map((u) => formatDisplayName(u)).join(', ')}
+                    {pendingCorList.length > 3 ? ` and ${pendingCorList.length - 3} more` : ''} waiting for COR approval.
+                  </p>
+                </div>
+                <Link className="button button-primary button-sm" to="/admin/users">
+                  Review in Users &amp; Advisers
+                </Link>
+              </div>
+            </Card>
+          )
+        })()}
         <FilterBar search={search} setSearch={setSearch}>
           <label className="admin-filter-field">
             <span>Status</span>

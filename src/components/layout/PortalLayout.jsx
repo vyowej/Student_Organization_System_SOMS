@@ -17,7 +17,6 @@ import {
 import { usePortalData } from '../../context/usePortalData.js'
 import { useAuth } from '../../context/useAuth.js'
 import Navbar from './Navbar.jsx'
-import OfficerNavBar from './OfficerNavBar.jsx'
 import Sidebar from './Sidebar.jsx'
 import ErrorBoundary from '../ui/ErrorBoundary.jsx'
 
@@ -105,14 +104,6 @@ export default function PortalLayout({ role }) {
   }
 
   const activeOrganizationId = currentUser?.organizationId || sharedPortalData.adminOrganizations?.[0]?.id || ''
-
-  const activeOrganization = useMemo(
-    () =>
-      (sharedPortalData.adminOrganizations || []).find(
-        (org) => String(org.id) === String(activeOrganizationId),
-      ) || sharedPortalData.adminOrganizations?.[0] || null,
-    [sharedPortalData.adminOrganizations, activeOrganizationId],
-  )
 
   const officerPermissions = useMemo(
     () =>
@@ -289,18 +280,29 @@ export default function PortalLayout({ role }) {
         lowerTitle.includes('student cor') ||
         lowerTitle.includes('cor review')
 
+      const isStudentAccountRegistration =
+        isStudentCorReview ||
+        rawType === 'REGISTRATION' ||
+        lowerTitle.includes('student registration')
+
       let destination = safeNotificationLink
       let canReview = false
 
-      if (isStudentCorReview) {
+      if (isStudentAccountRegistration) {
         destination = role === 'Student Affairs Admin'
           ? '/admin/users'
-          : role === 'Student'
-            ? '/student/dashboard'
-            : safeNotificationLink
-        if (role === 'Student Affairs Admin') {
+          : role === 'Organization Adviser'
+            ? '/adviser/organizations'
+            : '/student/profile'
+        if (role === 'Student Affairs Admin' && isStudentCorReview) {
           canReview = true
         }
+      } else if (rawType.includes('SECURITY') || lowerTitle.includes('password')) {
+        destination = role === 'Student Affairs Admin'
+          ? '/admin/users'
+          : role === 'Organization Adviser'
+            ? '/adviser/profile'
+            : '/student/profile'
       } else if (rawType.includes('EVENT') && !rawType.includes('REGISTRATION')) {
         destination = role === 'Student'
           ? '/student/events'
@@ -442,14 +444,6 @@ export default function PortalLayout({ role }) {
           role={role}
         />
         <main className="portal-main" id="main-content" tabIndex={-1}>
-          {role === 'Organization Officer' && (
-            <OfficerNavBar
-              activeOrganization={activeOrganization}
-              officerPermissions={officerPermissions}
-              pages={authorizedPages}
-              pendingApplicationsCount={pendingApplicationsCount}
-            />
-          )}
           <ErrorBoundary>
             <Outlet context={outletContext} />
           </ErrorBoundary>

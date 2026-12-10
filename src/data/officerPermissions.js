@@ -41,7 +41,7 @@ export const PERMISSION_CATALOG = [
   },
   {
     key: 'manageRolePermissions',
-    label: 'Manage Role Permissions (RBAC)',
+    label: 'Manage Role Permissions',
     group: 'Governance & Organization',
     description: 'Grant, restrict, or revoke role-based permissions and Presidential delegation.',
   },
@@ -532,7 +532,7 @@ export function getOfficerPermissions(currentUser, organizationId, officerMember
       allowedDocTypes: ALL_DOCUMENT_TYPES,
       assignableRoles: OFFICER_HIERARCHY,
       grantedLabels: [
-        'Full Access to All Officer Governance, RBAC & Operational Modules',
+        'Full Access to All Officer Governance, Role Permissions & Operational Modules',
         'Assign Any Hierarchy Role (Ranks 1–8) & Manage Organization Settings',
         'Review Applications, Manage Events, Documents, Attendance, Announcements & Reports',
       ],

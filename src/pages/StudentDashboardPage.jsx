@@ -10,7 +10,6 @@ import { UserProfileBanner } from '../components/ui/UserAvatar.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { formatDisplayName, formatGreetingName } from '../data/displayName.js'
 import { getMembershipTypeMeta } from '../data/organizationTypes.js'
-import { hasOfficerAccess } from '../data/orgWorkspace.js'
 
 function StatCard({ label, value, note, to }) {
   return (
@@ -53,7 +52,6 @@ export default function StudentDashboardPage() {
   const { currentUser, setActiveRole } = useAuth()
   const navigate = useNavigate()
   const outletCtx = useOutletContext() || {}
-  const canOpenOfficerPortal = hasOfficerAccess(currentUser)
   const events = (outletCtx.officerEvents || []).filter(
     (e) => e.status === 'PUBLISHED' || e.status === 'APPROVED',
   )
@@ -89,18 +87,6 @@ export default function StudentDashboardPage() {
       <PageHeader
         actions={(
           <>
-            {canOpenOfficerPortal && (
-              <Button
-                onClick={() => {
-                  setActiveRole('OFFICER')
-                  navigate('/officer/dashboard')
-                }}
-                type="button"
-                variant="secondary"
-              >
-                Officer Portal <Icon name="arrow-right" size={13} />
-              </Button>
-            )}
             <Link className="button button-secondary" to="/student/profile">
               My Profile
             </Link>

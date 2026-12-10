@@ -163,7 +163,7 @@ export default function RbacPermissionsManager({
     })
     setSaving(false)
     if (result?.ok) {
-      showToast(`Saved RBAC permissions for ${activeRole.title}.`, 'success')
+      showToast(`Saved permissions for ${activeRole.title}.`, 'success')
       setDraftEdit(null)
     } else {
       showToast(result?.error || 'Unable to save role permissions.', 'error')
@@ -196,7 +196,7 @@ export default function RbacPermissionsManager({
     <Card className="rbac-manager-card">
       <div className="section-heading rbac-manager-header">
         <div>
-          <h3>Role-Based Access Control (RBAC) — {organizationName}</h3>
+          <h3>Role Permissions &amp; Access — {organizationName}</h3>
           <p className="muted-copy">
             {canManageRbac
               ? 'Configure permissions per hierarchy role (including Faculty Adviser), grant President-level authority to specific tiers, or revoke access at any time.'
@@ -204,7 +204,7 @@ export default function RbacPermissionsManager({
           </p>
         </div>
         <Badge tone={canManageRbac ? 'crimson' : 'neutral'}>
-          {canManageRbac ? 'RBAC Manager Active' : 'Read-Only View'}
+          {canManageRbac ? 'Permissions Editor Active' : 'Read-Only View'}
         </Badge>
       </div>
 
