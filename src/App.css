@@ -4509,9 +4509,10 @@
 }
 
 .auth-note {
-  margin-top: 18px;
+  margin-top: 20px;
+  text-align: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 @media (max-width: 1024px) {

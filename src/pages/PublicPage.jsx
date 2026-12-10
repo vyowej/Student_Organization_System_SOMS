@@ -61,11 +61,7 @@ function AuthenticationPage({ page }) {
   const location = useLocation()
   const [searchParams] = useSearchParams()
 
-  const accountType =
-    location.pathname.endsWith('/teacher') ||
-    String(searchParams.get('role') || '').toLowerCase() === 'teacher'
-      ? 'TEACHER'
-      : 'STUDENT'
+  const accountType = 'STUDENT'
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showLoginPassword, setShowLoginPassword] = useState(false)
@@ -1221,10 +1217,7 @@ function AuthenticationPage({ page }) {
         <p className="auth-note">
           {page === 'login' ? (
             <>
-              New to UNIDOS?{' '}
-              <Link to="/register">Register as Student</Link>
-              <span aria-hidden="true" className="auth-note-sep">·</span>
-              <Link to="/register?role=teacher">Register as Teacher</Link>
+              New to UNIDOS? <Link to="/register">Register</Link>
             </>
           ) : page === 'register' ? (
             <>Already registered? <Link to="/login">Sign in</Link></>

@@ -1343,6 +1343,11 @@ router.post('/register', async (req, res) => {
 
     let userRole = 'STUDENT';
     if (acctType === 'TEACHER' || rawRole === 'ADVISER' || rawRole === 'TEACHER') {
+      if (!actor || actor.inactive || !actor.isAdmin) {
+        return res.status(403).json({
+          error: 'Faculty Adviser accounts can only be created by Student Affairs Administration.',
+        });
+      }
       userRole = 'ADVISER';
     } else if (rawRole === 'ADMIN') {
       userRole = actor && !actor.inactive && actor.isAdmin ? 'ADMIN' : 'STUDENT';

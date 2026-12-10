@@ -1037,7 +1037,7 @@ test.describe('System Enhancements: QR Attendance, Event Images, Profile Consist
       assert.equal(/Register (?:as )?Student/i.test(content), false, `${rel} must not contain "Register Student" / "Register as Student"`);
     }
     const publicPageContent = fs.readFileSync(path.join(rootDir, 'src/pages/PublicPage.jsx'), 'utf8');
-    assert.ok(publicPageContent.includes('>Register as Student</Link>'), 'Login footer must display "Register as Student" beside "Register as Teacher"');
+    assert.ok(publicPageContent.includes('>Register</Link>'), 'Login footer must display concise "Register" link');
 
     // Static hygiene assertions: Admin Portal & Officer View portal switchers removed from Navbar & Sidebar
     for (const rel of [

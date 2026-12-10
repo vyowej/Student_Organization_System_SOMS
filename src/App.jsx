@@ -173,7 +173,7 @@ function App() {
                 <Route path="login" element={<PublicOnly><PublicPage page="login" /></PublicOnly>} />
                 <Route path="register" element={<PublicPage page="register" />} />
                 <Route path="register/student" element={<PublicPage page="register" />} />
-                <Route path="register/teacher" element={<PublicPage page="register" />} />
+                <Route path="register/teacher" element={<Navigate to="/register" replace />} />
                 <Route path="forgot-password" element={<PublicPage page="forgot-password" />} />
                 <Route path="activate-account" element={<StudentOnboardingPage />} />
                 <Route path="access-denied" element={<AccessDeniedPage />} />
