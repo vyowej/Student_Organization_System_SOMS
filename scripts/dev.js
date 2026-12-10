@@ -20,7 +20,7 @@ const backendDir = path.join(rootDir, 'backend');
 // Cloud production hosts that invoke `npm start` should boot the unified Express server directly
 const isCloudProduction =
   process.env.NODE_ENV === 'production' ||
-  Boolean(process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.FLY_APP_NAME || process.env.DYNO);
+  Boolean(process.env.RENDER || process.env.VERCEL || process.env.RAILWAY_ENVIRONMENT || process.env.FLY_APP_NAME || process.env.DYNO);
 
 if (isCloudProduction) {
   const prodChild = spawn(process.execPath, [path.join(backendDir, 'server.js')], {

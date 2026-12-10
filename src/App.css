@@ -6163,9 +6163,22 @@
   letter-spacing: 0.5px;
 }
 
-.organization-card-heading>.badge {
+.organization-card-heading>.badge,
+.organization-card-heading>.organization-card-badges {
   grid-column: 1 / -1;
-  margin-top: 1px;
+  margin-top: 2px;
+}
+
+.organization-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.organization-card-badges .badge {
+  white-space: nowrap;
 }
 
 .organization-card-description {
@@ -12972,7 +12985,7 @@ label.admin-field-label,
 .searchable-select-input {
   width: 100%;
   min-height: 44px;
-  padding: 10px 64px 10px 14px !important;
+  padding: 10px 36px 10px 38px;
   border: 1px solid var(--border, #dfd8dc);
   border-radius: 10px;
   background: #ffffff;

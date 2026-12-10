@@ -8,6 +8,7 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import SearchBar from '../components/ui/SearchBar.jsx'
 import { matchesQuery } from '../components/ui/searchUtils.js'
+import { getAdviserPermissions } from '../data/officerPermissions.js'
 import { CalendarOfEvents } from './AdviserOrganizationsPages.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 
@@ -25,7 +26,7 @@ function matchesEventFilter(event, filter) {
 }
 
 export default function AdviserEventsPage() {
-  const { adminOrganizations = [], captureUndo, currentUser, officerEvents = [], reviewAdviserRequest } = useOutletContext()
+  const { adminOrganizations = [], captureUndo, currentUser, officerEvents = [], rbacByOrganization = {}, reviewAdviserRequest } = useOutletContext()
   const { showToast } = useToast()
   const [filter, setFilter] = useState('All')
   const [selected, setSelected] = useState(null)
@@ -117,7 +118,13 @@ export default function AdviserEventsPage() {
         <h2>Calendar of Events</h2>
         <CalendarOfEvents events={visibleEvents} organizationName="Assigned Organizations" />
       </Card>
-      <AdviserReviewDialog item={selected} key={selected?.id ?? 'closed'} onClose={() => setSelected(null)} onDecision={decide} />
+      <AdviserReviewDialog
+        canDecide={selected ? Boolean(getAdviserPermissions(currentUser, selected.organizationId, rbacByOrganization).can.reviewEvents) : false}
+        item={selected}
+        key={selected?.id ?? 'closed'}
+        onClose={() => setSelected(null)}
+        onDecision={decide}
+      />
     </div>
   )
 }

@@ -28,10 +28,13 @@ async function ensureAttendanceCodesTable() {
         `CREATE TABLE IF NOT EXISTS attendance_session_codes (
            event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
            code VARCHAR(32) NOT NULL,
+           qr_token VARCHAR(64),
            active BOOLEAN NOT NULL DEFAULT true,
            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-         )`
+         );
+         ALTER TABLE attendance_session_codes
+           ADD COLUMN IF NOT EXISTS qr_token VARCHAR(64);`
       )
       .catch((err) => {
         ensureCodesTablePromise = null;
@@ -50,22 +53,61 @@ function generateRandomCode(prefix = 'WMSU') {
   return `${prefix}-${rand}`;
 }
 
+function generateQrToken() {
+  return `QR-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+}
+
+function formatSessionResponse(row) {
+  if (!row) return null;
+  const qrPayload = row.qr_token
+    ? JSON.stringify({
+        type: 'UNIDOS_EVENT_ATTENDANCE_QR',
+        eventId: Number(row.event_id),
+        token: row.qr_token,
+      })
+    : null;
+  return {
+    ...row,
+    qr_payload: qrPayload,
+  };
+}
+
 async function getOrCreateEventCode(eventId) {
   await ensureAttendanceCodesTable();
   const code = generateRandomCode();
+  const qrToken = generateQrToken();
   await db.query(
-    `INSERT INTO attendance_session_codes (event_id, code, active)
-     VALUES ($1, $2, true)
+    `INSERT INTO attendance_session_codes (event_id, code, qr_token, active)
+     VALUES ($1, $2, $3, true)
      ON CONFLICT (event_id) DO NOTHING`,
-    [Number(eventId), code]
+    [Number(eventId), code, qrToken]
   );
   const res = await db.query(
-    `SELECT event_id, code, active, created_at, updated_at
+    `SELECT event_id, code, qr_token, active, created_at, updated_at
        FROM attendance_session_codes
       WHERE event_id = $1`,
     [Number(eventId)]
   );
-  return res.rows[0] || null;
+  let row = res.rows[0] || null;
+  if (row && !row.qr_token) {
+    const backfillToken = generateQrToken();
+    const patched = await db.query(
+      `UPDATE attendance_session_codes
+          SET qr_token = $2, updated_at = now()
+        WHERE event_id = $1
+        RETURNING event_id, code, qr_token, active, created_at, updated_at`,
+      [Number(eventId), backfillToken]
+    );
+    row = patched.rows[0] || row;
+  }
+  return formatSessionResponse(row);
+}
+
+function timingSafeTextEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 function normalizeCode(str) {
@@ -226,6 +268,47 @@ router.get('/registrations', requireAuth, async (req, res) => {
   }
 });
 
+// GET /api/attendance/registrations/lookup — Scoped single-registration lookup for Event Pass display (supports guests with registration_id + student_number or qr_code)
+router.get('/registrations/lookup', async (req, res) => {
+  try {
+    const eventIdNum = resolvePositiveInt(req.query.event_id);
+    const regIdNum = resolvePositiveInt(req.query.registration_id);
+    const studentNumber = String(req.query.student_number || '').trim();
+    const qrCode = String(req.query.qr_code || '').trim();
+
+    if (!eventIdNum) {
+      return res.status(400).json({ error: 'Valid event_id is required.' });
+    }
+    if (!qrCode && !(regIdNum && studentNumber)) {
+      return res.status(400).json({ error: 'Provide qr_code or both registration_id and student_number.' });
+    }
+
+    let result;
+    if (qrCode) {
+      result = await db.query(
+        `${REGISTRATION_SELECT_QUERY}
+          WHERE er.event_id = $1 AND lower(er.qr_code) = lower($2) AND er.status != 'CANCELLED'
+          LIMIT 1`,
+        [eventIdNum, qrCode]
+      );
+    } else {
+      result = await db.query(
+        `${REGISTRATION_SELECT_QUERY}
+          WHERE er.event_id = $1 AND er.id = $2 AND lower(s.student_number) = lower($3) AND er.status != 'CANCELLED'
+          LIMIT 1`,
+        [eventIdNum, regIdNum, studentNumber]
+      );
+    }
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Registration not found.' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // GET /api/attendance/registrations/:event_id — List all student registrations for an event
 router.get('/registrations/:event_id', async (req, res) => {
   try {
@@ -294,11 +377,12 @@ router.post('/register', async (req, res) => {
 
       if (existingStu.rows.length > 0) {
         resolvedStudentId = existingStu.rows[0].id;
+        // Only fill missing COR metadata; never allow unauthenticated registration to overwrite an existing student's verified COR
         if (cor_file_name) {
           await client.query(
             `UPDATE students
-                SET cor_file_name = COALESCE($2, cor_file_name),
-                    cor_file_data = COALESCE($3, cor_file_data)
+                SET cor_file_name = COALESCE(cor_file_name, $2),
+                    cor_file_data = COALESCE(cor_file_data, $3)
               WHERE id = $1`,
             [resolvedStudentId, cor_file_name, cor_file_data || null]
           );
@@ -669,18 +753,37 @@ router.get('/event/:event_id', async (req, res) => {
   }
 });
 
-// POST /api/attendance/check-in — Record student attendance (QR_SCAN, MANUAL, or SELF_CHECKIN)
+// POST /api/attendance/check-in — Record student attendance via officer QR scan or manual desk check-in (strict one-time access per student/event)
 router.post('/check-in', async (req, res) => {
   try {
-    const { event_id, student_id, user_id, student_number, method } = req.body;
+    const { event_id, student_id, user_id, student_number, method } = req.body || {};
     const eventIdNum = Number(event_id);
+
+    // Reject Event Pass QR JSON payloads minted for a different event
+    const rawCandidate = String(student_number || student_id || '').trim();
+    if (rawCandidate.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawCandidate);
+        if (parsed && parsed.eventId !== undefined && parsed.eventId !== null) {
+          const passEventId = resolvePositiveInt(parsed.eventId);
+          if (passEventId && passEventId !== eventIdNum) {
+            return res.status(400).json({
+              error: 'This QR Event Pass belongs to a different event and cannot be used here.',
+            });
+          }
+        }
+      } catch {
+        // Non-JSON identifier; handled by resolveStudentDbId below
+      }
+    }
+
     const resolvedStudentId = await resolveStudentDbId(student_id || student_number || user_id);
 
     if (!Number.isInteger(eventIdNum) || eventIdNum <= 0 || !resolvedStudentId) {
       return res.status(400).json({ error: 'Valid event_id and student_id or student_number are required' });
     }
 
-    const eventCheck = await db.query('SELECT id, organization_id, status FROM events WHERE id = $1', [eventIdNum]);
+    const eventCheck = await db.query('SELECT id, organization_id, title, status FROM events WHERE id = $1', [eventIdNum]);
     if (eventCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Event not found' });
     }
@@ -698,14 +801,36 @@ router.post('/check-in', async (req, res) => {
       return res.status(permCheck.status).json({ error: permCheck.error });
     }
 
+    // Enforce strict one-time attendance per student per event (prevents duplicate QR or mixed-method entries)
+    const existingAtt = await db.query(
+      'SELECT id, checked_in_at, scanned_at, method FROM attendance WHERE event_id = $1 AND student_id = $2 LIMIT 1',
+      [eventIdNum, resolvedStudentId]
+    );
+    if (existingAtt.rows.length > 0) {
+      return res.status(409).json({
+        ok: false,
+        alreadyCheckedIn: true,
+        existingMethod: existingAtt.rows[0].method,
+        attendance: existingAtt.rows[0],
+        error: 'Duplicate attendance blocked: This student has already recorded attendance for this event.',
+      });
+    }
+
     const result = await db.query(
       `INSERT INTO attendance (event_id, student_id, method, verified_by, recorded_by, scanned_at, checked_in_at)
        VALUES ($1, $2, $3, $4, $4, now(), now())
-       ON CONFLICT (event_id, student_id)
-       DO UPDATE SET checked_in_at = now(), scanned_at = now(), method = $3, recorded_by = $4, verified_by = $4
+       ON CONFLICT (event_id, student_id) DO NOTHING
        RETURNING *`,
       [eventIdNum, resolvedStudentId, checkInMethod, safeRecordedBy]
     );
+
+    if (result.rows.length === 0) {
+      return res.status(409).json({
+        ok: false,
+        alreadyCheckedIn: true,
+        error: 'Duplicate attendance blocked: This student has already recorded attendance for this event.',
+      });
+    }
 
     // Synchronize or create corresponding event_registrations record with status = 'ATTENDED'
     const qrCodeValue = `UNIDOS-EVT${eventIdNum}-STU${resolvedStudentId}`;
@@ -765,16 +890,25 @@ router.post('/check-in', async (req, res) => {
   }
 });
 
-// GET /api/attendance/event/:event_id/code — Retrieve active attendance code for an event
+// GET /api/attendance/event/:event_id/code — Retrieve active attendance QR & backup code (restricted to authorized attendance officers/advisers/admins)
 router.get('/event/:event_id/code', async (req, res) => {
   try {
     const eventIdNum = resolvePositiveInt(req.params.event_id);
     if (!eventIdNum) {
       return res.status(400).json({ error: 'Valid event_id is required' });
     }
-    const eventCheck = await db.query('SELECT id FROM events WHERE id = $1', [eventIdNum]);
+    const eventCheck = await db.query('SELECT id, organization_id FROM events WHERE id = $1', [eventIdNum]);
     if (eventCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Event not found' });
+    }
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req),
+      organizationId: eventCheck.rows[0].organization_id,
+      permission: 'recordAttendance',
+      allowAdviser: true,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
     }
     const session = await getOrCreateEventCode(eventIdNum);
     res.json(session);
@@ -803,34 +937,37 @@ router.post('/event/:event_id/code', async (req, res) => {
     if (!permCheck.allowed) {
       return res.status(permCheck.status).json({ error: permCheck.error });
     }
-    const { action, active } = req.body;
+    const { action, active } = req.body || {};
     await getOrCreateEventCode(eventIdNum);
 
-    const nextCode = action === 'generate' || action === 'regenerate' ? generateRandomCode() : null;
+    const isRegen = action === 'generate' || action === 'regenerate';
+    const nextCode = isRegen ? generateRandomCode() : null;
+    const nextQrToken = isRegen ? generateQrToken() : null;
     const nextActive = typeof active === 'boolean' ? active : null;
 
     const updatedRes = await db.query(
       `UPDATE attendance_session_codes
           SET code = COALESCE($2, code),
-              active = COALESCE($3, active),
+              qr_token = COALESCE($3, qr_token),
+              active = COALESCE($4, active),
               updated_at = now()
         WHERE event_id = $1
-        RETURNING event_id, code, active, created_at, updated_at`,
-      [eventIdNum, nextCode, nextActive]
+        RETURNING event_id, code, qr_token, active, created_at, updated_at`,
+      [eventIdNum, nextCode, nextQrToken, nextActive]
     );
-    const current = updatedRes.rows[0];
+    const current = formatSessionResponse(updatedRes.rows[0]);
 
     await recordAuditLog({
       userId: extractActorUserId(req) || null,
-      action: action === 'generate' || action === 'regenerate' ? 'REGENERATE_ATTENDANCE_CODE' : 'TOGGLE_ATTENDANCE_SESSION',
+      action: isRegen ? 'REGENERATE_ATTENDANCE_CODE' : 'TOGGLE_ATTENDANCE_SESSION',
       entity: 'events',
       entityId: eventIdNum,
       metadata: {
         event_id: eventIdNum,
         code: current.code,
         active: current.active,
-        description: action === 'generate' || action === 'regenerate'
-          ? `Regenerated attendance code for event #${eventIdNum}`
+        description: isRegen
+          ? `Regenerated QR session token and backup attendance code for event #${eventIdNum}`
           : `Set attendance session for event #${eventIdNum} to ${current.active ? 'ACTIVE' : 'CLOSED'}`,
       },
       req,
@@ -843,16 +980,186 @@ router.post('/event/:event_id/code', async (req, res) => {
   }
 });
 
-// POST /api/attendance/verify-code — Student attends with random generated code
+// POST /api/attendance/verify-qr — Primary QR-based attendance check-in with strict one-time access per student per event
+router.post('/verify-qr', async (req, res) => {
+  try {
+    const {
+      event_id,
+      qr_token,
+      qr_payload,
+      student_id,
+      student_number,
+      registration_code,
+      user_id,
+    } = req.body || {};
+
+    let resolvedEventId = resolvePositiveInt(event_id);
+    let candidateToken = String(qr_token || '').trim();
+    const rawPayload = String(qr_payload || '').trim();
+
+    if (rawPayload) {
+      if (rawPayload.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(rawPayload);
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.type && parsed.type !== 'UNIDOS_EVENT_ATTENDANCE_QR') {
+              return res.status(400).json({
+                error: 'Invalid QR code type. Please scan the official Event Attendance QR displayed by the organizer.',
+              });
+            }
+            const payloadEventId = resolvePositiveInt(parsed.eventId ?? parsed.event_id);
+            if (resolvedEventId && payloadEventId && payloadEventId !== resolvedEventId) {
+              return res.status(400).json({
+                error: 'This Attendance QR code belongs to a different event.',
+              });
+            }
+            if (!resolvedEventId && payloadEventId) {
+              resolvedEventId = payloadEventId;
+            }
+            candidateToken = String(parsed.token || parsed.qr_token || '').trim();
+          }
+        } catch {
+          return res.status(400).json({ error: 'Unreadable QR attendance payload. Please scan the official Event Attendance QR code.' });
+        }
+      } else {
+        candidateToken = rawPayload;
+      }
+    }
+
+    if (!resolvedEventId) {
+      return res.status(400).json({ error: 'Valid event_id is required.' });
+    }
+    if (!candidateToken) {
+      return res.status(400).json({ error: 'A valid Event Attendance QR code is required.' });
+    }
+
+    const session = await getOrCreateEventCode(resolvedEventId);
+    if (!session || !session.active) {
+      return res.status(400).json({ error: 'Attendance session for this event is currently closed by the organizer.' });
+    }
+
+    const expectedTokenNorm = normalizeCode(session.qr_token);
+    const providedTokenNorm = normalizeCode(candidateToken);
+    if (!timingSafeTextEqual(providedTokenNorm, expectedTokenNorm)) {
+      return res.status(400).json({
+        error: 'Invalid or expired Event Attendance QR code. Please scan the latest QR displayed by the organizer or use the backup one-time code.',
+      });
+    }
+
+    const authStudentId = req.actor?.studentId
+      ? Number(req.actor.studentId)
+      : (req.auth?.userId ? await resolveStudentDbId(req.auth.userId) : null);
+    const resolvedStudentId = authStudentId
+      || await resolveStudentDbId(student_id || student_number || registration_code || user_id);
+    if (!resolvedStudentId) {
+      return res.status(400).json({ error: 'Participant registration or Student ID could not be found.' });
+    }
+
+    const eventRes = await db.query('SELECT id, title, status FROM events WHERE id = $1', [resolvedEventId]);
+    if (eventRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+    const event = eventRes.rows[0];
+    if (['CANCELLED', 'DRAFT', 'SUBMITTED', 'REJECTED'].includes(String(event.status || '').toUpperCase())) {
+      return res.status(400).json({ error: `Attendance check-in is not open for this event (status: ${event.status}).` });
+    }
+
+    // Strict one-time attendance check across BOTH QR and fallback code
+    const existingAtt = await db.query(
+      'SELECT id, checked_in_at, scanned_at, method FROM attendance WHERE event_id = $1 AND student_id = $2 LIMIT 1',
+      [resolvedEventId, resolvedStudentId]
+    );
+    if (existingAtt.rows.length > 0) {
+      return res.status(409).json({
+        ok: false,
+        alreadyCheckedIn: true,
+        existingMethod: existingAtt.rows[0].method,
+        attendance: existingAtt.rows[0],
+        error: `Attendance already recorded for "${event.title}". Each student can check in only once per event.`,
+      });
+    }
+
+    const attResult = await db.query(
+      `INSERT INTO attendance (event_id, student_id, method, scanned_at, checked_in_at)
+       VALUES ($1, $2, 'QR_SCAN', now(), now())
+       ON CONFLICT (event_id, student_id) DO NOTHING
+       RETURNING *`,
+      [resolvedEventId, resolvedStudentId]
+    );
+    if (attResult.rows.length === 0) {
+      return res.status(409).json({
+        ok: false,
+        alreadyCheckedIn: true,
+        error: `Attendance already recorded for "${event.title}". Each student can check in only once per event.`,
+      });
+    }
+
+    const qrCodeValue = `UNIDOS-EVT${resolvedEventId}-STU${resolvedStudentId}`;
+    const regRes = await db.query(
+      `INSERT INTO event_registrations (event_id, student_id, qr_code, status)
+       VALUES ($1, $2, $3, 'ATTENDED')
+       ON CONFLICT (event_id, student_id)
+       DO UPDATE SET status = 'ATTENDED', qr_code = COALESCE(event_registrations.qr_code, EXCLUDED.qr_code)
+       RETURNING id`,
+      [resolvedEventId, resolvedStudentId, qrCodeValue]
+    );
+
+    const fullReg = await db.query(`${REGISTRATION_SELECT_QUERY} WHERE er.id = $1`, [regRes.rows[0].id]);
+    const checkedInReg = fullReg.rows[0];
+
+    try {
+      if (checkedInReg?.user_id) {
+        await db.query(
+          `INSERT INTO notifications (user_id, type, title, message, created_at)
+           VALUES ($1, 'ATTENDANCE', $2, $3, now())`,
+          [
+            checkedInReg.user_id,
+            `Attendance Verified: ${event.title}`,
+            `Your one-time QR attendance for "${event.title}" was recorded successfully.`,
+          ]
+        );
+      }
+    } catch (notifErr) {
+      console.error('[ATTENDANCE QR NOTIF ERROR]', notifErr);
+    }
+
+    await recordAuditLog({
+      userId: checkedInReg?.user_id || null,
+      action: 'ATTENDANCE_QR_CHECKIN',
+      entity: 'attendance',
+      entityId: attResult.rows[0]?.id,
+      metadata: {
+        event_id: resolvedEventId,
+        method: 'QR_SCAN',
+        student_name: checkedInReg?.student_name,
+        description: `${checkedInReg?.student_name || 'Student'} checked in to "${event.title}" via QR code`,
+      },
+      req,
+    });
+
+    res.status(201).json({
+      ok: true,
+      method: 'QR_SCAN',
+      message: `QR Attendance confirmed! You are now marked PRESENT for "${event.title}".`,
+      attendance: attResult.rows[0],
+      registration: checkedInReg,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// POST /api/attendance/verify-code — Fallback one-time attendance code check-in (cannot bypass QR one-time limit)
 router.post('/verify-code', async (req, res) => {
   try {
-    const { event_id, code, student_id, student_number, registration_code, user_id } = req.body;
+    const { event_id, code, student_id, student_number, registration_code, user_id } = req.body || {};
     const eventIdNum = resolvePositiveInt(event_id);
     if (!eventIdNum) {
       return res.status(400).json({ error: 'Valid event_id is required' });
     }
     if (!code || !String(code).trim()) {
-      return res.status(400).json({ error: 'Please enter the attendance code for this event.' });
+      return res.status(400).json({ error: 'Please enter the fallback attendance code for this event.' });
     }
 
     const session = await getOrCreateEventCode(eventIdNum);
@@ -866,16 +1173,18 @@ router.post('/verify-code', async (req, res) => {
 
     const isMatch =
       inputNorm.length >= 4 &&
-      (inputNorm === sessionNorm ||
-        (sessionShort.length >= 4 && inputNorm === sessionShort));
+      (timingSafeTextEqual(inputNorm, sessionNorm) ||
+        (sessionShort.length >= 4 && timingSafeTextEqual(inputNorm, sessionShort)));
 
     if (!isMatch) {
-      return res.status(400).json({ error: `Invalid attendance code "${code}". Please check the code announced by the organizer.` });
+      return res.status(400).json({ error: `Invalid attendance code "${code}". Please check the fallback code announced by the organizer.` });
     }
 
-    const resolvedStudentId = await resolveStudentDbId(
-      student_id || student_number || registration_code || user_id
-    );
+    const authStudentId = req.actor?.studentId
+      ? Number(req.actor.studentId)
+      : (req.auth?.userId ? await resolveStudentDbId(req.auth.userId) : null);
+    const resolvedStudentId = authStudentId
+      || await resolveStudentDbId(student_id || student_number || registration_code || user_id);
     if (!resolvedStudentId) {
       return res.status(400).json({ error: 'Participant registration or Student ID could not be found.' });
     }
@@ -890,30 +1199,41 @@ router.post('/verify-code', async (req, res) => {
       return res.status(400).json({ error: `Attendance check-in is not open for this event (status: ${event.status}).` });
     }
 
-    // Check if student already checked in
+    // Strict one-time access enforcement: reject duplicate even if previously checked in via QR scan
     const existingAtt = await db.query(
-      'SELECT id, checked_in_at, method FROM attendance WHERE event_id = $1 AND student_id = $2',
+      'SELECT id, checked_in_at, scanned_at, method FROM attendance WHERE event_id = $1 AND student_id = $2 LIMIT 1',
       [eventIdNum, resolvedStudentId]
     );
 
     if (existingAtt.rows.length > 0) {
-      return res.status(200).json({
-        ok: true,
+      const viaQr = existingAtt.rows[0].method === 'QR_SCAN';
+      return res.status(409).json({
+        ok: false,
         alreadyCheckedIn: true,
-        message: `You are already checked in for "${event.title}"!`,
+        existingMethod: existingAtt.rows[0].method,
         attendance: existingAtt.rows[0],
+        error: viaQr
+          ? `Attendance for "${event.title}" was already recorded via QR scan. One-time access limit prevents using the fallback code again.`
+          : `You have already recorded attendance for "${event.title}". One-time attendance access cannot be used twice.`,
       });
     }
 
-    // Insert attendance with method 'SELF_CHECKIN'
+    // Atomic one-time insert with method 'SELF_CHECKIN'
     const attResult = await db.query(
       `INSERT INTO attendance (event_id, student_id, method, scanned_at, checked_in_at)
        VALUES ($1, $2, 'SELF_CHECKIN', now(), now())
-       ON CONFLICT (event_id, student_id)
-       DO UPDATE SET checked_in_at = now(), scanned_at = now(), method = 'SELF_CHECKIN'
+       ON CONFLICT (event_id, student_id) DO NOTHING
        RETURNING *`,
       [eventIdNum, resolvedStudentId]
     );
+
+    if (attResult.rows.length === 0) {
+      return res.status(409).json({
+        ok: false,
+        alreadyCheckedIn: true,
+        error: `Attendance already recorded for "${event.title}". One-time access limit reached.`,
+      });
+    }
 
     // Update or insert event_registrations with status 'ATTENDED'
     const qrCodeValue = `UNIDOS-EVT${eventIdNum}-STU${resolvedStudentId}`;

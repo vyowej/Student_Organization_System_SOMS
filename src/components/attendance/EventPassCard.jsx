@@ -139,7 +139,7 @@ export default function EventPassCard({
 
   const studentDisplayName =
     formatDisplayName(student) ||
-    `${registration?.lastName || ''}, ${registration?.firstName || ''}`.replace(/^,\s*/, '') ||
+    formatDisplayName(registration) ||
     'Registered Student'
   const studentIdNumber = student?.studentId || registration?.studentId || registration?.studentNumber || 'Student ID'
   const rawRegId = registration?.qrCodeValue || registration?.id || registration?.registrationId || '1'
@@ -178,7 +178,7 @@ export default function EventPassCard({
           </div>
         </div>
         <Badge tone={isAttended ? 'success' : 'warning'}>
-          {isAttended ? '✓ Verified Present' : 'Ready for Check-in'}
+          {isAttended ? 'Verified Present' : 'Ready for Check-in'}
         </Badge>
       </div>
 

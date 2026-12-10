@@ -20,6 +20,16 @@ export const ORGANIZATION_COMMITTEES = [
   'General Operations Committee',
 ]
 
+export const ADVISER_HIERARCHY_ENTRY = {
+  rank: 0,
+  code: 'ADVISER',
+  title: 'Faculty Adviser',
+  tierLabel: 'Tier 0 · Faculty Oversight & Advisory',
+  defaultCommittee: 'Faculty Advisory',
+  isAdviser: true,
+  isOfficer: false,
+}
+
 export const OFFICER_HIERARCHY = [
   {
     rank: 1,
@@ -27,6 +37,7 @@ export const OFFICER_HIERARCHY = [
     title: 'President',
     tierLabel: 'Tier 1 · Chief Executive',
     defaultCommittee: 'Executive Committee',
+    isOfficer: true,
   },
   {
     rank: 2,
@@ -34,6 +45,7 @@ export const OFFICER_HIERARCHY = [
     title: 'Vice President',
     tierLabel: 'Tier 2 · Deputy Executive',
     defaultCommittee: 'Internal & External Affairs Committee',
+    isOfficer: true,
   },
   {
     rank: 3,
@@ -41,6 +53,7 @@ export const OFFICER_HIERARCHY = [
     title: 'Secretary',
     tierLabel: 'Tier 3 · Secretariat',
     defaultCommittee: 'Documentation & Secretariat Committee',
+    isOfficer: true,
   },
   {
     rank: 4,
@@ -48,6 +61,7 @@ export const OFFICER_HIERARCHY = [
     title: 'Treasurer',
     tierLabel: 'Tier 4 · Finance',
     defaultCommittee: 'Finance & Budget Committee',
+    isOfficer: true,
   },
   {
     rank: 5,
@@ -55,6 +69,7 @@ export const OFFICER_HIERARCHY = [
     title: 'Auditor',
     tierLabel: 'Tier 5 · Audit & Compliance',
     defaultCommittee: 'Audit & Compliance Committee',
+    isOfficer: true,
   },
   {
     rank: 6,
@@ -62,6 +77,7 @@ export const OFFICER_HIERARCHY = [
     title: 'Public Information Officer (PIO)',
     tierLabel: 'Tier 6 · Communications',
     defaultCommittee: 'Publicity & Media Committee',
+    isOfficer: true,
   },
   {
     rank: 7,
@@ -69,15 +85,21 @@ export const OFFICER_HIERARCHY = [
     title: 'Committee Chairperson',
     tierLabel: 'Tier 7 · Committee Lead',
     defaultCommittee: 'Programs & Events Committee',
+    isOfficer: true,
   },
   {
     rank: 8,
     code: 'MEMBER',
-    title: 'Committee Member',
-    tierLabel: 'Tier 8 · Committee Staff',
-    defaultCommittee: 'General Operations Committee',
+    title: 'Regular Member',
+    tierLabel: 'Regular Member · Non-Officer',
+    defaultCommittee: 'General Membership',
+    isOfficer: false,
   },
 ]
+
+export const OFFICER_ROLES_ONLY = OFFICER_HIERARCHY.filter((entry) => entry.code !== 'MEMBER')
+export const FULL_ORG_HIERARCHY = [ADVISER_HIERARCHY_ENTRY, ...OFFICER_HIERARCHY]
+export const CONFIGURABLE_RBAC_ROLES = [ADVISER_HIERARCHY_ENTRY, ...OFFICER_ROLES_ONLY]
 
 export const CANONICAL_PROGRAMS = [
   { id: 'BSCS', name: 'BS in Computer Science', acronym: 'BSCS', college: 'College of Computing Studies' },
@@ -92,7 +114,7 @@ export const CANONICAL_PROGRAMS = [
   { id: 'BSABE', name: 'BS in Agricultural and Biosystems Engineering', acronym: 'BSABE', college: 'College of Engineering' },
   { id: 'BSArch', name: 'BS in Architecture', acronym: 'BSArch', college: 'College of Architecture' },
   { id: 'BSN', name: 'BS in Nursing', acronym: 'BSN', college: 'College of Nursing' },
-  { id: 'BSA', name: 'BS in Accountancy', acronym: 'BSA', college: 'College of Liberal Arts / Business' },
+  { id: 'BSACCT', name: 'BS in Accountancy', acronym: 'BSACCT', college: 'College of Liberal Arts / Business' },
   { id: 'BSBA', name: 'BS in Business Administration', acronym: 'BSBA', college: 'College of Liberal Arts / Business' },
   { id: 'BSEcon', name: 'BS in Economics', acronym: 'BSEcon', college: 'College of Liberal Arts' },
   { id: 'BAComm', name: 'BA in Communication', acronym: 'BAComm', college: 'College of Liberal Arts' },
@@ -107,7 +129,7 @@ export const CANONICAL_PROGRAMS = [
   { id: 'BSCrim', name: 'BS in Criminology', acronym: 'BSCrim', college: 'College of Criminal Justice Education' },
   { id: 'BSSW', name: 'BS in Social Work', acronym: 'BSSW', college: 'College of Social Work and Community Development' },
   { id: 'BPA', name: 'Bachelor of Public Administration', acronym: 'BPA', college: 'College of Public Administration and Development Studies' },
-  { id: 'BSAgri', name: 'BS in Agriculture', acronym: 'BSAgri', college: 'College of Agriculture' },
+  { id: 'BSA', name: 'BS in Agriculture', acronym: 'BSA', college: 'College of Agriculture' },
   { id: 'BSF', name: 'BS in Forestry', acronym: 'BSF', college: 'College of Forestry and Environmental Studies' },
   { id: 'BSND', name: 'BS in Nutrition and Dietetics', acronym: 'BSND', college: 'College of Home Economics' },
   { id: 'BSHM', name: 'BS in Hospitality Management', acronym: 'BSHM', college: 'College of Home Economics' },
@@ -141,6 +163,9 @@ export function normalizeYearLevelOption(value) {
 export function getHierarchyEntry(roleOrCode) {
   const norm = String(roleOrCode ?? '').trim().toUpperCase().replace(/\s+/g, '_')
   if (!norm) return OFFICER_HIERARCHY[OFFICER_HIERARCHY.length - 1]
+  if (norm === 'ADVISER' || norm === 'FACULTY_ADVISER' || norm === 'ORGANIZATION_ADVISER') {
+    return ADVISER_HIERARCHY_ENTRY
+  }
 
   const exact = OFFICER_HIERARCHY.find(
     (item) =>

@@ -9,20 +9,21 @@ export const studentPages = [
   { path: 'dashboard', title: 'Student Dashboard', description: 'Your verified student profile, campus events, and organization directory.', to: '/student/dashboard' },
   { path: 'organizations', title: 'Organizations Directory', description: 'Browse accredited student organizations across WMSU and apply to join.', to: '/student/organizations' },
   { path: 'events', title: 'Campus Events', description: 'Explore upcoming campus events and manage your registrations.', to: '/student/events' },
+  { path: 'profile', title: 'My Profile', description: 'Manage your student profile, academic details, COR verification, and account security.', to: '/student/profile' },
 ]
 
 export const officerPages = [
-  { path: 'dashboard', title: 'Officer Dashboard', description: 'An overview of your organization’s activity and requests.', to: '/officer/dashboard' },
-  { path: 'organization', title: 'Organization Profile', description: 'Manage the profile and public information for your organization.', to: '/officer/organization' },
-  { path: 'members', title: 'Officers & Committees', description: 'Manage officer hierarchy, committee assignments, demotions, and removals.', to: '/officer/members' },
-  { path: 'membership-requests', title: 'Officer Applications', description: 'Review applicants and COR documents for officer & committee roles.', to: '/officer/membership-requests' },
-  { path: 'events', title: 'Events', description: 'Manage event proposals and your organization’s activities.', to: '/officer/events' },
-  { path: 'attendance', title: 'Attendance', description: 'Record and review check-ins for your organization’s events.', to: '/officer/attendance' },
-  { path: 'events/create', title: 'Create Event Proposal', description: 'Prepare an event proposal and compliance upload for review.', to: '/officer/events/create' },
-  { path: 'announcements', title: 'Announcements', description: 'Prepare updates for your organization’s officers and committees.', to: '/officer/announcements' },
-  { path: 'documents', title: 'Documents', description: 'View organizational documents and submission statuses.', to: '/officer/documents' },
-  { path: 'reports', title: 'Activity Reports', description: 'Review activity records and accomplishment reports.', to: '/officer/reports' },
-  { path: 'settings', title: 'Organization Settings', description: 'Review organization preferences and account settings.', to: '/officer/settings' },
+  { path: 'dashboard', title: 'Officer Dashboard', shortTitle: 'Dashboard', description: 'An overview of your organization’s activity and requests.', to: '/officer/dashboard', requiredPermissions: [] },
+  { path: 'organization', title: 'Organization Profile', shortTitle: 'Profile', description: 'Manage the profile and public information for your organization.', to: '/officer/organization', requiredPermissions: [] },
+  { path: 'members', title: 'Officers & RBAC', shortTitle: 'Officers & RBAC', description: 'Manage officer hierarchy, regular members, and role-based permissions.', to: '/officer/members', requiredPermissions: ['manageOfficerHierarchy', 'enrollOfficers', 'manageRolePermissions'] },
+  { path: 'membership-requests', title: 'Applications', shortTitle: 'Applications', description: 'Review incoming regular member and officer position applications.', to: '/officer/membership-requests', requiredPermissions: ['reviewApplications'] },
+  { path: 'events', title: 'Events', shortTitle: 'Events', description: 'Manage event proposals and your organization’s activities.', to: '/officer/events', requiredPermissions: ['draftEvents', 'submitEvents', 'deleteEvents', 'editEventBudget'] },
+  { path: 'attendance', title: 'Attendance', shortTitle: 'Attendance', description: 'Record and review check-ins for your organization’s events.', to: '/officer/attendance', requiredPermissions: ['manageAttendanceSession', 'recordAttendance', 'exportAttendance'] },
+  { path: 'events/create', title: 'Create Event Proposal', shortTitle: 'New Event', description: 'Prepare an event proposal and compliance upload for review.', to: '/officer/events/create', requiredPermissions: ['draftEvents', 'submitEvents'] },
+  { path: 'announcements', title: 'Announcements', shortTitle: 'Announcements', description: 'Create, draft, and publish official organization announcements.', to: '/officer/announcements', requiredPermissions: ['manageAnnouncements'] },
+  { path: 'documents', title: 'Documents', shortTitle: 'Documents', description: 'Upload and track organizational compliance documents.', to: '/officer/documents', requiredPermissions: ['uploadSecretariatDocs', 'uploadFinancialDocs', 'submitReports'] },
+  { path: 'reports', title: 'Activity Reports', shortTitle: 'Reports', description: 'Submit and review activity and accomplishment reports.', to: '/officer/reports', requiredPermissions: ['submitReports', 'exportAttendance'] },
+  { path: 'settings', title: 'Organization Settings', shortTitle: 'Settings', description: 'Configure organization preferences, access policies, and RBAC settings.', to: '/officer/settings', requiredPermissions: ['manageOrgSettings', 'requestGovernanceChanges', 'manageRolePermissions'] },
 ]
 
 export const adviserPages = [
@@ -31,6 +32,7 @@ export const adviserPages = [
   { path: 'approvals', title: 'Approvals', description: 'Review proposals, compliance files, and reports submitted by organizations.', to: '/adviser/approvals' },
   { path: 'events', title: 'Events', description: 'Review the schedule of activities for your organizations.', to: '/adviser/events' },
   { path: 'reports', title: 'Activity Reports', description: 'Review submitted accomplishment reports.', to: '/adviser/reports' },
+  { path: 'profile', title: 'My Profile', description: 'Manage your faculty adviser profile, college affiliation, assigned organizations, and account security.', to: '/adviser/profile' },
 ]
 
 export const adminPages = [
@@ -52,7 +54,7 @@ export const roleNavigation = {
     pages: studentPages,
     home: '/student/dashboard',
     notifications: '/student/events',
-    profile: '/student/dashboard',
+    profile: '/student/profile',
   },
   'Organization Officer': {
     pages: officerPages.filter((page) => page.path !== 'events/create'),
@@ -64,7 +66,7 @@ export const roleNavigation = {
     pages: adviserPages,
     home: '/adviser/dashboard',
     notifications: '/adviser/approvals',
-    profile: '/adviser/organizations',
+    profile: '/adviser/profile',
   },
   'Student Affairs Admin': {
     pages: adminPages,
@@ -82,7 +84,7 @@ export const officerPositions = [
   'Auditor',
   'Public Information Officer (PIO)',
   'Committee Chairperson',
-  'Committee Member',
+  'Regular Member',
 ]
 
 export const officerEventStatuses = {

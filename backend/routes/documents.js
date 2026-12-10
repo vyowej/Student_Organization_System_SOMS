@@ -11,7 +11,6 @@ const { resolvePositiveInt } = require('../utils');
 const {
   classifyDocumentPermission,
   extractActorUserId,
-  resolveActorContext,
   requireOfficerPermission,
 } = require('../officerPermissions');
 const { requireAuth } = require('../auth');
@@ -41,7 +40,8 @@ function normalizeDocStatus(input) {
   const upper = String(input).trim().toUpperCase();
   if (VALID_DOC_STATUSES.includes(upper)) return upper;
   if (upper === 'VERIFIED') return 'APPROVED';
-  if (upper === 'RETURNED' || upper === 'PENDING_VERIFICATION' || upper === 'REVISION_REQUESTED') return 'PENDING';
+  if (upper === 'RETURNED' || upper === 'REVISION_REQUESTED' || upper === 'RETURNED_FOR_REVISION') return 'REJECTED';
+  if (upper === 'PENDING_VERIFICATION') return 'PENDING';
   return 'PENDING';
 }
 
@@ -206,7 +206,8 @@ router.post('/', async (req, res) => {
       return res.status(404).json({ error: 'Organization not found' });
     }
 
-    const safeUploadedBy = resolvePositiveInt(uploaded_by);
+    const actorUserId = extractActorUserId(req);
+    const safeUploadedBy = actorUserId || resolvePositiveInt(uploaded_by);
     const docType = normalizeDocType(type || doc_type);
     const resolvedFileName = (file_name || fileName || '').trim() || null;
     const resolvedFileData = typeof (file_data ?? fileData) === 'string' && (file_data ?? fileData).trim()
@@ -236,7 +237,7 @@ router.post('/', async (req, res) => {
       hasAccomplishmentFields,
     });
     const permCheck = await requireOfficerPermission({
-      actorUserId: extractActorUserId(req, [uploaded_by]),
+      actorUserId,
       organizationId: orgIdNum,
       permission: requiredDocPerm,
     });
@@ -333,7 +334,8 @@ router.put('/:id/review', async (req, res) => {
       return res.status(400).json({ error: 'Valid document ID is required.' });
     }
     const { status, reviewed_by, review_remarks } = req.body || {};
-    const safeReviewedBy = resolvePositiveInt(reviewed_by);
+    const actorUserId = extractActorUserId(req);
+    const safeReviewedBy = actorUserId || resolvePositiveInt(reviewed_by);
 
     const normalizedStatus = normalizeDocStatus(status);
 
@@ -358,18 +360,14 @@ router.put('/:id/review', async (req, res) => {
     if (existingDoc.rows.length === 0) {
       return res.status(404).json({ error: 'Document not found' });
     }
-    const reviewerActor = await resolveActorContext(
-      extractActorUserId(req, [reviewed_by]),
-      existingDoc.rows[0].organization_id
-    );
-    if (
-      !reviewerActor ||
-      reviewerActor.inactive ||
-      (!reviewerActor.isAdmin && !(reviewerActor.isAdviser && (reviewerActor.isAssignedAdviser || reviewerActor.isCoordinator)))
-    ) {
-      return res.status(403).json({
-        error: 'Action restricted: Reviewing or approving organization documents is reserved for the Faculty Adviser and Student Affairs Admin.',
-      });
+    const permCheck = await requireOfficerPermission({
+      actorUserId,
+      organizationId: existingDoc.rows[0].organization_id,
+      permission: 'reviewDocuments',
+      allowAdviser: true,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
     }
     if (existingDoc.rows.length > 0 && existingDoc.rows[0].review_remarks) {
       const rawText = String(existingDoc.rows[0].review_remarks).trim();

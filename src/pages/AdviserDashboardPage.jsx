@@ -12,8 +12,9 @@ import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import { UserProfileBanner } from '../components/ui/UserAvatar.jsx'
 import { useToast } from '../components/ui/useToast.js'
-import { formatDisplayName } from '../data/displayName.js'
+import { formatGreetingName } from '../data/displayName.js'
 
 function StatCard({ label, value, to }) {
   return (
@@ -79,25 +80,33 @@ export default function AdviserDashboardPage() {
     ...pendingEvents.map((event) => ({ ...event, type: 'Event Proposal', title: event.title, submittedDate: event.submittedDate || event.date, to: '/adviser/events' })),
     ...pendingDocuments.map((document) => ({ ...document, type: 'Organization Document', to: '/adviser/approvals' })),
     ...pendingReports.map((report) => ({ ...report, type: 'Accomplishment Report', title: report.eventTitle, submittedDate: report.submittedDate, to: '/adviser/reports' })),
-    ...pendingApplications.map((app) => ({
-      ...app,
-      type: 'Officer Application',
-      title: `${app.name || 'Officer Applicant'} — Officer Application`,
-      submittedDate: app.applicationDate || 'Recently',
-      to: '/adviser/approvals',
-    })),
+    ...pendingApplications.map((app) => {
+      const isOfficerApp = app.applicationType === 'OFFICER'
+      return {
+        ...app,
+        type: isOfficerApp ? 'Officer Application' : 'Membership Application',
+        title: `${app.name || 'Applicant'} — ${isOfficerApp ? 'Officer Application' : 'Regular Membership Application'}`,
+        submittedDate: app.applicationDate || 'Recently',
+        to: '/adviser/approvals',
+      }
+    }),
   ]
 
   return (
     <div className="adviser-page">
       <PageHeader
         actions={(
-          <Button onClick={() => setPasswordModalOpen(true)} type="button" variant="secondary">
-            Change Password
-          </Button>
+          <>
+            <Link className="button button-secondary" to="/adviser/profile">
+              My Profile
+            </Link>
+            <Button onClick={() => setPasswordModalOpen(true)} type="button" variant="secondary">
+              Change Password
+            </Button>
+          </>
         )}
         description="Review proposals, support assigned organizations, and keep activities on track."
-        title={`Welcome, ${formatDisplayName(currentUser) || 'Faculty Adviser'}`}
+        title={`Welcome, ${formatGreetingName(currentUser) || 'Faculty Adviser'}`}
       >
         <div className="adviser-stat-grid">
           <StatCard label="Organizations Under Advisement" value={effectiveOrgs.length} to="/adviser/organizations" />
@@ -106,6 +115,24 @@ export default function AdviserDashboardPage() {
           <StatCard label="Verified Accomplishment Reports" value={verifiedReports.length} to="/adviser/reports" />
         </div>
       </PageHeader>
+
+      <Card className="adviser-panel">
+        <UserProfileBanner
+          actions={(
+            <Link className="button button-secondary button-sm" to="/adviser/profile">
+              Manage Profile <Icon name="arrow-right" size={12} />
+            </Link>
+          )}
+          activePortalRole="Organization Adviser"
+          compact
+          extraBadges={
+            <Badge tone="neutral">
+              {effectiveOrgs.length} Assigned {effectiveOrgs.length === 1 ? 'Org' : 'Orgs'}
+            </Badge>
+          }
+          user={currentUser}
+        />
+      </Card>
 
       <div className="adviser-dashboard-columns">
         <Card className="adviser-panel">

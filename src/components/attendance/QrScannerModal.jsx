@@ -4,7 +4,16 @@ import Button from '../ui/Button.jsx'
 import Icon from '../ui/Icon.jsx'
 import Modal from '../ui/Modal.jsx'
 
-export default function QrScannerModal({ open, onClose, onScan, eventTitle }) {
+export default function QrScannerModal({
+  open,
+  onClose,
+  onScan,
+  eventTitle,
+  title = 'Scan Participant QR Pass',
+  subtitle = '',
+  fileButtonLabel = 'Scan from QR Image',
+  cameraErrorHint = 'Live camera access is unavailable or permission was denied. Upload a QR code image below or use the backup code instead.',
+}) {
   const rawId = useId().replace(/:/g, '')
   const cameraNodeId = `unidos-qr-reader-${rawId}`
   const fileNodeId = `unidos-qr-file-${rawId}`
@@ -70,7 +79,7 @@ export default function QrScannerModal({ open, onClose, onScan, eventTitle }) {
         }
       } catch {
         if (!cancelled) {
-          setCameraError('Live camera access is unavailable or permission was denied. Upload a participant Event Pass QR image below instead.')
+          setCameraError(cameraErrorHint)
         }
       }
     }, 80)
@@ -83,7 +92,7 @@ export default function QrScannerModal({ open, onClose, onScan, eventTitle }) {
       stopScanner(instance)
       setCameraReady(false)
     }
-  }, [open, cameraNodeId])
+  }, [open, cameraNodeId, cameraErrorHint])
 
   const handleFileUpload = async (event) => {
     const file = event.target.files?.[0]
@@ -106,11 +115,15 @@ export default function QrScannerModal({ open, onClose, onScan, eventTitle }) {
   }
 
   return (
-    <Modal onClose={onClose} open={open} size="md" title="Scan Participant QR Pass">
+    <Modal onClose={onClose} open={open} size="md" title={title}>
       <div className="qr-scanner-modal-body">
-        {eventTitle && (
+        {(subtitle || eventTitle) && (
           <p className="qr-scanner-event-subtitle">
-            Checking in attendees for <strong>{eventTitle}</strong>
+            {subtitle || (
+              <>
+                Checking in attendees for <strong>{eventTitle}</strong>
+              </>
+            )}
           </p>
         )}
 
@@ -133,7 +146,7 @@ export default function QrScannerModal({ open, onClose, onScan, eventTitle }) {
         <div className="qr-scanner-upload-row">
           <label className="button button-secondary qr-scanner-file-btn">
             <Icon name="upload" size={16} />
-            <span>{fileBusy ? 'Scanning image…' : 'Scan from QR Pass Image'}</span>
+            <span>{fileBusy ? 'Scanning image…' : fileButtonLabel}</span>
             <input
               accept="image/*"
               disabled={fileBusy}

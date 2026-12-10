@@ -2,6 +2,7 @@ const db = require('./db');
 const { resolvePositiveInt } = require('./utils');
 
 const POSITION_RANKS = {
+  ADVISER: 0,
   PRESIDENT: 1,
   VICE_PRESIDENT: 2,
   SECRETARY: 3,
@@ -13,6 +14,7 @@ const POSITION_RANKS = {
 };
 
 const POSITION_TITLES = {
+  ADVISER: 'Faculty Adviser',
   PRESIDENT: 'President',
   VICE_PRESIDENT: 'Vice President',
   SECRETARY: 'Secretary',
@@ -20,34 +22,281 @@ const POSITION_TITLES = {
   AUDITOR: 'Auditor',
   PRO: 'Public Information Officer (PIO)',
   OTHER_OFFICER: 'Committee Chairperson',
-  MEMBER: 'Committee Member',
+  MEMBER: 'Regular Member',
 };
 
+const CONFIGURABLE_ROLE_CODES = [
+  'ADVISER',
+  'PRESIDENT',
+  'VICE_PRESIDENT',
+  'SECRETARY',
+  'TREASURER',
+  'AUDITOR',
+  'PRO',
+  'OTHER_OFFICER',
+];
+
+const OFFICER_TIER_CODES = [
+  'PRESIDENT',
+  'VICE_PRESIDENT',
+  'SECRETARY',
+  'TREASURER',
+  'AUDITOR',
+  'PRO',
+  'OTHER_OFFICER',
+];
+
+const ALL_PERMISSION_KEYS = [
+  'manageOfficerHierarchy',
+  'manageRolePermissions',
+  'editOrgProfile',
+  'editOrgContact',
+  'manageOrgSettings',
+  'requestGovernanceChanges',
+  'reviewApplications',
+  'enrollOfficers',
+  'draftEvents',
+  'submitEvents',
+  'deleteEvents',
+  'editEventBudget',
+  'manageAttendanceSession',
+  'recordAttendance',
+  'exportAttendance',
+  'uploadSecretariatDocs',
+  'uploadFinancialDocs',
+  'submitReports',
+  'manageAnnouncements',
+  'reviewEvents',
+  'reviewDocuments',
+];
+
+// Permissions that represent President-level actions & responsibilities
+// and can be granted to (or revoked from) specific tier-based roles by the President.
+const PRESIDENTIAL_DELEGABLE_PERMISSIONS = [
+  'manageOfficerHierarchy',
+  'editOrgProfile',
+  'editOrgContact',
+  'manageOrgSettings',
+  'requestGovernanceChanges',
+  'reviewApplications',
+  'enrollOfficers',
+  'draftEvents',
+  'submitEvents',
+  'deleteEvents',
+  'editEventBudget',
+  'manageAttendanceSession',
+  'recordAttendance',
+  'exportAttendance',
+  'uploadSecretariatDocs',
+  'uploadFinancialDocs',
+  'submitReports',
+  'manageAnnouncements',
+];
+
+// Core executive permissions preserved on the President seat so the President
+// cannot be locked out of organization governance or RBAC administration.
+const PRESIDENT_LOCKED_PERMISSIONS = [
+  'manageOfficerHierarchy',
+  'manageRolePermissions',
+  'editOrgProfile',
+  'manageOrgSettings',
+  'requestGovernanceChanges',
+  'reviewApplications',
+  'draftEvents',
+  'submitEvents',
+];
+
+const PERMISSION_CATALOG = [
+  {
+    key: 'manageOfficerHierarchy',
+    label: 'Manage Officer Hierarchy',
+    group: 'Governance & Organization',
+    description: 'Assign, promote, reassign, demote, or remove organization officers and committees.',
+  },
+  {
+    key: 'manageRolePermissions',
+    label: 'Configure RBAC Permissions',
+    group: 'Governance & Organization',
+    description: 'Grant, restrict, or revoke role-based permissions and Presidential delegation.',
+  },
+  {
+    key: 'editOrgProfile',
+    label: 'Edit Organization Profile & Logo',
+    group: 'Governance & Organization',
+    description: 'Edit organization name, acronym, category, mission, vision, eligibility, and logo.',
+  },
+  {
+    key: 'editOrgContact',
+    label: 'Edit Contact & Social Channels',
+    group: 'Governance & Organization',
+    description: 'Update official organization email, contact number, and public social links.',
+  },
+  {
+    key: 'manageOrgSettings',
+    label: 'Manage Organization Settings',
+    group: 'Governance & Organization',
+    description: 'Configure organization notification preferences and private access details.',
+  },
+  {
+    key: 'requestGovernanceChanges',
+    label: 'Submit Governance Requests',
+    group: 'Governance & Organization',
+    description: 'Submit faculty adviser change or organization deactivation requests to Student Affairs.',
+  },
+  {
+    key: 'reviewApplications',
+    label: 'Review Membership Applications',
+    group: 'Membership & Onboarding',
+    description: 'View, approve, or reject student membership and officer applications.',
+  },
+  {
+    key: 'enrollOfficers',
+    label: 'Direct Member / Officer Enrollment',
+    group: 'Membership & Onboarding',
+    description: 'Directly enroll students or officers into the organization roster.',
+  },
+  {
+    key: 'draftEvents',
+    label: 'Create & Edit Event Drafts',
+    group: 'Events & Proposals',
+    description: 'Create and edit draft or returned event proposals within the organization.',
+  },
+  {
+    key: 'submitEvents',
+    label: 'Submit Event Proposals',
+    group: 'Events & Proposals',
+    description: 'Formally submit or resubmit event proposals for faculty adviser review.',
+  },
+  {
+    key: 'deleteEvents',
+    label: 'Delete Event Proposals',
+    group: 'Events & Proposals',
+    description: 'Delete draft, returned, or cancelled event proposals.',
+  },
+  {
+    key: 'editEventBudget',
+    label: 'Edit Proposed Event Budgets',
+    group: 'Events & Proposals',
+    description: 'Update proposed financial budgets on draft and returned events.',
+  },
+  {
+    key: 'manageAttendanceSession',
+    label: 'Manage Attendance Sessions',
+    group: 'Attendance & Turnout',
+    description: 'Generate event attendance codes and pause or resume live check-in sessions.',
+  },
+  {
+    key: 'recordAttendance',
+    label: 'Record & Scan Attendance',
+    group: 'Attendance & Turnout',
+    description: 'Scan QR passes, record manual check-ins, and toggle attendee presence.',
+  },
+  {
+    key: 'exportAttendance',
+    label: 'Export Attendance Rosters',
+    group: 'Attendance & Turnout',
+    description: 'Export event attendance rosters as CSV sheets.',
+  },
+  {
+    key: 'uploadSecretariatDocs',
+    label: 'Upload Secretariat Documents',
+    group: 'Documents & Communications',
+    description: 'Upload and manage official compliance, constitution, and secretariat filings.',
+  },
+  {
+    key: 'uploadFinancialDocs',
+    label: 'Upload Financial Statements',
+    group: 'Documents & Communications',
+    description: 'Upload and manage financial statements and budget liquidation documents.',
+  },
+  {
+    key: 'submitReports',
+    label: 'Submit Accomplishment Reports',
+    group: 'Documents & Communications',
+    description: 'Submit official activity accomplishment and audit reports.',
+  },
+  {
+    key: 'manageAnnouncements',
+    label: 'Manage Announcements & Drafts',
+    group: 'Documents & Communications',
+    description: 'Create, draft, edit, publish, pin, archive, or delete organization announcements.',
+  },
+  {
+    key: 'reviewEvents',
+    label: 'Endorse / Review Event Proposals',
+    group: 'Adviser Oversight',
+    description: 'Endorse, return for revision, or reject organization event proposals (Faculty Adviser).',
+    adviserScope: true,
+  },
+  {
+    key: 'reviewDocuments',
+    label: 'Review Documents & Reports',
+    group: 'Adviser Oversight',
+    description: 'Approve, verify, return, or reject compliance documents and accomplishment reports (Faculty Adviser).',
+    adviserScope: true,
+  },
+];
+
+function buildPermissionMap(overrides = {}) {
+  const base = {};
+  for (const key of ALL_PERMISSION_KEYS) {
+    base[key] = Boolean(overrides[key]);
+  }
+  return base;
+}
+
 const POSITION_PERMISSIONS = {
-  PRESIDENT: {
+  ADVISER: buildPermissionMap({
     manageOfficerHierarchy: true,
-    editOrgProfile: true,
+    manageRolePermissions: false,
+    editOrgProfile: false,
     editOrgContact: false,
-    manageOrgSettings: true,
-    requestGovernanceChanges: true,
-    reviewApplications: false,
-    enrollOfficers: false,
+    manageOrgSettings: false,
+    requestGovernanceChanges: false,
+    reviewApplications: true,
+    enrollOfficers: true,
     draftEvents: false,
     submitEvents: false,
     deleteEvents: false,
     editEventBudget: false,
     manageAttendanceSession: false,
     recordAttendance: false,
-    exportAttendance: false,
+    exportAttendance: true,
     uploadSecretariatDocs: false,
     uploadFinancialDocs: false,
     submitReports: false,
     manageAnnouncements: false,
-  },
-  VICE_PRESIDENT: {
+    reviewEvents: true,
+    reviewDocuments: true,
+  }),
+  PRESIDENT: buildPermissionMap({
+    manageOfficerHierarchy: true,
+    manageRolePermissions: true,
+    editOrgProfile: true,
+    editOrgContact: true,
+    manageOrgSettings: true,
+    requestGovernanceChanges: true,
+    reviewApplications: true,
+    enrollOfficers: true,
+    draftEvents: true,
+    submitEvents: true,
+    deleteEvents: true,
+    editEventBudget: true,
+    manageAttendanceSession: true,
+    recordAttendance: true,
+    exportAttendance: true,
+    uploadSecretariatDocs: true,
+    uploadFinancialDocs: true,
+    submitReports: true,
+    manageAnnouncements: true,
+    reviewEvents: false,
+    reviewDocuments: false,
+  }),
+  VICE_PRESIDENT: buildPermissionMap({
     manageOfficerHierarchy: false,
-    editOrgProfile: false,
-    editOrgContact: false,
+    manageRolePermissions: false,
+    editOrgProfile: true,
+    editOrgContact: true,
     manageOrgSettings: false,
     requestGovernanceChanges: false,
     reviewApplications: true,
@@ -62,207 +311,127 @@ const POSITION_PERMISSIONS = {
     uploadSecretariatDocs: false,
     uploadFinancialDocs: false,
     submitReports: false,
-    manageAnnouncements: false,
-  },
-  SECRETARY: {
-    manageOfficerHierarchy: false,
-    editOrgProfile: false,
-    editOrgContact: false,
-    manageOrgSettings: false,
-    requestGovernanceChanges: false,
-    reviewApplications: false,
-    enrollOfficers: false,
-    draftEvents: false,
-    submitEvents: false,
-    deleteEvents: false,
-    editEventBudget: false,
+    manageAnnouncements: true,
+    reviewEvents: false,
+    reviewDocuments: false,
+  }),
+  SECRETARY: buildPermissionMap({
     manageAttendanceSession: true,
     recordAttendance: true,
     exportAttendance: true,
     uploadSecretariatDocs: true,
-    uploadFinancialDocs: false,
-    submitReports: false,
-    manageAnnouncements: false,
-  },
-  TREASURER: {
-    manageOfficerHierarchy: false,
-    editOrgProfile: false,
-    editOrgContact: false,
-    manageOrgSettings: false,
-    requestGovernanceChanges: false,
-    reviewApplications: false,
-    enrollOfficers: false,
-    draftEvents: false,
-    submitEvents: false,
-    deleteEvents: false,
+  }),
+  TREASURER: buildPermissionMap({
     editEventBudget: true,
-    manageAttendanceSession: false,
-    recordAttendance: false,
-    exportAttendance: false,
-    uploadSecretariatDocs: false,
     uploadFinancialDocs: true,
-    submitReports: false,
-    manageAnnouncements: false,
-  },
-  AUDITOR: {
-    manageOfficerHierarchy: false,
-    editOrgProfile: false,
-    editOrgContact: false,
-    manageOrgSettings: false,
-    requestGovernanceChanges: false,
-    reviewApplications: false,
-    enrollOfficers: false,
-    draftEvents: false,
-    submitEvents: false,
-    deleteEvents: false,
-    editEventBudget: false,
-    manageAttendanceSession: false,
-    recordAttendance: false,
+  }),
+  AUDITOR: buildPermissionMap({
     exportAttendance: true,
-    uploadSecretariatDocs: false,
-    uploadFinancialDocs: false,
     submitReports: true,
-    manageAnnouncements: false,
-  },
-  PRO: {
-    manageOfficerHierarchy: false,
-    editOrgProfile: false,
+  }),
+  PRO: buildPermissionMap({
     editOrgContact: true,
-    manageOrgSettings: false,
-    requestGovernanceChanges: false,
-    reviewApplications: false,
-    enrollOfficers: false,
-    draftEvents: false,
-    submitEvents: false,
-    deleteEvents: false,
-    editEventBudget: false,
-    manageAttendanceSession: false,
-    recordAttendance: false,
-    exportAttendance: false,
-    uploadSecretariatDocs: false,
-    uploadFinancialDocs: false,
-    submitReports: false,
     manageAnnouncements: true,
-  },
-  OTHER_OFFICER: {
-    manageOfficerHierarchy: false,
-    editOrgProfile: false,
-    editOrgContact: false,
-    manageOrgSettings: false,
-    requestGovernanceChanges: false,
-    reviewApplications: false,
-    enrollOfficers: false,
+  }),
+  OTHER_OFFICER: buildPermissionMap({
     draftEvents: true,
-    submitEvents: false,
-    deleteEvents: false,
-    editEventBudget: false,
-    manageAttendanceSession: false,
     recordAttendance: true,
-    exportAttendance: false,
-    uploadSecretariatDocs: false,
-    uploadFinancialDocs: false,
-    submitReports: false,
-    manageAnnouncements: false,
-  },
-  MEMBER: {
-    manageOfficerHierarchy: false,
-    editOrgProfile: false,
-    editOrgContact: false,
-    manageOrgSettings: false,
-    requestGovernanceChanges: false,
-    reviewApplications: false,
-    enrollOfficers: false,
-    draftEvents: false,
-    submitEvents: false,
-    deleteEvents: false,
-    editEventBudget: false,
-    manageAttendanceSession: false,
-    recordAttendance: false,
-    exportAttendance: false,
-    uploadSecretariatDocs: false,
-    uploadFinancialDocs: false,
-    submitReports: false,
-    manageAnnouncements: false,
-  },
+  }),
+  MEMBER: buildPermissionMap({}),
 };
 
 const PERMISSION_META = {
   manageOfficerHierarchy: {
     action: 'manage officer hierarchy seats, roles, demotions, or removals',
-    owners: 'President',
+    owners: 'President or an authorized officer/adviser',
+  },
+  manageRolePermissions: {
+    action: 'configure role-based access control (RBAC) permissions',
+    owners: 'President or Student Affairs Admin',
   },
   editOrgProfile: {
     action: 'edit the official organization profile, mission/vision, eligibility, or logo',
-    owners: 'President',
+    owners: 'President, Vice President, or an authorized officer',
   },
   editOrgContact: {
     action: 'update organization contact details and social media channels',
-    owners: 'Public Information Officer (PIO)',
+    owners: 'President, Vice President, PIO, or an authorized officer',
   },
   manageOrgSettings: {
-    action: 'change organization notification preferences',
-    owners: 'President',
+    action: 'change organization settings and notification preferences',
+    owners: 'President or an authorized officer',
   },
   requestGovernanceChanges: {
     action: 'submit faculty adviser change or organization deactivation requests',
-    owners: 'President',
+    owners: 'President or an authorized officer',
   },
   reviewApplications: {
-    action: 'approve or reject officer membership applications',
-    owners: 'Vice President',
+    action: 'view, approve, or reject membership and officer applications',
+    owners: 'President, Vice President, Faculty Adviser, or an authorized officer',
   },
   enrollOfficers: {
-    action: 'directly enroll new officers into the organization',
-    owners: 'Vice President',
+    action: 'directly enroll new members or officers into the organization',
+    owners: 'President, Vice President, Faculty Adviser, or an authorized officer',
   },
   draftEvents: {
     action: 'create or edit draft event proposals',
-    owners: 'Vice President or Committee Chairperson',
+    owners: 'President, Vice President, Committee Chairperson, or an authorized officer',
   },
   submitEvents: {
     action: 'submit event proposals for faculty adviser review',
-    owners: 'Vice President',
+    owners: 'President, Vice President, or an authorized officer',
   },
   deleteEvents: {
     action: 'delete event proposals',
-    owners: 'Vice President',
+    owners: 'President, Vice President, or an authorized officer',
   },
   editEventBudget: {
     action: 'update proposed event budgets',
-    owners: 'Treasurer or Vice President',
+    owners: 'President, Vice President, Treasurer, or an authorized officer',
   },
   manageAttendanceSession: {
     action: 'generate attendance codes or pause/resume attendance sessions',
-    owners: 'Secretary',
+    owners: 'President, Secretary, or an authorized officer',
   },
   recordAttendance: {
     action: 'record, scan, or toggle student event attendance',
-    owners: 'Secretary or Committee Chairperson',
+    owners: 'President, Secretary, Committee Chairperson, or an authorized officer',
   },
   exportAttendance: {
     action: 'export attendance rosters',
-    owners: 'Secretary or Auditor',
+    owners: 'President, Secretary, Auditor, Adviser, or an authorized officer',
   },
   uploadSecretariatDocs: {
     action: 'upload official secretariat and compliance documents',
-    owners: 'Secretary',
+    owners: 'President, Secretary, or an authorized officer',
   },
   uploadFinancialDocs: {
     action: 'upload or manage financial statements',
-    owners: 'Treasurer',
+    owners: 'President, Treasurer, or an authorized officer',
   },
   submitReports: {
     action: 'submit accomplishment and audit reports',
-    owners: 'Auditor',
+    owners: 'President, Auditor, or an authorized officer',
   },
   manageAnnouncements: {
-    action: 'create, edit, publish, archive, or delete organization announcements',
-    owners: 'Public Information Officer (PIO)',
+    action: 'create, draft, edit, publish, archive, or delete organization announcements',
+    owners: 'President, Vice President, PIO, or an authorized officer',
+  },
+  reviewEvents: {
+    action: 'endorse, return, or reject organization event proposals',
+    owners: 'authorized Faculty Adviser or Student Affairs Admin',
+  },
+  reviewDocuments: {
+    action: 'approve, verify, or reject organization compliance documents and reports',
+    owners: 'authorized Faculty Adviser or Student Affairs Admin',
   },
 };
 
 function normalizePositionCode(raw) {
   const code = String(raw || '').trim().toUpperCase().replace(/[\s.-]+/g, '_');
+  if (code === 'ADVISER' || code === 'FACULTY_ADVISER' || code === 'ORGANIZATION_ADVISER') {
+    return 'ADVISER';
+  }
   if (code === 'PIO' || code === 'PUBLIC_INFORMATION_OFFICER' || code === 'PUBLIC_RELATIONS_OFFICER') {
     return 'PRO';
   }
@@ -277,11 +446,151 @@ function normalizePositionCode(raw) {
 }
 
 function getPositionRank(code) {
-  return POSITION_RANKS[normalizePositionCode(code)] || 8;
+  const normalized = normalizePositionCode(code);
+  return POSITION_RANKS[normalized] !== undefined ? POSITION_RANKS[normalized] : 8;
 }
 
 function getPositionTitle(code) {
-  return POSITION_TITLES[normalizePositionCode(code)] || 'Committee Member';
+  return POSITION_TITLES[normalizePositionCode(code)] || 'Regular Member';
+}
+
+function sanitizePermissionOverrides(rawPermissions = {}, roleCode = null) {
+  const clean = {};
+  if (!rawPermissions || typeof rawPermissions !== 'object') return clean;
+  for (const key of ALL_PERMISSION_KEYS) {
+    if (typeof rawPermissions[key] === 'boolean') {
+      // Student officer roles cannot be granted Adviser-only institutional review rights
+      if (roleCode && roleCode !== 'ADVISER' && (key === 'reviewEvents' || key === 'reviewDocuments')) {
+        continue;
+      }
+      clean[key] = rawPermissions[key];
+    }
+  }
+  return clean;
+}
+
+function computeEffectivePermissions(roleCode, overrideRow = null) {
+  const normalizedRole = normalizePositionCode(roleCode);
+  const defaults = { ...(POSITION_PERMISSIONS[normalizedRole] || POSITION_PERMISSIONS.MEMBER) };
+
+  if (normalizedRole === 'MEMBER') {
+    return {
+      permissions: buildPermissionMap({}),
+      presidentialGrant: false,
+      overrides: {},
+    };
+  }
+
+  const presidentialGrant = Boolean(overrideRow?.presidential_grant);
+  const effective = { ...defaults };
+
+  if (presidentialGrant) {
+    for (const key of PRESIDENTIAL_DELEGABLE_PERMISSIONS) {
+      effective[key] = true;
+    }
+  }
+
+  const savedOverrides = sanitizePermissionOverrides(overrideRow?.permissions || {}, normalizedRole);
+  for (const [key, val] of Object.entries(savedOverrides)) {
+    effective[key] = val;
+  }
+
+  // President always retains core executive & RBAC authority
+  if (normalizedRole === 'PRESIDENT') {
+    for (const key of PRESIDENT_LOCKED_PERMISSIONS) {
+      effective[key] = true;
+    }
+  }
+
+  return {
+    permissions: effective,
+    presidentialGrant,
+    overrides: savedOverrides,
+  };
+}
+
+async function loadOrganizationRoleOverrides(organizationId, queryable = db) {
+  const safeOrgId = resolvePositiveInt(organizationId);
+  if (!safeOrgId) return new Map();
+
+  try {
+    const res = await queryable.query(
+      `SELECT orp.id,
+              orp.organization_id,
+              orp.role_code,
+              orp.permissions,
+              orp.presidential_grant,
+              orp.updated_by,
+              orp.updated_at,
+              CASE WHEN u.id IS NOT NULL
+                   THEN (u.last_name || ', ' || u.first_name || COALESCE(' ' || u.suffix, ''))
+                   ELSE NULL
+              END AS updated_by_name
+         FROM organization_role_permissions orp
+    LEFT JOIN users u ON u.id = orp.updated_by
+        WHERE orp.organization_id = $1`,
+      [safeOrgId]
+    );
+    const map = new Map();
+    for (const row of res.rows || []) {
+      map.set(normalizePositionCode(row.role_code), row);
+    }
+    return map;
+  } catch (err) {
+    // Graceful fallback if table has not yet been created in an older environment or unit-test mock
+    if (err && (err.code === '42P01' || err.code === '42703')) {
+      return new Map();
+    }
+    throw err;
+  }
+}
+
+async function resolveEffectiveRolePermissions(organizationId, roleCode, queryable = db) {
+  const normalizedRole = normalizePositionCode(roleCode);
+  if (normalizedRole === 'MEMBER') {
+    return computeEffectivePermissions('MEMBER', null);
+  }
+  const overridesMap = await loadOrganizationRoleOverrides(organizationId, queryable);
+  const overrideRow = overridesMap.get(normalizedRole) || null;
+  return computeEffectivePermissions(normalizedRole, overrideRow);
+}
+
+async function getOrganizationRbacMatrix(organizationId, queryable = db) {
+  const safeOrgId = resolvePositiveInt(organizationId);
+  const overridesMap = await loadOrganizationRoleOverrides(safeOrgId, queryable);
+
+  const roles = CONFIGURABLE_ROLE_CODES.map((roleCode) => {
+    const row = overridesMap.get(roleCode) || null;
+    const computed = computeEffectivePermissions(roleCode, row);
+    const defaults = POSITION_PERMISSIONS[roleCode] || POSITION_PERMISSIONS.MEMBER;
+    const isCustomized = Boolean(
+      computed.presidentialGrant ||
+      ALL_PERMISSION_KEYS.some((k) => computed.permissions[k] !== defaults[k])
+    );
+    return {
+      roleCode,
+      title: POSITION_TITLES[roleCode],
+      rank: POSITION_RANKS[roleCode],
+      isAdviser: roleCode === 'ADVISER',
+      isPresident: roleCode === 'PRESIDENT',
+      defaultPermissions: defaults,
+      effectivePermissions: computed.permissions,
+      overrides: computed.overrides,
+      presidentialGrant: computed.presidentialGrant,
+      isCustomized,
+      updatedAt: row?.updated_at || null,
+      updatedBy: row?.updated_by || null,
+      updatedByName: row?.updated_by_name || null,
+    };
+  });
+
+  return {
+    organizationId: safeOrgId,
+    roles,
+    permissionCatalog: PERMISSION_CATALOG,
+    presidentialDelegablePermissions: PRESIDENTIAL_DELEGABLE_PERMISSIONS,
+    presidentLockedPermissions: PRESIDENT_LOCKED_PERMISSIONS,
+  };
 }
 
 function classifyDocumentPermission({ rawType, docType, hasAccomplishmentFields = false }) {
@@ -362,27 +671,52 @@ async function resolveActorContext(actorUserId, organizationId, queryable = db) 
     membership = memRes.rows[0] || null;
   }
 
+  const isAdmin = user.role === 'ADMIN' || Boolean(user.is_coordinator);
+  const isAdviser = user.role === 'ADVISER';
+  const positionCode = membership ? normalizePositionCode(membership.position) : null;
+  const effectiveRoleCode = isAdmin
+    ? 'ADMIN'
+    : (isAdviser && isAssignedAdviser)
+      ? 'ADVISER'
+      : positionCode;
+
+  let effectivePermissions = buildPermissionMap({});
+  let presidentialGrant = false;
+
+  if (isAdmin) {
+    effectivePermissions = Object.fromEntries(ALL_PERMISSION_KEYS.map((k) => [k, true]));
+    presidentialGrant = true;
+  } else if (orgId && effectiveRoleCode && effectiveRoleCode !== 'MEMBER') {
+    const resolved = await resolveEffectiveRolePermissions(orgId, effectiveRoleCode, queryable);
+    effectivePermissions = resolved.permissions;
+    presidentialGrant = resolved.presidentialGrant;
+  }
+
   return {
     user,
     inactive: false,
-    isAdmin: user.role === 'ADMIN' || Boolean(user.is_coordinator),
+    isAdmin,
     isCoordinator: Boolean(user.is_coordinator),
-    isAdviser: user.role === 'ADVISER',
+    isAdviser,
     isAssignedAdviser,
     membership,
-    positionCode: membership ? normalizePositionCode(membership.position) : null,
+    positionCode,
+    effectiveRoleCode,
+    effectivePermissions,
+    presidentialGrant,
   };
 }
 
 /**
- * Verifies whether the acting user holds the required officer position permission
- * for `organizationId`, while preserving Global Admin and permitted Adviser workflows.
+ * Verifies whether the acting user holds the required RBAC permission
+ * for `organizationId` (evaluating Global Admin, configured Adviser permissions,
+ * and configured Officer hierarchy permissions including Presidential delegation).
  */
 async function requireOfficerPermission({
   actorUserId,
   organizationId,
   permission,
-  allowAdviser = false,
+  allowAdviser = true,
   targetAssignPosition = null,
   targetMember = null,
   queryable = db,
@@ -394,7 +728,7 @@ async function requireOfficerPermission({
     return {
       allowed: false,
       status: 403,
-      error: 'Valid signed-in user identity is required to verify officer position permissions.',
+      error: 'Valid signed-in user identity is required to verify organization permissions.',
     };
   }
 
@@ -410,11 +744,28 @@ async function requireOfficerPermission({
     return { allowed: true, actor, via: 'ADMIN' };
   }
 
-  if (allowAdviser && actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator)) {
+  // Evaluate assigned Faculty Adviser against their configured RBAC permissions
+  if (actor.isAdviser) {
+    if (!actor.isAssignedAdviser) {
+      return {
+        allowed: false,
+        status: 403,
+        error: 'You are not the assigned Faculty Adviser for this organization.',
+      };
+    }
+    if (!allowAdviser || !actor.effectivePermissions?.[permission]) {
+      const meta = PERMISSION_META[permission] || { action: 'perform this action', owners: 'authorized officers or advisers' };
+      return {
+        allowed: false,
+        status: 403,
+        error: `Action restricted: Your Faculty Adviser role does not currently have permission to ${meta.action} for this organization.`,
+      };
+    }
     return { allowed: true, actor, via: 'ADVISER' };
   }
 
-  if (!actor.membership || !actor.positionCode) {
+  // Must hold an active officer position (not regular MEMBER)
+  if (!actor.membership || !actor.positionCode || actor.positionCode === 'MEMBER') {
     return {
       allowed: false,
       status: 403,
@@ -422,7 +773,7 @@ async function requireOfficerPermission({
     };
   }
 
-  const perms = POSITION_PERMISSIONS[actor.positionCode] || POSITION_PERMISSIONS.MEMBER;
+  const perms = actor.effectivePermissions || POSITION_PERMISSIONS.MEMBER;
   const actorTitle = getPositionTitle(actor.positionCode);
 
   if (!perms[permission]) {
@@ -430,18 +781,35 @@ async function requireOfficerPermission({
     return {
       allowed: false,
       status: 403,
-      error: `Action restricted: Only the ${meta.owners} can ${meta.action}. Your current position is ${actorTitle}.`,
+      error: `Action restricted: You do not have RBAC permission to ${meta.action}. Authorized roles: ${meta.owners}. Your current role is ${actorTitle}.`,
     };
   }
 
-  // Enforce hierarchy rank safeguards on officer onboarding and seat assignments
   const actorRank = getPositionRank(actor.positionCode);
+  const hasPresidentialScope = actor.positionCode === 'PRESIDENT' || Boolean(actor.presidentialGrant);
 
   if (targetAssignPosition) {
     const assignCode = normalizePositionCode(targetAssignPosition);
     const assignRank = getPositionRank(assignCode);
-    // Vice President onboarding can only assign Ranks 3–8 (below VP)
-    if (actor.positionCode !== 'PRESIDENT' && assignRank <= actorRank) {
+
+    if (assignCode === 'ADVISER') {
+      return {
+        allowed: false,
+        status: 403,
+        error: 'Faculty Adviser assignments are managed by Student Affairs Administration.',
+      };
+    }
+
+    if (assignCode === 'PRESIDENT' && actor.positionCode !== 'PRESIDENT') {
+      return {
+        allowed: false,
+        status: 403,
+        error: 'Hierarchy restriction: Only the current President or Student Affairs Admin can assign or transfer the President seat.',
+      };
+    }
+
+    // Without President seat or Presidential delegation, officers can only assign ranks strictly below themselves
+    if (!hasPresidentialScope && assignRank <= actorRank) {
       return {
         allowed: false,
         status: 403,
@@ -463,7 +831,15 @@ async function requireOfficerPermission({
       };
     }
 
-    if (actor.positionCode !== 'PRESIDENT' && targetRank <= actorRank) {
+    if (targetCode === 'PRESIDENT' && actor.positionCode !== 'PRESIDENT') {
+      return {
+        allowed: false,
+        status: 403,
+        error: 'Hierarchy restriction: Only the President or Student Affairs Admin can modify the President seat.',
+      };
+    }
+
+    if (!hasPresidentialScope && targetRank <= actorRank) {
       return {
         allowed: false,
         status: 403,
@@ -478,11 +854,22 @@ async function requireOfficerPermission({
 module.exports = {
   POSITION_RANKS,
   POSITION_TITLES,
+  CONFIGURABLE_ROLE_CODES,
+  OFFICER_TIER_CODES,
+  ALL_PERMISSION_KEYS,
+  PRESIDENTIAL_DELEGABLE_PERMISSIONS,
+  PRESIDENT_LOCKED_PERMISSIONS,
+  PERMISSION_CATALOG,
   POSITION_PERMISSIONS,
   PERMISSION_META,
   normalizePositionCode,
   getPositionRank,
   getPositionTitle,
+  sanitizePermissionOverrides,
+  computeEffectivePermissions,
+  loadOrganizationRoleOverrides,
+  resolveEffectiveRolePermissions,
+  getOrganizationRbacMatrix,
   classifyDocumentPermission,
   extractActorUserId,
   resolveActorContext,

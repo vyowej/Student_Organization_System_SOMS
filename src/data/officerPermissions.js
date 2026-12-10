@@ -1,4 +1,16 @@
-import { OFFICER_HIERARCHY, getHierarchyEntry } from './officerHierarchy.js'
+/**
+ * Officer & Adviser Role-Based Access Control (RBAC) Engine (`src/data/officerPermissions.js`)
+ *
+ * Mirrors `backend/officerPermissions.js` on the client:
+ *   - Supports Faculty Adviser (Tier 0) + Officer Hierarchy Ranks 1–7 + Regular Member (Rank 8)
+ *   - Evaluates live per-organization RBAC overrides & Presidential delegation from `/api/rbac`
+ *   - Drives dynamic Officer Navigation Bar, Sidebar filtering, route guards, and action buttons
+ */
+import {
+  ADVISER_HIERARCHY_ENTRY,
+  OFFICER_HIERARCHY,
+  getHierarchyEntry,
+} from './officerHierarchy.js'
 
 export const SECRETARIAT_DOCUMENT_TYPES = [
   'Constitution & By-Laws',
@@ -20,317 +32,401 @@ export const ALL_DOCUMENT_TYPES = [
   'Other',
 ]
 
+export const PERMISSION_CATALOG = [
+  {
+    key: 'manageOfficerHierarchy',
+    label: 'Manage Officer Hierarchy',
+    group: 'Governance & Organization',
+    description: 'Assign, edit, promote, demote, and remove officers and members.',
+  },
+  {
+    key: 'manageRolePermissions',
+    label: 'Manage Role Permissions (RBAC)',
+    group: 'Governance & Organization',
+    description: 'Grant, restrict, or revoke role-based permissions and Presidential delegation.',
+  },
+  {
+    key: 'editOrgProfile',
+    label: 'Edit Organization Profile',
+    group: 'Governance & Organization',
+    description: 'Update organization details, mission, vision, logo, and eligibility.',
+  },
+  {
+    key: 'editOrgContact',
+    label: 'Edit Contact & Social Channels',
+    group: 'Governance & Organization',
+    description: 'Update official email, contact number, and social media links.',
+  },
+  {
+    key: 'manageOrgSettings',
+    label: 'Manage Organization Settings',
+    group: 'Governance & Organization',
+    description: 'Configure notification preferences and private organization access settings.',
+  },
+  {
+    key: 'requestGovernanceChanges',
+    label: 'Submit Governance Requests',
+    group: 'Governance & Organization',
+    description: 'Request faculty adviser changes or organization deactivation.',
+  },
+  {
+    key: 'reviewApplications',
+    label: 'Review Membership & Officer Applications',
+    group: 'Membership & Onboarding',
+    description: 'View, approve, and reject incoming student member and officer applications.',
+  },
+  {
+    key: 'enrollOfficers',
+    label: 'Direct Member & Officer Enrollment',
+    group: 'Membership & Onboarding',
+    description: 'Directly enroll eligible students as regular members or officers.',
+  },
+  {
+    key: 'draftEvents',
+    label: 'Create & Edit Event Drafts',
+    group: 'Events & Proposals',
+    description: 'Create and edit draft event proposals.',
+  },
+  {
+    key: 'submitEvents',
+    label: 'Submit Event Proposals',
+    group: 'Events & Proposals',
+    description: 'Submit event proposals for Faculty Adviser review.',
+  },
+  {
+    key: 'deleteEvents',
+    label: 'Delete Event Proposals',
+    group: 'Events & Proposals',
+    description: 'Delete draft, returned, or cancelled event proposals.',
+  },
+  {
+    key: 'editEventBudget',
+    label: 'Edit Event Budgets',
+    group: 'Events & Proposals',
+    description: 'Set or revise proposed budgets on draft and returned events.',
+  },
+  {
+    key: 'manageAttendanceSession',
+    label: 'Manage Attendance Sessions',
+    group: 'Attendance & Turnout',
+    description: 'Generate attendance codes and open or close check-in sessions.',
+  },
+  {
+    key: 'recordAttendance',
+    label: 'Record Student Attendance',
+    group: 'Attendance & Turnout',
+    description: 'Scan QR passes, record manual check-ins, and toggle attendance status.',
+  },
+  {
+    key: 'exportAttendance',
+    label: 'Export Attendance Rosters',
+    group: 'Attendance & Turnout',
+    description: 'Export CSV attendance rosters and turnout summaries.',
+  },
+  {
+    key: 'uploadSecretariatDocs',
+    label: 'Upload Secretariat & Compliance Docs',
+    group: 'Documents & Communications',
+    description: 'Upload constitutions, accreditation forms, rosters, and compliance files.',
+  },
+  {
+    key: 'uploadFinancialDocs',
+    label: 'Upload Financial Statements',
+    group: 'Documents & Communications',
+    description: 'Upload financial statements and liquidation reports.',
+  },
+  {
+    key: 'submitReports',
+    label: 'Submit Accomplishment & Audit Reports',
+    group: 'Documents & Communications',
+    description: 'File accomplishment reports and compliance audit submissions.',
+  },
+  {
+    key: 'manageAnnouncements',
+    label: 'Create, Draft & Publish Announcements',
+    group: 'Documents & Communications',
+    description: 'Draft, publish, edit, pin, archive, and delete announcements.',
+  },
+  {
+    key: 'reviewEvents',
+    label: 'Endorse / Return Event Proposals',
+    group: 'Adviser Oversight',
+    adviserOnly: true,
+    description: 'Endorse, return for revision, or reject organization event proposals.',
+  },
+  {
+    key: 'reviewDocuments',
+    label: 'Verify / Reject Documents & Reports',
+    group: 'Adviser Oversight',
+    adviserOnly: true,
+    description: 'Approve, verify, or reject organization compliance documents and reports.',
+  },
+]
+
+export const ALL_PERMISSION_KEYS = PERMISSION_CATALOG.map((item) => item.key)
+
+export const PRESIDENTIAL_DELEGABLE_PERMISSIONS = [
+  'manageOfficerHierarchy',
+  'editOrgProfile',
+  'editOrgContact',
+  'manageOrgSettings',
+  'requestGovernanceChanges',
+  'reviewApplications',
+  'enrollOfficers',
+  'draftEvents',
+  'submitEvents',
+  'deleteEvents',
+  'editEventBudget',
+  'manageAttendanceSession',
+  'recordAttendance',
+  'exportAttendance',
+  'uploadSecretariatDocs',
+  'uploadFinancialDocs',
+  'submitReports',
+  'manageAnnouncements',
+]
+
+export const PRESIDENT_LOCKED_PERMISSIONS = [
+  'manageOfficerHierarchy',
+  'manageRolePermissions',
+  'editOrgProfile',
+  'manageOrgSettings',
+  'requestGovernanceChanges',
+  'reviewApplications',
+  'draftEvents',
+  'submitEvents',
+]
+
+function buildPermissionMap(overrides = {}) {
+  const base = {}
+  for (const key of ALL_PERMISSION_KEYS) {
+    base[key] = false
+  }
+  return { ...base, ...overrides }
+}
+
 export const OFFICER_POSITION_PROFILES = {
+  ADVISER: {
+    code: 'ADVISER',
+    title: 'Faculty Adviser',
+    shortLabel: 'Adviser',
+    domain: 'Faculty Oversight, Endorsements & Advisory',
+    summary:
+      'Provides institutional oversight, endorses event proposals, verifies compliance documents, and exercises permissions configured under organization RBAC.',
+    permissions: buildPermissionMap({
+      manageOfficerHierarchy: true,
+      reviewApplications: true,
+      enrollOfficers: true,
+      exportAttendance: true,
+      reviewEvents: true,
+      reviewDocuments: true,
+    }),
+  },
   PRESIDENT: {
     code: 'PRESIDENT',
     title: 'President',
     shortLabel: 'President',
-    domain: 'Executive Governance & Hierarchy',
-    summary: 'Leads official organization governance, officer seat assignments, organization profile & logo, settings, and Student Affairs governance requests.',
-    permissions: {
+    domain: 'Chief Executive Governance & Full Org Authority',
+    summary:
+      'Leads the organization with full executive authority to make changes, create drafts, manage the officer hierarchy, and delegate or revoke RBAC permissions across roles.',
+    permissions: buildPermissionMap({
       manageOfficerHierarchy: true,
+      manageRolePermissions: true,
       editOrgProfile: true,
-      editOrgContact: false,
+      editOrgContact: true,
       manageOrgSettings: true,
       requestGovernanceChanges: true,
-      reviewApplications: false,
-      enrollOfficers: false,
-      draftEvents: false,
-      submitEvents: false,
-      deleteEvents: false,
-      editEventBudget: false,
-      manageAttendanceSession: false,
-      recordAttendance: false,
-      exportAttendance: false,
-      uploadSecretariatDocs: false,
-      uploadFinancialDocs: false,
-      submitReports: false,
-      manageAnnouncements: false,
-    },
-    allowedDocTypes: [],
-    grantedLabels: [
-      'Assign, Reassign, Edit, Demote & Remove Officers',
-      'Edit Official Organization Profile, Mission/Vision & Logo',
-      'Configure Organization Notification Preferences',
-      'Submit Faculty Adviser Change & Deactivation Requests',
-    ],
-    delegatedNotes: [
-      'Officer onboarding & event proposals are managed by the Vice President',
-      'Official documents & attendance sessions are managed by the Secretary',
-      'Financial statements & event budgets are managed by the Treasurer',
-      'Accomplishment reports are filed by the Auditor; announcements & contact channels by the PIO',
-    ],
-  },
-  VICE_PRESIDENT: {
-    code: 'VICE_PRESIDENT',
-    title: 'Vice President',
-    shortLabel: 'Vice President',
-    domain: 'Internal Operations, Onboarding & Events',
-    summary: 'Oversees officer onboarding applications, direct officer enrollment (Ranks 3–8), and the full event proposal lifecycle.',
-    permissions: {
-      manageOfficerHierarchy: false,
-      editOrgProfile: false,
-      editOrgContact: false,
-      manageOrgSettings: false,
-      requestGovernanceChanges: false,
       reviewApplications: true,
       enrollOfficers: true,
       draftEvents: true,
       submitEvents: true,
       deleteEvents: true,
       editEventBudget: true,
-      manageAttendanceSession: false,
-      recordAttendance: false,
-      exportAttendance: false,
-      uploadSecretariatDocs: false,
-      uploadFinancialDocs: false,
-      submitReports: false,
-      manageAnnouncements: false,
-    },
-    allowedDocTypes: [],
-    grantedLabels: [
-      'Approve & Reject Officer Membership Applications (Ranks 3–8)',
-      'Directly Enroll New Officers (Ranks 3–8)',
-      'Create, Edit, Submit & Resubmit Event Proposals',
-      'Delete Draft, Returned, or Cancelled Event Proposals',
-    ],
-    delegatedNotes: [
-      'Executive hierarchy changes, org profile/logo, & governance requests belong to the President',
-      'Official document uploads & attendance sessions belong to the Secretary',
-      'Financial statements belong to the Treasurer; announcements & contact channels belong to the PIO',
-    ],
+      manageAttendanceSession: true,
+      recordAttendance: true,
+      exportAttendance: true,
+      uploadSecretariatDocs: true,
+      uploadFinancialDocs: true,
+      submitReports: true,
+      manageAnnouncements: true,
+      reviewEvents: false,
+      reviewDocuments: false,
+    }),
+  },
+  VICE_PRESIDENT: {
+    code: 'VICE_PRESIDENT',
+    title: 'Vice President',
+    shortLabel: 'Vice President',
+    domain: 'Deputy Executive, Operations & Drafts',
+    summary:
+      'Supports executive governance by making organization profile/contact changes, creating event and announcement drafts, and reviewing membership applications according to configured RBAC permissions.',
+    permissions: buildPermissionMap({
+      editOrgProfile: true,
+      editOrgContact: true,
+      reviewApplications: true,
+      enrollOfficers: true,
+      draftEvents: true,
+      submitEvents: true,
+      deleteEvents: true,
+      editEventBudget: true,
+      manageAnnouncements: true,
+    }),
   },
   SECRETARY: {
     code: 'SECRETARY',
     title: 'Secretary',
     shortLabel: 'Secretary',
     domain: 'Secretariat, Compliance Documents & Attendance',
-    summary: 'Maintains official compliance filings, controls live attendance code sessions, records participant check-ins, and exports attendance sheets.',
-    permissions: {
-      manageOfficerHierarchy: false,
-      editOrgProfile: false,
-      editOrgContact: false,
-      manageOrgSettings: false,
-      requestGovernanceChanges: false,
-      reviewApplications: false,
-      enrollOfficers: false,
-      draftEvents: false,
-      submitEvents: false,
-      deleteEvents: false,
-      editEventBudget: false,
+    summary:
+      'Maintains official compliance filings, controls live attendance sessions, records participant check-ins, and exports attendance rosters.',
+    permissions: buildPermissionMap({
       manageAttendanceSession: true,
       recordAttendance: true,
       exportAttendance: true,
       uploadSecretariatDocs: true,
-      uploadFinancialDocs: false,
-      submitReports: false,
-      manageAnnouncements: false,
-    },
-    allowedDocTypes: SECRETARIAT_DOCUMENT_TYPES,
-    grantedLabels: [
-      'Upload Official Secretariat & Compliance Documents',
-      'Generate Attendance Codes & Pause/Resume Attendance Sessions',
-      'Scan QR Passes, Record Manual Check-Ins & Toggle Roster Status',
-      'Export Event Attendance Rosters (CSV)',
-    ],
-    delegatedNotes: [
-      'Financial statements are restricted to the Treasurer',
-      'Accomplishment & audit reports are submitted by the Auditor',
-      'Hierarchy management & org profile belong to the President; onboarding & events to the Vice President',
-    ],
+    }),
   },
   TREASURER: {
     code: 'TREASURER',
     title: 'Treasurer',
     shortLabel: 'Treasurer',
     domain: 'Finance & Event Budgets',
-    summary: 'Handles official financial statement filings and reviews or updates proposed budgets on draft and returned event proposals.',
-    permissions: {
-      manageOfficerHierarchy: false,
-      editOrgProfile: false,
-      editOrgContact: false,
-      manageOrgSettings: false,
-      requestGovernanceChanges: false,
-      reviewApplications: false,
-      enrollOfficers: false,
-      draftEvents: false,
-      submitEvents: false,
-      deleteEvents: false,
+    summary:
+      'Handles official financial statement filings and reviews or updates proposed budgets on draft and returned event proposals.',
+    permissions: buildPermissionMap({
       editEventBudget: true,
-      manageAttendanceSession: false,
-      recordAttendance: false,
-      exportAttendance: false,
-      uploadSecretariatDocs: false,
       uploadFinancialDocs: true,
-      submitReports: false,
-      manageAnnouncements: false,
-    },
-    allowedDocTypes: FINANCIAL_DOCUMENT_TYPES,
-    grantedLabels: [
-      'Upload Financial Statements & Financial Compliance Filings',
-      'Update Proposed Budgets (PHP) on Draft & Returned Events',
-      'View & Download Organization Compliance & Turnout Records',
-    ],
-    delegatedNotes: [
-      'Non-financial compliance documents are uploaded by the Secretary',
-      'Event creation & adviser submission belong to the Vice President',
-      'Accomplishment reports are filed by the Auditor',
-    ],
+    }),
   },
   AUDITOR: {
     code: 'AUDITOR',
     title: 'Auditor',
     shortLabel: 'Auditor',
     domain: 'Audit, Turnout Verification & Reporting',
-    summary: 'Audits event turnout via CSV exports, verifies organization records, and submits official Accomplishment & Audit Reports.',
-    permissions: {
-      manageOfficerHierarchy: false,
-      editOrgProfile: false,
-      editOrgContact: false,
-      manageOrgSettings: false,
-      requestGovernanceChanges: false,
-      reviewApplications: false,
-      enrollOfficers: false,
-      draftEvents: false,
-      submitEvents: false,
-      deleteEvents: false,
-      editEventBudget: false,
-      manageAttendanceSession: false,
-      recordAttendance: false,
+    summary:
+      'Audits event turnout via CSV exports, verifies organization records, and submits official Accomplishment & Audit Reports.',
+    permissions: buildPermissionMap({
       exportAttendance: true,
-      uploadSecretariatDocs: false,
-      uploadFinancialDocs: false,
       submitReports: true,
-      manageAnnouncements: false,
-    },
-    allowedDocTypes: AUDIT_DOCUMENT_TYPES,
-    grantedLabels: [
-      'Submit Accomplishment & Compliance Audit Reports',
-      'Upload Accomplishment Report Attachments',
-      'Export Event Attendance Rosters (CSV) for Turnout Audits',
-      'Inspect & Download All Financial and Compliance Filings',
-    ],
-    delegatedNotes: [
-      'Financial statements are prepared and uploaded by the Treasurer',
-      'Secretariat documents & attendance sessions belong to the Secretary',
-      'Executive hierarchy changes belong to the President',
-    ],
+    }),
   },
   PRO: {
     code: 'PRO',
     title: 'Public Information Officer (PIO)',
     shortLabel: 'PIO',
     domain: 'Communications & Publicity',
-    summary: 'Manages official organization announcements, public notices, and external contact & social media channels.',
-    permissions: {
-      manageOfficerHierarchy: false,
-      editOrgProfile: false,
+    summary:
+      'Manages official organization announcements, public notices, and external contact & social media channels.',
+    permissions: buildPermissionMap({
       editOrgContact: true,
-      manageOrgSettings: false,
-      requestGovernanceChanges: false,
-      reviewApplications: false,
-      enrollOfficers: false,
-      draftEvents: false,
-      submitEvents: false,
-      deleteEvents: false,
-      editEventBudget: false,
-      manageAttendanceSession: false,
-      recordAttendance: false,
-      exportAttendance: false,
-      uploadSecretariatDocs: false,
-      uploadFinancialDocs: false,
-      submitReports: false,
       manageAnnouncements: true,
-    },
-    allowedDocTypes: [],
-    grantedLabels: [
-      'Create, Edit, Publish, Pin & Archive Announcements',
-      'Delete Outdated Organization Announcements',
-      'Update Official Email, Contact Number & Social Media Links',
-    ],
-    delegatedNotes: [
-      'Official organization name, mission/vision & logo edits belong to the President',
-      'Event proposals belong to the Vice President; documents to the Secretary, Treasurer & Auditor',
-    ],
+    }),
   },
   OTHER_OFFICER: {
     code: 'OTHER_OFFICER',
     title: 'Committee Chairperson',
     shortLabel: 'Committee Chair',
     domain: 'Event Preparation & Check-In Desk',
-    summary: 'Prepares and updates draft event proposals for Vice President submission and operates the on-site QR / manual check-in desk.',
-    permissions: {
-      manageOfficerHierarchy: false,
-      editOrgProfile: false,
-      editOrgContact: false,
-      manageOrgSettings: false,
-      requestGovernanceChanges: false,
-      reviewApplications: false,
-      enrollOfficers: false,
+    summary:
+      'Prepares and updates draft event proposals and operates the on-site QR / manual attendance check-in desk.',
+    permissions: buildPermissionMap({
       draftEvents: true,
-      submitEvents: false,
-      deleteEvents: false,
-      editEventBudget: false,
-      manageAttendanceSession: false,
       recordAttendance: true,
-      exportAttendance: false,
-      uploadSecretariatDocs: false,
-      uploadFinancialDocs: false,
-      submitReports: false,
-      manageAnnouncements: false,
-    },
-    allowedDocTypes: [],
-    grantedLabels: [
-      'Draft & Edit Event Proposals (Saved as Draft for VP Submission)',
-      'Operate Event Check-In Desk (QR Scan, Manual Check-In & Roster Toggle)',
-    ],
-    delegatedNotes: [
-      'Final adviser submission & deletion of event proposals belong to the Vice President',
-      'Generating attendance codes & pausing sessions belong to the Secretary',
-    ],
+    }),
   },
   MEMBER: {
     code: 'MEMBER',
-    title: 'Committee Member',
-    shortLabel: 'Committee Member',
-    domain: 'General Member Access (Read-Only)',
-    summary: 'Read-only access to organization updates, officer roster, events, documents, and reports, plus personal account security.',
-    permissions: {
-      manageOfficerHierarchy: false,
-      editOrgProfile: false,
-      editOrgContact: false,
-      manageOrgSettings: false,
-      requestGovernanceChanges: false,
-      reviewApplications: false,
-      enrollOfficers: false,
-      draftEvents: false,
-      submitEvents: false,
-      deleteEvents: false,
-      editEventBudget: false,
-      manageAttendanceSession: false,
-      recordAttendance: false,
-      exportAttendance: false,
-      uploadSecretariatDocs: false,
-      uploadFinancialDocs: false,
-      submitReports: false,
-      manageAnnouncements: false,
-    },
-    allowedDocTypes: [],
-    grantedLabels: [
-      'View Organization Dashboard, Profile & Officer Council',
-      'View Events, Announcements & Projector Attendance Display',
-      'Download Shared Documents & Accomplishment Reports',
-      'Manage Own Account Password',
-    ],
-    delegatedNotes: [
-      'All write and governance actions are restricted to designated officer positions (Ranks 1–7)',
-    ],
+    title: 'Regular Member',
+    shortLabel: 'Regular Member',
+    domain: 'Regular Organization Member (Non-Officer)',
+    summary:
+      'Verified regular organization member without administrative officer privileges.',
+    permissions: buildPermissionMap({}),
   },
 }
 
-const ADMIN_ALL_PERMISSIONS = Object.fromEntries(
-  Object.keys(OFFICER_POSITION_PROFILES.PRESIDENT.permissions).map((key) => [key, true])
-)
+const ADMIN_ALL_PERMISSIONS = Object.fromEntries(ALL_PERMISSION_KEYS.map((key) => [key, true]))
+
+export const OFFICER_ROUTE_PERMISSIONS = {
+  dashboard: [],
+  organization: [],
+  members: ['manageOfficerHierarchy', 'enrollOfficers', 'manageRolePermissions'],
+  'membership-requests': ['reviewApplications'],
+  events: ['draftEvents', 'submitEvents', 'deleteEvents', 'editEventBudget'],
+  'events/create': ['draftEvents', 'submitEvents'],
+  attendance: ['manageAttendanceSession', 'recordAttendance', 'exportAttendance'],
+  announcements: ['manageAnnouncements'],
+  documents: ['uploadSecretariatDocs', 'uploadFinancialDocs', 'submitReports'],
+  reports: ['submitReports', 'exportAttendance'],
+  settings: ['manageOrgSettings', 'requestGovernanceChanges', 'manageRolePermissions'],
+}
+
+function computeAllowedDocTypes(perms) {
+  const types = new Set()
+  if (perms.uploadSecretariatDocs) {
+    SECRETARIAT_DOCUMENT_TYPES.forEach((t) => types.add(t))
+  }
+  if (perms.uploadFinancialDocs) {
+    FINANCIAL_DOCUMENT_TYPES.forEach((t) => types.add(t))
+  }
+  if (perms.submitReports) {
+    AUDIT_DOCUMENT_TYPES.forEach((t) => types.add(t))
+  }
+  return Array.from(types)
+}
+
+function deriveGrantedLabels(perms, roleCode, presidentialGrant = false) {
+  if (roleCode === 'MEMBER') {
+    return ['Regular Member — no administrative officer permissions assigned.']
+  }
+  const labels = []
+  if (presidentialGrant && roleCode !== 'PRESIDENT' && roleCode !== 'ADMIN') {
+    labels.push('Delegated President-Level Organization Authority')
+  }
+  for (const item of PERMISSION_CATALOG) {
+    if (item.adviserOnly && roleCode !== 'ADVISER' && roleCode !== 'ADMIN') continue
+    if (perms[item.key]) {
+      labels.push(item.label)
+    }
+  }
+  return labels.length > 0 ? labels : ['Read-only overview access (no write permissions configured).']
+}
+
+function lookupRbacRoleEntry(rbacByOrg, organizationId, roleCode) {
+  if (!rbacByOrg || !organizationId) return null
+  const matrix = rbacByOrg[String(organizationId)]
+  if (!matrix || !Array.isArray(matrix.roles)) return null
+  return matrix.roles.find((r) => r.roleCode === roleCode) || null
+}
+
+function mergeRolePermissions(roleCode, rbacRoleEntry = null) {
+  const profile = OFFICER_POSITION_PROFILES[roleCode] || OFFICER_POSITION_PROFILES.MEMBER
+  if (roleCode === 'MEMBER') {
+    return {
+      perms: buildPermissionMap({}),
+      presidentialGrant: false,
+      isCustomized: false,
+    }
+  }
+  if (rbacRoleEntry?.effectivePermissions) {
+    const merged = buildPermissionMap(rbacRoleEntry.effectivePermissions)
+    if (roleCode === 'PRESIDENT') {
+      for (const key of PRESIDENT_LOCKED_PERMISSIONS) {
+        merged[key] = true
+      }
+    }
+    return {
+      perms: merged,
+      presidentialGrant: Boolean(rbacRoleEntry.presidentialGrant),
+      isCustomized: Boolean(rbacRoleEntry.isCustomized),
+    }
+  }
+  return {
+    perms: { ...profile.permissions },
+    presidentialGrant: false,
+    isCustomized: false,
+  }
+}
 
 export function resolveActiveOfficerMembership(currentUser, organizationId, officerMembers = []) {
   if (!currentUser) return null
@@ -346,7 +442,6 @@ export function resolveActiveOfficerMembership(currentUser, organizationId, offi
       .map((val) => String(val))
   )
 
-  // Prefer live portal roster so role promotions/demotions reflect immediately
   const liveMatch = (officerMembers || []).find((m) => {
     if (m.status !== 'ACTIVE') return false
     if (orgKey && String(m.organizationId) !== orgKey) return false
@@ -370,8 +465,8 @@ export function resolveActiveOfficerMembership(currentUser, organizationId, offi
   }
 
   const memberships = [
-    ...(Array.isArray(currentUser.memberships) ? currentUser.memberships : []),
     ...(Array.isArray(currentUser.organizationRoles) ? currentUser.organizationRoles : []),
+    ...(Array.isArray(currentUser.memberships) ? currentUser.memberships : []),
   ]
   const authMatch = memberships.find((m) => {
     if (m.status && m.status !== 'ACTIVE') return false
@@ -411,7 +506,7 @@ export function resolveActiveOfficerMembership(currentUser, organizationId, offi
   return null
 }
 
-export function getOfficerPermissions(currentUser, organizationId, officerMembers = []) {
+export function getOfficerPermissions(currentUser, organizationId, officerMembers = [], rbacByOrg = {}) {
   const isGlobalAdmin = Boolean(currentUser?.isGlobalAdmin || currentUser?.role === 'ADMIN')
 
   if (isGlobalAdmin) {
@@ -425,7 +520,10 @@ export function getOfficerPermissions(currentUser, organizationId, officerMember
       tierLabel: 'Student Affairs Oversight',
       committee: 'Office of Student Affairs',
       domain: 'Full Administrative Access',
-      summary: 'Signed in as Global Admin in Officer View with full governance and operational permissions across all officer modules.',
+      summary:
+        'Signed in as Global Admin in Officer View with full governance, RBAC configuration, and operational permissions across all modules.',
+      presidentialGrant: true,
+      isCustomized: false,
       can: {
         ...ADMIN_ALL_PERMISSIONS,
         uploadAnyDocuments: true,
@@ -434,7 +532,7 @@ export function getOfficerPermissions(currentUser, organizationId, officerMember
       allowedDocTypes: ALL_DOCUMENT_TYPES,
       assignableRoles: OFFICER_HIERARCHY,
       grantedLabels: [
-        'Full Access to All Officer Governance & Operational Modules',
+        'Full Access to All Officer Governance, RBAC & Operational Modules',
         'Assign Any Hierarchy Role (Ranks 1–8) & Manage Organization Settings',
         'Review Applications, Manage Events, Documents, Attendance, Announcements & Reports',
       ],
@@ -447,16 +545,19 @@ export function getOfficerPermissions(currentUser, organizationId, officerMember
   const code = membership?.code || 'MEMBER'
   const profile = OFFICER_POSITION_PROFILES[code] || OFFICER_POSITION_PROFILES.MEMBER
   const hierarchyEntry = getHierarchyEntry(code)
-  const perms = profile.permissions
+  const rbacEntry = lookupRbacRoleEntry(rbacByOrg, organizationId, code)
+  const { perms, presidentialGrant, isCustomized } = mergeRolePermissions(code, rbacEntry)
+  const allowedDocTypes = computeAllowedDocTypes(perms)
   const uploadAnyDocuments = Boolean(
     perms.uploadSecretariatDocs || perms.uploadFinancialDocs || perms.submitReports
   )
 
-  // VP onboarding/enrollment may only assign positions strictly lower than VP (Ranks 3–8)
   const assignableRoles =
     code === 'PRESIDENT'
       ? OFFICER_HIERARCHY
-      : OFFICER_HIERARCHY.filter((role) => role.rank > hierarchyEntry.rank)
+      : presidentialGrant
+        ? OFFICER_HIERARCHY.filter((role) => role.rank >= 2)
+        : OFFICER_HIERARCHY.filter((role) => role.rank > hierarchyEntry.rank)
 
   return {
     isAdminOverride: false,
@@ -469,17 +570,85 @@ export function getOfficerPermissions(currentUser, organizationId, officerMember
     committee: membership?.committee || hierarchyEntry.defaultCommittee,
     domain: profile.domain,
     summary: profile.summary,
+    presidentialGrant,
+    isCustomized,
     can: {
       ...perms,
       uploadAnyDocuments,
       accessEventForm: Boolean(perms.draftEvents || perms.submitEvents),
     },
-    allowedDocTypes: profile.allowedDocTypes,
+    allowedDocTypes,
     assignableRoles,
-    grantedLabels: profile.grantedLabels,
-    delegatedNotes: profile.delegatedNotes,
+    grantedLabels: deriveGrantedLabels(perms, code, presidentialGrant),
+    delegatedNotes: [],
     membershipId: membership?.membershipId || null,
   }
+}
+
+export function getAdviserPermissions(currentUser, organizationId, rbacByOrg = {}) {
+  const isGlobalAdmin = Boolean(
+    currentUser?.isGlobalAdmin || currentUser?.role === 'ADMIN' || currentUser?.isCoordinator
+  )
+  if (isGlobalAdmin) {
+    return {
+      isAdminOverride: true,
+      roleCode: 'ADMIN',
+      rank: 0,
+      title: currentUser?.isCoordinator ? 'Student Affairs Coordinator' : 'Global Admin Override',
+      tierLabel: 'Institutional Oversight',
+      presidentialGrant: true,
+      isCustomized: false,
+      can: { ...ADMIN_ALL_PERMISSIONS, uploadAnyDocuments: true, accessEventForm: true },
+      allowedDocTypes: ALL_DOCUMENT_TYPES,
+      grantedLabels: ['Full Institutional & Advisory Oversight Across All Organizations'],
+    }
+  }
+
+  const rbacEntry = lookupRbacRoleEntry(rbacByOrg, organizationId, 'ADVISER')
+  const { perms, presidentialGrant, isCustomized } = mergeRolePermissions('ADVISER', rbacEntry)
+  return {
+    isAdminOverride: false,
+    roleCode: 'ADVISER',
+    rank: ADVISER_HIERARCHY_ENTRY.rank,
+    title: ADVISER_HIERARCHY_ENTRY.title,
+    tierLabel: ADVISER_HIERARCHY_ENTRY.tierLabel,
+    presidentialGrant,
+    isCustomized,
+    can: {
+      ...perms,
+      uploadAnyDocuments: Boolean(
+        perms.uploadSecretariatDocs || perms.uploadFinancialDocs || perms.submitReports
+      ),
+      accessEventForm: Boolean(perms.draftEvents || perms.submitEvents),
+    },
+    allowedDocTypes: computeAllowedDocTypes(perms),
+    grantedLabels: deriveGrantedLabels(perms, 'ADVISER', presidentialGrant),
+  }
+}
+
+export function canAccessOfficerRoute(officerPermissions, routePath) {
+  if (!officerPermissions) return false
+  if (officerPermissions.isAdminOverride) return true
+  if (officerPermissions.positionCode === 'MEMBER') return false
+
+  const normalized = String(routePath || '')
+    .replace(/^\/officer\/?/, '')
+    .replace(/^\/+|\/+$/g, '')
+  const required = OFFICER_ROUTE_PERMISSIONS[normalized]
+  if (!required || required.length === 0) return true
+  return required.some((permKey) => Boolean(officerPermissions.can?.[permKey]))
+}
+
+export function getAuthorizedOfficerPages(officerPermissions, pages = []) {
+  return (pages || []).filter((page) => {
+    const required = Array.isArray(page.requiredPermissions)
+      ? page.requiredPermissions
+      : OFFICER_ROUTE_PERMISSIONS[page.path] || []
+    if (officerPermissions?.isAdminOverride) return true
+    if (officerPermissions?.positionCode === 'MEMBER') return false
+    if (required.length === 0) return true
+    return required.some((permKey) => Boolean(officerPermissions?.can?.[permKey]))
+  })
 }
 
 export function canModifyTargetOfficer(officerPermissions, targetMember, currentUser) {
@@ -495,5 +664,7 @@ export function canModifyTargetOfficer(officerPermissions, targetMember, current
 
   if (isSelf && targetEntry.code === 'PRESIDENT') return false
   if (officerPermissions.positionCode === 'PRESIDENT') return true
+  if (targetEntry.code === 'PRESIDENT') return false
+  if (officerPermissions.presidentialGrant) return true
   return targetEntry.rank > officerPermissions.rank
 }

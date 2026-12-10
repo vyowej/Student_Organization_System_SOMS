@@ -10,11 +10,12 @@ import ProfileCover from '../components/layout/ProfileCover.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import Icon from '../components/ui/Icon.jsx'
-import { formatDisplayName } from '../data/displayName.js'
+import { formatDisplayName, getUserInitials } from '../data/displayName.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
 import { organizationCategories } from '../data/studentEvents.js'
-import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { canAccessOfficerRoute, getOfficerPermissions } from '../data/officerPermissions.js'
+import { getMembershipTypeMeta } from '../data/organizationTypes.js'
 import { resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const editableFields = ['name', 'acronym', 'category', 'mission', 'vision']
@@ -32,7 +33,7 @@ function SectionHeading({ action, title }) {
 }
 
 function initials(name = '') {
-  return name.split(/[ ,]+/).map((part) => part[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || 'O'
+  return getUserInitials(name, 'O')
 }
 
 const profileTabs = [
@@ -61,12 +62,17 @@ export default function OfficerOrganizationProfilePage() {
     officerMemberCount = 0,
     officerMembershipRequests = [],
     officerPermissions: contextPermissions,
+    rbacByOrganization = {},
     updateOfficerOrganizationProfile = async () => false,
   } = useOutletContext() || {}
   const { showToast } = useToast()
   const organization = resolveActiveOrganization(adminOrganizations, currentUser)
-  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
+  const officerPermissions =
+    contextPermissions ||
+    getOfficerPermissions(currentUser, organization?.id, officerMembers, rbacByOrganization)
   const { can, allowedDocTypes } = officerPermissions
+  const canAccessMembers = canAccessOfficerRoute(officerPermissions, 'members')
+  const orgTypeMeta = getMembershipTypeMeta(organization?.membershipType)
   const uploadableTypes = allowedDocTypes.length > 0 ? allowedDocTypes : documentTypes
 
   const categories = [
@@ -89,8 +95,8 @@ export default function OfficerOrganizationProfilePage() {
   const members = officerMembers.filter((member) => String(member.organizationId) === String(organization.id))
   const activeMembers = members.filter((member) => member.status === 'ACTIVE')
   const executiveOfficers = activeMembers
-    .filter((member) => ['President', 'Vice President', 'Secretary', 'Treasurer', 'Auditor', 'PIO', 'Committee Head'].includes(member.position))
-    .sort((first, second) => ['President', 'Vice President', 'Secretary', 'Treasurer', 'Auditor', 'PIO', 'Committee Head'].indexOf(first.position) - ['President', 'Vice President', 'Secretary', 'Treasurer', 'Auditor', 'PIO', 'Committee Head'].indexOf(second.position))
+    .filter((member) => member.rawPosition && member.rawPosition !== 'MEMBER')
+    .sort((first, second) => (first.hierarchyRank ?? 99) - (second.hierarchyRank ?? 99))
   const pendingRequests = officerMembershipRequests.filter(
     (request) => String(request.organizationId) === String(organization.id) && request.status === 'PENDING'
   )
@@ -103,12 +109,33 @@ export default function OfficerOrganizationProfilePage() {
   const auditEntries = adminAuditLogs
     .filter((entry) => String(entry.entityId) === String(organization.id) || entry.description?.includes(organization.name))
     .slice(0, 5)
-  const activities = auditEntries.map((entry) => ({
-    id: entry.id,
-    message: entry.description,
-    time: entry.timestamp,
-    person: entry.actor,
-  }))
+  const activities = auditEntries.length > 0
+    ? auditEntries.map((entry) => ({
+        id: entry.id,
+        message: entry.description,
+        time: entry.timestamp,
+        person: entry.actor,
+      }))
+    : [
+        ...upcomingEvents.slice(0, 3).map((ev) => ({
+          id: `evt-${ev.id}`,
+          message: `Event "${ev.title}" (${String(ev.status || '').replaceAll('_', ' ')}) scheduled for ${ev.date}`,
+          time: ev.submittedDate || ev.date || 'Recent',
+          person: ev.createdByName || organization.acronym || 'Officer',
+        })),
+        ...documents.slice(0, 3).map((doc) => ({
+          id: `doc-${doc.id}`,
+          message: `Document "${doc.title}" (${doc.status})`,
+          time: doc.submittedDate || 'Recent',
+          person: doc.submittedBy || organization.acronym || 'Officer',
+        })),
+        ...announcements.slice(0, 2).map((ann, idx) => ({
+          id: `ann-${ann.id ?? idx}`,
+          message: `Announcement posted: "${ann.title}"`,
+          time: ann.date || ann.datePosted || 'Recent',
+          person: organization.acronym || 'Officer',
+        })),
+      ].slice(0, 5)
   const totalMembers = officerMemberCount + members.filter((member) => member.status !== 'ACTIVE').length + pendingRequests.length
 
   function openEdit() {
@@ -180,7 +207,7 @@ export default function OfficerOrganizationProfilePage() {
   const tabs = profileTabs.map((tab) => ({
     ...tab,
     active: activeTab === tab.key,
-    count: { officers: executiveOfficers.length, events: upcomingEvents.length, documents: documents.length + (organization.documents?.length ?? 0) }[tab.key],
+    count: { officers: executiveOfficers.length, events: upcomingEvents.length, documents: documents.length }[tab.key],
     onClick: () => setActiveTab(tab.key),
   }))
 
@@ -196,15 +223,8 @@ export default function OfficerOrganizationProfilePage() {
     </div>
   ) : <EmptyState title="No executive officers recorded" />
 
-  const documentList = documents.length || organization.documents?.length ? (
+  const documentList = documents.length ? (
     <div className="officer-org-document-list">
-      {(organization.documents ?? []).map((name) => (
-        <div className="officer-org-document" key={`on-file-${name}`}>
-          <span aria-hidden="true" className="officer-org-document-icon"><Icon name="document" /></span>
-          <div><strong>{name}</strong><small>ORGANIZATION DOCUMENT · On file</small></div>
-          <Badge tone="success">ON FILE</Badge>
-        </div>
-      ))}
       {documents.map((document) => (
         <div className="officer-org-document" key={document.id}>
           <span aria-hidden="true" className="officer-org-document-icon"><Icon name="document" /></span>
@@ -271,13 +291,16 @@ export default function OfficerOrganizationProfilePage() {
         actions={(
           <>
             {can.editOrgProfile && <Button onClick={openEdit}><Icon name="edit" /> Edit Profile</Button>}
-            <Link className="button button-secondary" to="/officer/members">Officers &amp; Council</Link>
+            {canAccessMembers && (
+              <Link className="button button-secondary" to="/officer/members">Officers &amp; RBAC</Link>
+            )}
           </>
         )}
         avatarText={organization.acronym}
         badges={(
           <>
             <Badge tone={statusTone(status)}>{status}</Badge>
+            <Badge tone={orgTypeMeta.tone}>{orgTypeMeta.label}</Badge>
             <Badge tone="crimson">{organization.category}</Badge>
             <Badge tone="neutral">{officerPermissions.displayTitle}</Badge>
           </>
@@ -312,13 +335,21 @@ export default function OfficerOrganizationProfilePage() {
             <SectionHeading action={<button className="fb-link-button" onClick={() => setActiveTab('officers')} type="button">See all</button>} title="Officers" />
             {executiveOfficers.length ? (
               <div className="fb-officer-grid">
-                {executiveOfficers.slice(0, 6).map((member) => (
-                  <Link className="fb-officer-tile" key={member.id} to="/officer/members">
-                    <span aria-hidden="true">{initials(formatDisplayName(member))}</span>
-                    <strong>{formatDisplayName(member).split(',')[0]}</strong>
-                    <small>{member.position}</small>
-                  </Link>
-                ))}
+                {executiveOfficers.slice(0, 6).map((member) =>
+                  canAccessMembers ? (
+                    <Link className="fb-officer-tile" key={member.id} to="/officer/members">
+                      <span aria-hidden="true">{getUserInitials(member, 'O')}</span>
+                      <strong>{formatDisplayName(member).split(',')[0]}</strong>
+                      <small>{member.position}</small>
+                    </Link>
+                  ) : (
+                    <div className="fb-officer-tile" key={member.id}>
+                      <span aria-hidden="true">{getUserInitials(member, 'O')}</span>
+                      <strong>{formatDisplayName(member).split(',')[0]}</strong>
+                      <small>{member.position}</small>
+                    </div>
+                  )
+                )}
               </div>
             ) : <EmptyState title="No executive officers recorded" />}
           </Card>
@@ -338,7 +369,13 @@ export default function OfficerOrganizationProfilePage() {
               {(can.manageAnnouncements || can.accessEventForm || can.uploadAnyDocuments) && (
                 <Card className="fb-card fb-composer">
                   <div className="fb-composer-row">
-                    <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || 'ORG').slice(0, 5)}</span>
+                    <span aria-hidden="true" className="fb-mini-avatar">
+                      {organization.logo ? (
+                        <img alt="" className="fb-mini-avatar-img" src={organization.logo} />
+                      ) : (
+                        (organization.acronym || 'ORG').slice(0, 4)
+                      )}
+                    </span>
                     <Link
                       className="fb-composer-input"
                       to={can.manageAnnouncements ? '/officer/announcements' : can.accessEventForm ? '/officer/events/create' : '/officer/documents'}
@@ -357,12 +394,20 @@ export default function OfficerOrganizationProfilePage() {
               {announcements.length ? announcements.slice(0, 4).map((announcement, index) => (
                 <Card className="fb-card fb-post" key={`${announcement.title}-${index}`}>
                   <div className="fb-post-head">
-                    <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || 'ORG').slice(0, 5)}</span>
+                    <span aria-hidden="true" className="fb-mini-avatar">
+                      {organization.logo ? (
+                        <img alt="" className="fb-mini-avatar-img" src={organization.logo} />
+                      ) : (
+                        (organization.acronym || 'ORG').slice(0, 4)
+                      )}
+                    </span>
                     <div><strong>{organization.name}</strong><small>{announcement.date} · Announcement</small></div>
                   </div>
                   <h3>{announcement.title}</h3>
                   <p>{announcement.description || 'Official update shared with organization members.'}</p>
-                  <div className="fb-post-foot"><Link to="/officer/announcements">Manage announcements <Icon name="arrow-right" size={13} /></Link></div>
+                  {canAccessOfficerRoute(officerPermissions, '/officer/announcements') && (
+                    <div className="fb-post-foot"><Link to="/officer/announcements">Manage announcements <Icon name="arrow-right" size={13} /></Link></div>
+                  )}
                 </Card>
               )) : (
                 <Card className="fb-card"><EmptyState title="No announcements yet" description="Post an update for your organization members." /></Card>
@@ -402,21 +447,42 @@ export default function OfficerOrganizationProfilePage() {
 
           {activeTab === 'officers' && (
             <Card className="fb-card">
-              <SectionHeading title="Executive Officers" action={<Link className="officer-org-text-link" to="/officer/members">Manage Officers <Icon name="arrow-right" size={13} /></Link>} />
+              <SectionHeading
+                title="Executive Officers"
+                action={
+                  canAccessOfficerRoute(officerPermissions, '/officer/members')
+                    ? <Link className="officer-org-text-link" to="/officer/members">Manage Officers <Icon name="arrow-right" size={13} /></Link>
+                    : null
+                }
+              />
               {officerList}
             </Card>
           )}
 
           {activeTab === 'events' && (
             <Card className="fb-card">
-              <SectionHeading title="Upcoming Events" action={<Link className="officer-org-text-link" to="/officer/events">View All Events <Icon name="arrow-right" size={13} /></Link>} />
+              <SectionHeading
+                title="Upcoming Events"
+                action={
+                  canAccessOfficerRoute(officerPermissions, '/officer/events')
+                    ? <Link className="officer-org-text-link" to="/officer/events">View All Events <Icon name="arrow-right" size={13} /></Link>
+                    : null
+                }
+              />
               {eventList}
             </Card>
           )}
 
           {activeTab === 'documents' && (
             <Card className="fb-card">
-              <SectionHeading title="Official Documents" action={<Link className="officer-org-text-link" to="/officer/documents">View Documents <Icon name="arrow-right" size={13} /></Link>} />
+              <SectionHeading
+                title="Official Documents"
+                action={
+                  canAccessOfficerRoute(officerPermissions, '/officer/documents')
+                    ? <Link className="officer-org-text-link" to="/officer/documents">View Documents <Icon name="arrow-right" size={13} /></Link>
+                    : null
+                }
+              />
               {documentList}
               {can.uploadAnyDocuments && (
                 <Button className="officer-org-section-action" onClick={openUpload} variant="secondary"><Icon name="plus" /> Upload Document</Button>

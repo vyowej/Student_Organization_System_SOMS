@@ -19,6 +19,7 @@ const {
   notifyAdmins,
   recordAuditLog,
 } = require('../notificationsHelper');
+const { validateEventImagePayload } = require('../eventImageValidation');
 
 const VALID_EVENT_STATUSES = [
   'DRAFT',
@@ -53,6 +54,9 @@ const EVENT_SELECT_QUERY = `
          e.drive_folder_id,
          e.compliance_file_name,
          (e.compliance_file_data IS NOT NULL AND e.compliance_file_data != '') AS has_compliance_file,
+         e.image_name,
+         e.image_data,
+         (e.image_data IS NOT NULL AND e.image_data != '') AS has_image,
          e.supporting_documents,
          e.status,
          e.max_participants,
@@ -226,6 +230,27 @@ router.get('/:id/compliance-file', async (req, res) => {
   }
 });
 
+// GET /api/events/:id/image — Retrieve uploaded event cover image metadata & base64 data
+router.get('/:id/image', async (req, res) => {
+  try {
+    const id = resolvePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Valid event ID is required' });
+    }
+    const result = await db.query(
+      'SELECT id, title, image_name, image_data FROM events WHERE id = $1',
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 // GET /api/events/:id — Retrieve a single event by ID
 router.get('/:id', async (req, res) => {
   try {
@@ -269,6 +294,10 @@ router.post('/', async (req, res) => {
       complianceFileName,
       compliance_file_data,
       complianceFileData,
+      image_name,
+      imageName,
+      image_data,
+      imageData,
       supporting_documents,
       supportingDocuments,
       created_by,
@@ -288,7 +317,8 @@ router.post('/', async (req, res) => {
     const validDeadline = resolvedDeadline && !Number.isNaN(new Date(resolvedDeadline).getTime())
       ? String(resolvedDeadline).slice(0, 10)
       : null;
-    const resolvedCreatedBy = resolvePositiveInt(created_by || user_id);
+    const actorUserId = extractActorUserId(req);
+    const resolvedCreatedBy = actorUserId || resolvePositiveInt(created_by || user_id);
     const rawSupporting = supporting_documents !== undefined ? supporting_documents : supportingDocuments;
     const rawComplianceName = compliance_file_name || complianceFileName || (Array.isArray(rawSupporting) && rawSupporting[0] ? String(rawSupporting[0]).trim() : null);
     const resolvedComplianceData = compliance_file_data || complianceFileData || null;
@@ -323,7 +353,6 @@ router.post('/', async (req, res) => {
     }
 
     const eventStatus = normalizeEventStatus(status);
-    const actorUserId = extractActorUserId(req, [created_by, user_id]);
 
     if (eventStatus === 'PUBLISHED') {
       const actor = await resolveActorContext(actorUserId, resolvedOrgId);
@@ -344,6 +373,19 @@ router.post('/', async (req, res) => {
       }
     }
 
+    const rawImageName = image_name !== undefined ? image_name : imageName;
+    const rawImageData = image_data !== undefined ? image_data : imageData;
+    let resolvedImageName = null;
+    let resolvedImageData = null;
+    if (rawImageData !== undefined && rawImageData !== null && rawImageData !== '') {
+      const imageValidation = validateEventImagePayload(rawImageName, rawImageData);
+      if (!imageValidation.ok) {
+        return res.status(400).json({ error: imageValidation.error });
+      }
+      resolvedImageName = imageValidation.fileName;
+      resolvedImageData = imageValidation.dataUrl;
+    }
+
     const maxPartVal = resolvedMaxParticipants && Number(resolvedMaxParticipants) > 0 ? Number(resolvedMaxParticipants) : null;
 
     const insertRes = await db.query(
@@ -352,8 +394,8 @@ router.post('/', async (req, res) => {
         start_date, end_date, max_participants,
         target_audience, registration_deadline, budget,
         compliance_file_name, compliance_file_data, supporting_documents,
-        created_by, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16)
+        created_by, status, image_name, image_data
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16, $17, $18)
       RETURNING id`,
       [
         resolvedOrgId,
@@ -372,6 +414,8 @@ router.post('/', async (req, res) => {
         JSON.stringify(resolvedSupportingDocs),
         resolvedCreatedBy,
         eventStatus,
+        resolvedImageName,
+        resolvedImageData,
       ]
     );
 
@@ -558,22 +602,25 @@ router.put('/:id/status', async (req, res) => {
     }
     const current = existingRes.rows[0];
 
-    const actorUserId = extractActorUserId(req, [approved_by]);
-    const actor = await resolveActorContext(actorUserId, current.organization_id);
-    if (!actor || actor.inactive) {
-      return res.status(403).json({
-        error: 'Action restricted: Event review is reserved for the Faculty Adviser and Student Affairs Admin.',
+    const actorUserId = extractActorUserId(req);
+    const effectiveApprovedBy = actorUserId || safeApprovedBy;
+    if (targetStatus === 'PUBLISHED') {
+      const actor = await resolveActorContext(actorUserId, current.organization_id);
+      if (!actor || actor.inactive || !actor.isAdmin) {
+        return res.status(403).json({
+          error: 'Action restricted: Publishing events is reserved for Student Affairs Admin.',
+        });
+      }
+    } else {
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: current.organization_id,
+        permission: 'reviewEvents',
+        allowAdviser: true,
       });
-    }
-    if (targetStatus === 'PUBLISHED' && !actor.isAdmin) {
-      return res.status(403).json({
-        error: 'Action restricted: Publishing events is reserved for Student Affairs Admin.',
-      });
-    }
-    if (!actor.isAdmin && !(actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator))) {
-      return res.status(403).json({
-        error: 'Action restricted: Organization officers cannot approve or review event proposals. Approval is reserved for the Faculty Adviser and Student Affairs Admin.',
-      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
+      }
     }
 
     await db.query(
@@ -583,7 +630,7 @@ router.put('/:id/status', async (req, res) => {
               approved_at = CASE WHEN $2 IN ('APPROVED'::event_status, 'PUBLISHED'::event_status) THEN COALESCE(approved_at, now()) ELSE approved_at END,
               review_remarks = CASE WHEN $4::text IS NOT NULL AND $4::text != '' THEN $4 ELSE review_remarks END
         WHERE id = $1`,
-      [id, targetStatus, safeApprovedBy, review_remarks ? String(review_remarks).trim() : null]
+      [id, targetStatus, effectiveApprovedBy, review_remarks ? String(review_remarks).trim() : null]
     );
 
     const fullEvent = await db.query(`${EVENT_SELECT_QUERY} WHERE e.id = $1`, [id]);
@@ -704,6 +751,12 @@ router.put('/:id', async (req, res) => {
       complianceFileName,
       compliance_file_data,
       complianceFileData,
+      image_name,
+      imageName,
+      image_data,
+      imageData,
+      remove_image,
+      removeImage,
       supporting_documents,
       supportingDocuments,
       status,
@@ -751,6 +804,9 @@ router.put('/:id', async (req, res) => {
 
     const rawComplianceName = compliance_file_name !== undefined ? compliance_file_name : complianceFileName;
     const rawComplianceData = compliance_file_data !== undefined ? compliance_file_data : complianceFileData;
+    const rawImageName = image_name !== undefined ? image_name : imageName;
+    const rawImageData = image_data !== undefined ? image_data : imageData;
+    const shouldRemoveImage = Boolean(remove_image || removeImage) || rawImageData === null;
     const rawSupporting = supporting_documents !== undefined ? supporting_documents : supportingDocuments;
 
     const nextComplianceName = rawComplianceName !== undefined
@@ -765,6 +821,23 @@ router.put('/:id', async (req, res) => {
     const nextSupportingDocs = (rawSupporting !== undefined || rawComplianceName !== undefined)
       ? normalizeSupportingDocs(rawSupporting !== undefined ? rawSupporting : current.supporting_documents, nextComplianceName)
       : (Array.isArray(current.supporting_documents) ? current.supporting_documents : []);
+
+    let nextImageName = current.image_name || null;
+    let nextImageData = current.image_data || null;
+    if (shouldRemoveImage) {
+      nextImageName = null;
+      nextImageData = null;
+    } else if (rawImageData !== undefined && rawImageData !== '') {
+      const imageValidation = validateEventImagePayload(
+        rawImageName !== undefined ? rawImageName : current.image_name,
+        rawImageData
+      );
+      if (!imageValidation.ok) {
+        return res.status(400).json({ error: imageValidation.error });
+      }
+      nextImageName = imageValidation.fileName;
+      nextImageData = imageValidation.dataUrl;
+    }
 
     const nextApprovedBy = approved_by !== undefined ? resolvePositiveInt(approved_by) : current.approved_by;
     const nextApprovedAt = approved_at !== undefined
@@ -785,6 +858,9 @@ router.put('/:id', async (req, res) => {
       rawDeadline === undefined &&
       rawComplianceName === undefined &&
       rawComplianceData === undefined &&
+      rawImageName === undefined &&
+      rawImageData === undefined &&
+      !shouldRemoveImage &&
       rawSupporting === undefined &&
       status === undefined;
 
@@ -796,21 +872,27 @@ router.put('/:id', async (req, res) => {
         });
       }
     } else if (nextStatus === 'APPROVED' && current.status !== 'APPROVED') {
-      const actor = await resolveActorContext(actorUserId, current.organization_id);
-      if (!actor || actor.inactive || (!actor.isAdmin && !(actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator)))) {
-        return res.status(403).json({
-          error: 'Action restricted: Endorsing or approving event proposals is reserved for the Faculty Adviser and Student Affairs Admin.',
-        });
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: current.organization_id,
+        permission: 'reviewEvents',
+        allowAdviser: true,
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
       }
     } else if (
       ['APPROVED', 'PUBLISHED', 'COMPLETED', 'CANCELLED'].includes(current.status) ||
       ['COMPLETED', 'CANCELLED'].includes(nextStatus)
     ) {
-      const actor = await resolveActorContext(actorUserId, current.organization_id);
-      if (!actor || actor.inactive || (!actor.isAdmin && !(actor.isAdviser && (actor.isAssignedAdviser || actor.isCoordinator)))) {
-        return res.status(403).json({
-          error: 'Action restricted: Approved, published, completed, or cancelled events can only be modified by the Faculty Adviser or Student Affairs Admin.',
-        });
+      const permCheck = await requireOfficerPermission({
+        actorUserId,
+        organizationId: current.organization_id,
+        permission: 'reviewEvents',
+        allowAdviser: true,
+      });
+      if (!permCheck.allowed) {
+        return res.status(permCheck.status).json({ error: permCheck.error });
       }
     } else if (isBudgetOnlyUpdate) {
       if (current.status !== 'DRAFT') {
@@ -857,6 +939,8 @@ router.put('/:id', async (req, res) => {
               status = $16::event_status,
               approved_by = $17,
               approved_at = $18,
+              image_name = $19,
+              image_data = $20,
               updated_at = now()
         WHERE id = $1`,
       [
@@ -878,6 +962,8 @@ router.put('/:id', async (req, res) => {
         nextStatus,
         nextApprovedBy,
         nextApprovedAt,
+        nextImageName,
+        nextImageData,
       ]
     );
 
@@ -946,14 +1032,15 @@ router.delete('/:id', async (req, res) => {
     if (!id) {
       return res.status(400).json({ error: 'Valid event ID is required.' });
     }
-    const existing = await db.query('SELECT title, organization_id, created_by FROM events WHERE id = $1', [id]);
+    const existing = await db.query('SELECT title, organization_id, status, created_by FROM events WHERE id = $1', [id]);
     const eventData = existing.rows[0];
     if (!eventData) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
+    const actorUserId = extractActorUserId(req);
     const permCheck = await requireOfficerPermission({
-      actorUserId: extractActorUserId(req, [req.body?.user_id, req.query?.user_id]),
+      actorUserId,
       organizationId: eventData.organization_id,
       permission: 'deleteEvents',
     });
@@ -961,16 +1048,24 @@ router.delete('/:id', async (req, res) => {
       return res.status(permCheck.status).json({ error: permCheck.error });
     }
 
+    const currentStatus = String(eventData.status || '').toUpperCase();
+    if (!permCheck.actor?.isAdmin && ['APPROVED', 'PUBLISHED', 'COMPLETED'].includes(currentStatus)) {
+      return res.status(400).json({
+        error: `Cannot delete an event that is already ${currentStatus}. Only Draft, Submitted, or Cancelled events may be deleted by officers.`,
+      });
+    }
+
     await db.query('DELETE FROM events WHERE id = $1', [id]);
 
     await recordAuditLog({
-      userId: resolvePositiveInt(req.body?.user_id || req.query?.user_id),
+      userId: actorUserId || null,
       action: 'DELETE_EVENT',
       entity: 'events',
       entityId: id,
       metadata: {
         title: eventData.title,
         organization_id: eventData.organization_id,
+        status: eventData.status,
         description: `Deleted event "${eventData.title}"`,
       },
       req,

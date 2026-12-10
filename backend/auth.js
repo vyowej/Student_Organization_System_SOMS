@@ -20,6 +20,7 @@ function getAuthSecret() {
   const seed = String(
     process.env.NETLIFY_DB_URL ||
     process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
     process.env.DB_PASSWORD ||
     'unidos-soms-local-dev-secret'
   );

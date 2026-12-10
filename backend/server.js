@@ -16,6 +16,7 @@ const { isMailerConfigured } = require('./mailer');
 const { attachAuth } = require('./auth');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Configurable CORS: supports split deploys (Vercel/Netlify frontend + Render/Railway API)
 const allowedOrigins = String(process.env.CORS_ORIGIN || '')
@@ -58,6 +59,7 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/advisers', require('./routes/advisers'));
 app.use('/api/audit-logs', require('./routes/auditLogs'));
 app.use('/api/settings', require('./routes/settings'));
+app.use('/api/rbac', require('./routes/rbac'));
 
 // Health & database schema link diagnostic endpoint
 app.get('/api/health', async (req, res) => {
@@ -73,9 +75,14 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
+// Return consistent JSON 404 for unknown API paths across Render, Vercel, Netlify, and local dev
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
+
 // Unified single-service production support: serve built Vite SPA (`../dist`) when present
-// (Skip inside Netlify Functions / AWS Lambda where the CDN serves static files directly)
-const IS_SERVERLESS = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+// (Skip inside Vercel / Netlify Functions / AWS Lambda where the CDN serves static files directly)
+const IS_SERVERLESS = Boolean(process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const FRONTEND_DIST_DIR = path.resolve(__dirname, '../dist');
 const FRONTEND_INDEX_FILE = path.join(FRONTEND_DIST_DIR, 'index.html');
 

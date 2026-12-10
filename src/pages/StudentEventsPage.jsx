@@ -140,7 +140,14 @@ export default function StudentEventsPage() {
             return (
               <article className="campus-event-card" key={event.id} style={{ '--event-index': index }}>
                 <Link aria-label={`View event: ${event.title}`} className={`campus-event-card-link event-${event.color || 'crimson'}`} to={`${eventsBasePath}/${event.id}`}>
-                  <div className="campus-event-card-top">
+                  <div className={`campus-event-card-top${event.imageData ? ' has-event-image' : ''}`}>
+                    {event.imageData && (
+                      <img
+                        alt={`${event.title} cover`}
+                        className="campus-event-card-cover"
+                        src={event.imageData}
+                      />
+                    )}
                     <EventDate date={event.date} />
                     <Badge tone="crimson">{event.category}</Badge>
                   </div>

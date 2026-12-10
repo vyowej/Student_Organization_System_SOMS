@@ -14,6 +14,7 @@ import PageHeader from '../components/layout/PageHeader.jsx'
 import SearchBar from '../components/ui/SearchBar.jsx'
 import { usePortalData } from '../context/usePortalData.js'
 import { organizationCategories, studentOrganizations } from '../data/studentEvents.js'
+import { ORGANIZATION_MEMBERSHIP_TYPES, getMembershipTypeMeta } from '../data/organizationTypes.js'
 
 const EMPTY_ORGANIZATIONS = []
 
@@ -56,6 +57,7 @@ export default function StudentOrganizationsPage() {
   const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery)
   const [search, setSearch] = useState(urlQuery)
   const [category, setCategory] = useState('All')
+  const [membershipTypeFilter, setMembershipTypeFilter] = useState('All')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(getDirectoryPageSize)
 
@@ -96,10 +98,12 @@ export default function StudentOrganizationsPage() {
     return visibleOrganizations.filter((organization) => {
       const matchesCategory = category === 'All' ||
         String(organization.category || '').trim().toLowerCase() === category.trim().toLowerCase()
-      const searchableText = `${organization.name} ${organization.acronym} ${organization.category} ${organization.college} ${organization.description} ${organization.adviser}`.toLowerCase()
-      return matchesCategory && (!query || searchableText.includes(query))
+      const matchesType = membershipTypeFilter === 'All' ||
+        String(organization.membershipType || 'WIDE').toUpperCase() === membershipTypeFilter
+      const searchableText = `${organization.name} ${organization.acronym} ${organization.category} ${organization.college} ${organization.description} ${organization.adviser} ${getMembershipTypeMeta(organization.membershipType).label}`.toLowerCase()
+      return matchesCategory && matchesType && (!query || searchableText.includes(query))
     })
-  }, [category, search, visibleOrganizations])
+  }, [category, membershipTypeFilter, search, visibleOrganizations])
 
   const totalPages = Math.max(1, Math.ceil(filteredOrganizations.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -142,11 +146,24 @@ export default function StudentOrganizationsPage() {
           value={search}
         />
         <FilterSelect label="Category" onChange={handleCategoryChange} options={categoryOptions} value={category} />
-        {(category !== 'All' || search) && (
+        <FilterSelect
+          label="Org Type"
+          onChange={(val) => {
+            setMembershipTypeFilter(val)
+            setCurrentPage(1)
+          }}
+          options={[
+            { value: 'All', label: 'All Types' },
+            ...ORGANIZATION_MEMBERSHIP_TYPES.map((t) => ({ value: t.code, label: t.label })),
+          ]}
+          value={membershipTypeFilter}
+        />
+        {(category !== 'All' || membershipTypeFilter !== 'All' || search) && (
           <button
             className="directory-toolbar-reset"
             onClick={() => {
               setCategory('All')
+              setMembershipTypeFilter('All')
               setSearch('')
               setCurrentPage(1)
             }}
@@ -193,12 +210,17 @@ export default function StudentOrganizationsPage() {
                   <h2>{organization.name}</h2>
                   <span>{organization.acronym}</span>
                 </div>
-                <Badge tone="crimson">{organization.category}</Badge>
+                <div className="organization-card-badges">
+                  <Badge tone="crimson">{organization.category}</Badge>
+                  <Badge tone={getMembershipTypeMeta(organization.membershipType).tone}>
+                    {getMembershipTypeMeta(organization.membershipType).shortLabel}
+                  </Badge>
+                </div>
               </div>
               <p className="organization-card-description">{organization.description}</p>
               <div className="organization-card-meta">
                 <span><small>Faculty adviser</small><strong>{organization.adviser}</strong></span>
-                <span><small>Active officers</small><strong>{organization.activeMembers ?? organization.memberCount ?? 0}</strong></span>
+                <span><small>Active members</small><strong>{organization.activeMembers ?? organization.memberCount ?? 0}</strong></span>
               </div>
               <Link className="button button-secondary organization-view-button" to={`${orgsBasePath}/${organization.id}`}>
                 View Organization <Icon name="arrow-right" size={13} />

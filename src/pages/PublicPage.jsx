@@ -276,8 +276,15 @@ function AuthenticationPage({ page }) {
       return true
     }
 
-    if ([form.password, form.confirmPassword, form.program, form.yearLevel].some((v) => !String(v).trim())) {
-      setError('Complete Course / Program, Year Level, and password fields.')
+    const requiredStep2Fields = isResubmitMode
+      ? [form.password, form.program, form.yearLevel]
+      : [form.password, form.confirmPassword, form.program, form.yearLevel]
+    if (requiredStep2Fields.some((v) => !String(v).trim())) {
+      setError(
+        isResubmitMode
+          ? 'Complete Course / Program, Year Level, and your existing account password.'
+          : 'Complete Course / Program, Year Level, and password fields.',
+      )
       return false
     }
     if (!form.corFileName || !form.corFileData) {
@@ -768,9 +775,14 @@ function AuthenticationPage({ page }) {
 
                 <div className="auth-password-field">
                   <Input
-                    autoComplete="new-password"
+                    autoComplete={isResubmitMode ? 'current-password' : 'new-password'}
                     id="register-password"
-                    label={<>Password <span aria-hidden="true" className="required-asterisk">*</span></>}
+                    label={
+                      <>
+                        {isResubmitMode ? 'Existing Account Password' : 'Password'}{' '}
+                        <span aria-hidden="true" className="required-asterisk">*</span>
+                      </>
+                    }
                     onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
                     type={showPassword ? 'text' : 'password'}
                     value={form.password}
@@ -785,25 +797,27 @@ function AuthenticationPage({ page }) {
                     <PasswordVisibilityIcon visible={showPassword} />
                   </button>
                 </div>
-                <div className="auth-password-field">
-                  <Input
-                    autoComplete="new-password"
-                    id="register-confirm-password"
-                    label={<>Confirm Password <span aria-hidden="true" className="required-asterisk">*</span></>}
-                    onChange={(event) => setForm((current) => ({ ...current, confirmPassword: event.target.value }))}
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    value={form.confirmPassword}
-                  />
-                  <button
-                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                    aria-pressed={showConfirmPassword}
-                    className="auth-show-password"
-                    onClick={() => setShowConfirmPassword((visible) => !visible)}
-                    type="button"
-                  >
-                    <PasswordVisibilityIcon visible={showConfirmPassword} />
-                  </button>
-                </div>
+                {!isResubmitMode && (
+                  <div className="auth-password-field">
+                    <Input
+                      autoComplete="new-password"
+                      id="register-confirm-password"
+                      label={<>Confirm Password <span aria-hidden="true" className="required-asterisk">*</span></>}
+                      onChange={(event) => setForm((current) => ({ ...current, confirmPassword: event.target.value }))}
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      value={form.confirmPassword}
+                    />
+                    <button
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showConfirmPassword}
+                      className="auth-show-password"
+                      onClick={() => setShowConfirmPassword((visible) => !visible)}
+                      type="button"
+                    >
+                      <PasswordVisibilityIcon visible={showConfirmPassword} />
+                    </button>
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -924,9 +938,14 @@ function AuthenticationPage({ page }) {
 
                 <div className="auth-password-field">
                   <Input
-                    autoComplete="new-password"
+                    autoComplete={isResubmitMode ? 'current-password' : 'new-password'}
                     id="register-password"
-                    label={<>Password <span aria-hidden="true" className="required-asterisk">*</span></>}
+                    label={
+                      <>
+                        {isResubmitMode ? 'Existing Account Password' : 'Password'}{' '}
+                        <span aria-hidden="true" className="required-asterisk">*</span>
+                      </>
+                    }
                     onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
                     type={showPassword ? 'text' : 'password'}
                     value={form.password}
@@ -941,25 +960,27 @@ function AuthenticationPage({ page }) {
                     <PasswordVisibilityIcon visible={showPassword} />
                   </button>
                 </div>
-                <div className="auth-password-field">
-                  <Input
-                    autoComplete="new-password"
-                    id="register-confirm-password"
-                    label={<>Confirm Password <span aria-hidden="true" className="required-asterisk">*</span></>}
-                    onChange={(event) => setForm((current) => ({ ...current, confirmPassword: event.target.value }))}
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    value={form.confirmPassword}
-                  />
-                  <button
-                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                    aria-pressed={showConfirmPassword}
-                    className="auth-show-password"
-                    onClick={() => setShowConfirmPassword((visible) => !visible)}
-                    type="button"
-                  >
-                    <PasswordVisibilityIcon visible={showConfirmPassword} />
-                  </button>
-                </div>
+                {!isResubmitMode && (
+                  <div className="auth-password-field">
+                    <Input
+                      autoComplete="new-password"
+                      id="register-confirm-password"
+                      label={<>Confirm Password <span aria-hidden="true" className="required-asterisk">*</span></>}
+                      onChange={(event) => setForm((current) => ({ ...current, confirmPassword: event.target.value }))}
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      value={form.confirmPassword}
+                    />
+                    <button
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showConfirmPassword}
+                      className="auth-show-password"
+                      onClick={() => setShowConfirmPassword((visible) => !visible)}
+                      type="button"
+                    >
+                      <PasswordVisibilityIcon visible={showConfirmPassword} />
+                    </button>
+                  </div>
+                )}
               </>
             )}
 
@@ -975,8 +996,16 @@ function AuthenticationPage({ page }) {
               ) : (
                 <Button className="auth-submit" disabled={submitting} type="submit">
                   {submitting
-                    ? (accountType === 'TEACHER' ? 'Creating Teacher Account...' : 'Creating Student Account...')
-                    : (accountType === 'TEACHER' ? 'Create Teacher Account' : 'Create Student Account')}
+                    ? (isResubmitMode
+                        ? 'Resubmitting COR...'
+                        : accountType === 'TEACHER'
+                          ? 'Creating Teacher Account...'
+                          : 'Creating Student Account...')
+                    : (isResubmitMode
+                        ? 'Resubmit COR for Verification'
+                        : accountType === 'TEACHER'
+                          ? 'Create Teacher Account'
+                          : 'Create Student Account')}
                 </Button>
               )}
             </div>

@@ -16,6 +16,8 @@ const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
 export function ensureBackendEnv(rootDir = DEFAULT_ROOT_DIR) {
   if (
     process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.NETLIFY_DB_URL ||
     process.env.RENDER ||
     process.env.RAILWAY_ENVIRONMENT ||
     process.env.VERCEL ||

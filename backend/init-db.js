@@ -24,6 +24,7 @@ const REQUIRED_SCHEMA_TABLES = [
   'organization_requests',
   'organization_members',
   'organization_applications',
+  'organization_role_permissions',
   'events',
   'event_registrations',
   'attendance',
@@ -190,7 +191,30 @@ async function applyIncrementalMigrations(client, { verbose = true } = {}) {
       ADD COLUMN IF NOT EXISTS eligible_level education_level DEFAULT 'UNDERGRADUATE',
       ADD COLUMN IF NOT EXISTS min_year_level INTEGER,
       ADD COLUMN IF NOT EXISTS max_year_level INTEGER,
-      ADD COLUMN IF NOT EXISTS eligibility_notes TEXT;
+      ADD COLUMN IF NOT EXISTS eligibility_notes TEXT,
+      ADD COLUMN IF NOT EXISTS membership_type VARCHAR(30) NOT NULL DEFAULT 'WIDE',
+      ADD COLUMN IF NOT EXISTS private_access_mode VARCHAR(30) NOT NULL DEFAULT 'INVITE_ONLY',
+      ADD COLUMN IF NOT EXISTS private_access_code VARCHAR(64),
+      ADD COLUMN IF NOT EXISTS private_access_notes TEXT;
+
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_org_membership_type') THEN
+        ALTER TABLE organizations ADD CONSTRAINT chk_org_membership_type CHECK (
+          membership_type IN ('WIDE', 'PRIVATE', 'OFFICER_ONLY')
+        );
+      END IF;
+    END $$;
+
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_org_private_access_mode') THEN
+        ALTER TABLE organizations ADD CONSTRAINT chk_org_private_access_mode CHECK (
+          private_access_mode IN ('INVITE_ONLY', 'ACCESS_CODE', 'ELIGIBLE_ONLY')
+        );
+      END IF;
+    END $$;
+
+    CREATE INDEX IF NOT EXISTS idx_orgs_membership_type
+      ON organizations (membership_type);
 
     DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_org_year_range') THEN
@@ -212,9 +236,11 @@ async function applyIncrementalMigrations(client, { verbose = true } = {}) {
     ALTER TABLE organization_members
       ADD COLUMN IF NOT EXISTS committee VARCHAR(120);
 
-    -- Ensure events capacity, compliance upload, category, budget, audience, remarks, and approval columns
+    -- Ensure events capacity, banner image, compliance upload, category, budget, audience, remarks, and approval columns
     ALTER TABLE events
       ADD COLUMN IF NOT EXISTS category VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS image_name VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS image_data TEXT,
       ADD COLUMN IF NOT EXISTS compliance_file_name VARCHAR(255),
       ADD COLUMN IF NOT EXISTS compliance_file_data TEXT,
       ADD COLUMN IF NOT EXISTS supporting_documents JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -225,6 +251,19 @@ async function applyIncrementalMigrations(client, { verbose = true } = {}) {
       ADD COLUMN IF NOT EXISTS registration_deadline DATE,
       ADD COLUMN IF NOT EXISTS budget NUMERIC(12, 2),
       ADD COLUMN IF NOT EXISTS review_remarks TEXT;
+
+    -- Ensure attendance_session_codes table & QR session token column exist
+    CREATE TABLE IF NOT EXISTS attendance_session_codes (
+      event_id   INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+      code       VARCHAR(32) NOT NULL,
+      qr_token   VARCHAR(64),
+      active     BOOLEAN     NOT NULL DEFAULT true,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    ALTER TABLE attendance_session_codes
+      ADD COLUMN IF NOT EXISTS qr_token VARCHAR(64);
 
     -- Ensure documents store uploaded filename & content bytes alongside Drive metadata
     ALTER TABLE documents
@@ -314,11 +353,51 @@ async function applyIncrementalMigrations(client, { verbose = true } = {}) {
        SET recorded_by = COALESCE(recorded_by, verified_by)
      WHERE recorded_by IS NULL;
 
-    -- Ensure organization_applications review remarks and COR file columns
+    -- Ensure organization_applications review remarks, COR file, and application type columns
     ALTER TABLE organization_applications
+      ADD COLUMN IF NOT EXISTS application_type VARCHAR(20) NOT NULL DEFAULT 'MEMBER',
+      ADD COLUMN IF NOT EXISTS desired_position member_position DEFAULT 'MEMBER',
+      ADD COLUMN IF NOT EXISTS desired_committee VARCHAR(120),
       ADD COLUMN IF NOT EXISTS cor_file_name VARCHAR(255),
       ADD COLUMN IF NOT EXISTS cor_file_data TEXT,
       ADD COLUMN IF NOT EXISTS review_remarks TEXT;
+
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_org_app_type') THEN
+        ALTER TABLE organization_applications ADD CONSTRAINT chk_org_app_type CHECK (
+          application_type IN ('MEMBER', 'OFFICER')
+        );
+      END IF;
+    END $$;
+
+    -- Ensure per-organization RBAC permissions table exists
+    CREATE TABLE IF NOT EXISTS organization_role_permissions (
+      id                 INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      organization_id    INTEGER     NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+      role_code          VARCHAR(30) NOT NULL CHECK (
+                             role_code IN (
+                                 'ADVISER', 'PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY',
+                                 'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER'
+                             )
+                         ),
+      permissions        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+      presidential_grant BOOLEAN     NOT NULL DEFAULT false,
+      updated_by         INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+      created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (organization_id, role_code)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_org_role_permissions_org
+      ON organization_role_permissions (organization_id);
+
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_org_role_permissions_updated_at') THEN
+        CREATE TRIGGER trg_org_role_permissions_updated_at
+          BEFORE UPDATE ON organization_role_permissions
+          FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+      END IF;
+    END $$;
 
     -- Ensure announcements author, creator, draft status, and pin compatibility
     ALTER TABLE announcements

@@ -159,8 +159,9 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'organization_id, title, and content are required' });
     }
 
+    const actorUserId = extractActorUserId(req);
     const permCheck = await requireOfficerPermission({
-      actorUserId: extractActorUserId(req, [created_by]),
+      actorUserId,
       organizationId: organization_id,
       permission: 'manageAnnouncements',
     });
@@ -168,7 +169,7 @@ router.post('/', async (req, res) => {
       return res.status(permCheck.status).json({ error: permCheck.error });
     }
 
-    const validUserId = await resolveUserId(created_by);
+    const validUserId = await resolveUserId(actorUserId || created_by);
     const isDraft = status === 'DRAFT' || published_at === null;
     const resolvedStatus = isDraft ? 'DRAFT' : (status || 'PUBLISHED');
     const resolvedPublishedAt = isDraft ? null : (published_at || new Date().toISOString());

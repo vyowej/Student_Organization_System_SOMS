@@ -1,11 +1,16 @@
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
+import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
+import CorDocumentPreview from '../components/ui/CorDocumentPreview.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
+import { UserProfileBanner } from '../components/ui/UserAvatar.jsx'
 import { useAuth } from '../context/useAuth.js'
-import { formatDisplayName } from '../data/displayName.js'
+import { formatDisplayName, formatGreetingName } from '../data/displayName.js'
+import { getMembershipTypeMeta } from '../data/organizationTypes.js'
+import { hasOfficerAccess } from '../data/orgWorkspace.js'
 
 function StatCard({ label, value, note, to }) {
   return (
@@ -45,19 +50,27 @@ function matchesStudentUser(record, currentUser) {
 }
 
 export default function StudentDashboardPage() {
-  const { currentUser } = useAuth()
+  const { currentUser, setActiveRole } = useAuth()
+  const navigate = useNavigate()
   const outletCtx = useOutletContext() || {}
+  const canOpenOfficerPortal = hasOfficerAccess(currentUser)
   const events = (outletCtx.officerEvents || []).filter(
     (e) => e.status === 'PUBLISHED' || e.status === 'APPROVED',
   )
   const registrations = (outletCtx.studentRegistrations || []).filter(
     (r) =>
-      String(r.userId) === String(currentUser?.id) ||
-      (currentUser?.studentNumber && String(r.studentId) === String(currentUser.studentNumber)),
+      r.status !== 'CANCELLED' &&
+      (String(r.userId) === String(currentUser?.id) ||
+        (currentUser?.studentNumber && String(r.studentId) === String(currentUser.studentNumber))),
   )
   const attendedCount = registrations.filter((r) => r.attendanceStatus === 'ATTENDED').length
   const myMemberships = (outletCtx.studentMemberships || []).filter((m) =>
     matchesStudentUser(m, currentUser),
+  )
+  const myRejectedApps = (outletCtx.studentApplications || []).filter(
+    (app) =>
+      app.status === 'REJECTED' &&
+      !myMemberships.some((m) => String(m.organizationId) === String(app.organizationId))
   )
   const activeMembershipCount = myMemberships.filter((m) => m.status === 'ACTIVE').length
   const pendingMembershipCount = myMemberships.filter((m) => m.status === 'PENDING').length
@@ -75,18 +88,33 @@ export default function StudentDashboardPage() {
     <div className="adviser-page">
       <PageHeader
         actions={(
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          <>
+            {canOpenOfficerPortal && (
+              <Button
+                onClick={() => {
+                  setActiveRole('OFFICER')
+                  navigate('/officer/dashboard')
+                }}
+                type="button"
+                variant="secondary"
+              >
+                Officer Portal <Icon name="arrow-right" size={13} />
+              </Button>
+            )}
+            <Link className="button button-secondary" to="/student/profile">
+              My Profile
+            </Link>
             <Link className="button button-secondary" to="/student/organizations">
               Browse Organizations
             </Link>
             <Link className="button button-primary" to="/student/events">
               Explore Events
             </Link>
-          </div>
+          </>
         )}
         breadcrumbs={[{ label: 'Student Dashboard' }]}
         description="Track your joined organizations, campus activities, and verified WMSU student account."
-        title={`Welcome, ${formatDisplayName(currentUser) || 'Student'}`}
+        title={`Welcome, ${formatGreetingName(currentUser) || 'Student'}`}
       >
         <div className="adviser-stat-grid">
           <StatCard
@@ -131,26 +159,67 @@ export default function StudentDashboardPage() {
               Browse all <Icon name="arrow-right" size={12} />
             </Link>
           </div>
-          {myMemberships.length > 0 ? (
-            myMemberships.slice(0, 6).map((membership) => (
-              <article className="adviser-list-row" key={membership.id}>
-                <div>
-                  <strong>{membership.organizationName || `Organization #${membership.organizationId}`}</strong>
-                  <span>{membership.position || 'General Member'}</span>
-                  <small>
-                    {membership.status === 'PENDING'
-                      ? `Applied ${membership.applicationDate || 'Recently'}`
-                      : `Joined ${membership.approvedDate || membership.dateJoined || membership.applicationDate || 'Active'}`}
-                  </small>
-                </div>
-                <Badge tone={membership.status === 'ACTIVE' ? 'success' : 'warning'}>
-                  {membership.status === 'ACTIVE' ? 'MEMBER' : 'PENDING'}
-                </Badge>
-                <Link className="button button-secondary" to={`/student/organizations/${membership.organizationId}`}>
-                  View
-                </Link>
-              </article>
-            ))
+          {myMemberships.length > 0 || myRejectedApps.length > 0 ? (
+            <>
+              {myMemberships.slice(0, 6).map((membership) => {
+                const isOfficerSeat = membership.status === 'ACTIVE' && (membership.isOfficer || (membership.rawPosition && membership.rawPosition !== 'MEMBER'))
+                const typeMeta = getMembershipTypeMeta(membership.organizationMembershipType)
+                return (
+                  <article className="adviser-list-row" key={membership.id}>
+                    <div>
+                      <strong>{membership.organizationName || `Organization #${membership.organizationId}`}</strong>
+                      <span>
+                        {membership.status === 'PENDING'
+                          ? (membership.applicationType === 'OFFICER' ? `Officer Application (${membership.position})` : 'Regular Member Application')
+                          : (isOfficerSeat ? `Officer · ${membership.position}` : 'Regular Member')}
+                        {' · '}
+                        {typeMeta.shortLabel}
+                      </span>
+                      <small>
+                        {membership.status === 'PENDING'
+                          ? `Applied ${membership.applicationDate || 'Recently'}`
+                          : `Joined ${membership.approvedDate || membership.dateJoined || membership.applicationDate || 'Active'}`}
+                      </small>
+                    </div>
+                    <Badge tone={membership.status === 'ACTIVE' ? (isOfficerSeat ? 'crimson' : 'success') : 'warning'}>
+                      {membership.status === 'ACTIVE' ? (isOfficerSeat ? 'OFFICER' : 'REGULAR MEMBER') : 'PENDING'}
+                    </Badge>
+                    {isOfficerSeat && (
+                      <Button
+                        onClick={() => {
+                          setActiveRole('OFFICER', membership.organizationId)
+                          navigate('/officer/dashboard')
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="primary"
+                      >
+                        Officer Portal
+                      </Button>
+                    )}
+                    <Link className="button button-secondary" to={`/student/organizations/${membership.organizationId}`}>
+                      View
+                    </Link>
+                  </article>
+                )
+              })}
+              {myRejectedApps.slice(0, 3).map((app) => (
+                <article className="adviser-list-row" key={`rej-${app.id}`}>
+                  <div>
+                    <strong>{app.organizationName || `Organization #${app.organizationId}`}</strong>
+                    <span>{app.applicationType === 'OFFICER' ? `Officer Application (${app.desiredRole})` : 'Regular Member Application'}</span>
+                    <small>
+                      Rejected {app.decisionDate || ''}
+                      {app.reviewRemarks ? ` · Remarks: ${app.reviewRemarks}` : ''}
+                    </small>
+                  </div>
+                  <Badge tone="danger">REJECTED</Badge>
+                  <Link className="button button-secondary" to={`/student/organizations/${app.organizationId}`}>
+                    View
+                  </Link>
+                </article>
+              ))}
+            </>
           ) : (
             <EmptyState
               description="You haven't joined or applied to any student organization yet. Browse accredited WMSU organizations to apply."
@@ -242,8 +311,15 @@ export default function StudentDashboardPage() {
               <h2>Student Profile &amp; Verification</h2>
               <p>Verified WMSU student credentials on file.</p>
             </div>
-            <Badge tone="success">COR VERIFIED</Badge>
+            <Link to="/student/profile">
+              Manage profile <Icon name="arrow-right" size={12} />
+            </Link>
           </div>
+          <UserProfileBanner
+            activePortalRole="Student"
+            compact
+            user={currentUser}
+          />
           {profileRows.map((row) => (
             <article className="adviser-list-row" key={row.label}>
               <div style={{ minWidth: 0 }}>
@@ -252,6 +328,17 @@ export default function StudentDashboardPage() {
               </div>
             </article>
           ))}
+          {(currentUser?.dbUserId || currentUser?.id) && (
+            <div style={{ marginTop: '12px' }}>
+              <CorDocumentPreview
+                compact
+                endpoint={`/api/users/${currentUser.dbUserId || currentUser.id}/cor`}
+                fileName={currentUser?.corFileName || 'COR-document'}
+                hasCor={Boolean(currentUser?.hasCor || currentUser?.corFileName)}
+                studentName={formatDisplayName(currentUser) || 'Student'}
+              />
+            </div>
+          )}
         </Card>
       </div>
     </div>

@@ -7,8 +7,9 @@
 import { Fragment } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth.js'
-import { formatDisplayName } from '../../data/displayName.js'
-import { isGlobalAdminUser } from '../../data/orgWorkspace.js'
+import { UserAvatar } from '../ui/UserAvatar.jsx'
+import { getUserProfileSummary } from '../../data/displayName.js'
+import { hasOfficerAccess, hasStudentAccess, isGlobalAdminUser } from '../../data/orgWorkspace.js'
 
 function sectionForPage(title) {
   if (title.includes('Dashboard')) return 'Overview'
@@ -31,10 +32,12 @@ export default function Sidebar({
   const { currentUser, setActiveRole } = useAuth()
   const isGlobalAdmin = isGlobalAdminUser(currentUser)
   const isCoordinator = Boolean(currentUser?.isCoordinator)
-  const roleLabel =
-    role === 'Organization Officer' && officerPositionLabel
-      ? officerPositionLabel
-      : role
+  const canOpenOfficerPortal = hasOfficerAccess(currentUser)
+  const canOpenStudentPortal = hasStudentAccess(currentUser)
+  const userProfile = getUserProfileSummary(currentUser, {
+    activePortalRole: role,
+    officerPositionLabel,
+  })
 
   const groupedNavigation = role === 'Student Affairs Admin'
   const navigationItems = pages.map((page) => ({
@@ -65,23 +68,31 @@ export default function Sidebar({
       {currentUser && (
         <div className="sidebar-mobile-context">
           <div className="sidebar-mobile-user">
-            <strong className="text-wrap-anywhere">{formatDisplayName(currentUser)}</strong>
-            <span>{roleLabel}</span>
+            <UserAvatar person={currentUser} size="sm" />
+            <div style={{ minWidth: 0 }}>
+              <strong className="text-wrap-anywhere">{userProfile.fullName}</strong>
+              <span>{userProfile.roleLabel}</span>
+            </div>
           </div>
           <div className="sidebar-mobile-switchers">
-            {isGlobalAdmin && role !== 'Student Affairs Admin' && (
-              <button className="portal-switcher" onClick={() => handleSwitch('ADMIN', '/admin/dashboard')} type="button">
-                Admin Portal
-              </button>
-            )}
             {isGlobalAdmin && role !== 'Organization Adviser' && (
               <button className="portal-switcher" onClick={() => handleSwitch('ADVISER', '/adviser/dashboard')} type="button">
                 Adviser View
               </button>
             )}
-            {isGlobalAdmin && role !== 'Organization Officer' && (
+            {isGlobalAdmin && role !== 'Student Affairs Admin' && (
+              <button className="portal-switcher" onClick={() => handleSwitch('ADMIN', '/admin/dashboard')} type="button">
+                Back to Admin
+              </button>
+            )}
+            {!isGlobalAdmin && role === 'Student' && canOpenOfficerPortal && (
               <button className="portal-switcher" onClick={() => handleSwitch('OFFICER', '/officer/dashboard')} type="button">
-                Officer View
+                Officer Portal
+              </button>
+            )}
+            {!isGlobalAdmin && role === 'Organization Officer' && canOpenStudentPortal && (
+              <button className="portal-switcher" onClick={() => handleSwitch('STUDENT', '/student/dashboard')} type="button">
+                Student Portal
               </button>
             )}
             {isCoordinator && !isGlobalAdmin && role === 'Organization Adviser' && (

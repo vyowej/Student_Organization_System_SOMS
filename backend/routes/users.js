@@ -174,7 +174,7 @@ async function buildUserProfile(target) {
             p.name AS program_name, p.acronym AS program_acronym,
             d.id AS department_id, d.name AS department_name, d.acronym AS department_acronym,
             c.id AS student_college_id, c.name AS student_college_name, c.acronym AS student_college_acronym,
-            a.id AS adviser_db_id, a.employee_number, a.is_coordinator, a.college_id AS adviser_college_id,
+            a.id AS adviser_db_id, a.employee_number, a.title AS adviser_title, a.is_coordinator, a.college_id AS adviser_college_id,
             ac.name AS adviser_college_name, ac.acronym AS adviser_college_acronym
        FROM users u
   LEFT JOIN students s ON s.user_id = u.id
@@ -198,9 +198,11 @@ async function buildUserProfile(target) {
   const effectivePrimaryRole = row.role || 'STUDENT';
   const roles = [effectivePrimaryRole];
   if (effectivePrimaryRole === 'ADMIN') {
-    roles.push('ADVISER', 'OFFICER');
+    roles.push('ADVISER', 'OFFICER', 'STUDENT');
   } else if (effectivePrimaryRole === 'ADVISER' && isCoordinator && !roles.includes('ADMIN')) {
     roles.push('ADMIN');
+  } else if (effectivePrimaryRole === 'OFFICER' && !roles.includes('STUDENT')) {
+    roles.push('STUDENT');
   }
 
   let organizationRoles = [];
@@ -231,18 +233,17 @@ async function buildUserProfile(target) {
       (m) => m.position && m.position !== 'MEMBER'
     );
 
-    const effectiveMemberships = activeOfficerMemberships.length > 0 ? activeOfficerMemberships : activeMemberships;
-
-    organizationRoles = effectiveMemberships.map((m) => ({
+    // Only active officer seats (Ranks 1–7) grant Officer portal roles; regular MEMBERs stay Students
+    organizationRoles = activeOfficerMemberships.map((m) => ({
       id: m.id,
       organizationId: m.organization_id,
       organizationName: m.organization_name,
       organizationAcronym: m.organization_acronym,
       rawPosition: m.position,
-      position: m.custom_title || (m.position === 'MEMBER' ? 'Committee Member' : m.position),
+      position: m.custom_title || m.position,
       customTitle: m.custom_title,
       committee: m.committee || null,
-      positions: [m.custom_title || (m.position === 'MEMBER' ? 'Committee Member' : m.position)],
+      positions: [m.custom_title || m.position],
     }));
 
     allMemberships = memberRes.rows.map((m) => ({
@@ -252,25 +253,28 @@ async function buildUserProfile(target) {
       organizationAcronym: m.organization_acronym,
       rawPosition: m.position,
       position: m.position,
+      positionTitle: m.custom_title || (m.position === 'MEMBER' ? 'Regular Member' : m.position),
+      isOfficer: Boolean(m.position && m.position !== 'MEMBER'),
       customTitle: m.custom_title,
       committee: m.committee || null,
-      positions: [m.custom_title || m.position],
+      positions: [m.custom_title || (m.position === 'MEMBER' ? 'Regular Member' : m.position)],
       status: m.status,
     }));
 
-    const primaryMembership = effectiveMemberships[0] || memberRes.rows[0] || null;
-    if (primaryMembership) {
-      organizationId = primaryMembership.organization_id;
-      organizationName = primaryMembership.organization_name;
-      position = primaryMembership.position;
-      customTitle = primaryMembership.custom_title;
-      committee = primaryMembership.committee || null;
+    const primaryOfficerMembership = activeOfficerMemberships[0] || null;
+    if (primaryOfficerMembership) {
+      organizationId = primaryOfficerMembership.organization_id;
+      organizationName = primaryOfficerMembership.organization_name;
+      position = primaryOfficerMembership.position;
+      customTitle = primaryOfficerMembership.custom_title;
+      committee = primaryOfficerMembership.committee || null;
     }
-    organizationIds = memberRes.rows.map((m) => m.organization_id);
+    organizationIds = activeOfficerMemberships.map((m) => m.organization_id);
 
-    hasActiveOrg = activeMemberships.length > 0 || organizationRoles.length > 0;
-    if (hasActiveOrg && effectivePrimaryRole !== 'ADMIN' && effectivePrimaryRole !== 'ADVISER' && !roles.includes('OFFICER')) {
-      roles.push('OFFICER');
+    hasActiveOrg = activeOfficerMemberships.length > 0;
+    if (hasActiveOrg && effectivePrimaryRole !== 'ADMIN' && effectivePrimaryRole !== 'ADVISER') {
+      if (!roles.includes('OFFICER')) roles.push('OFFICER');
+      if (!roles.includes('STUDENT')) roles.push('STUDENT');
     }
   }
 
@@ -340,6 +344,9 @@ async function buildUserProfile(target) {
     adviserRecordId: row.adviser_db_id || null,
     employeeNumber: row.employee_number || null,
     employee_number: row.employee_number || null,
+    title: row.adviser_title || null,
+    adviserTitle: row.adviser_title || null,
+    adviser_title: row.adviser_title || null,
     programId: row.program_id || null,
     program: row.program_acronym || row.program_name || null,
     programName: row.program_name || null,
@@ -395,7 +402,7 @@ router.get('/', requireAuth, async (req, res) => {
               p.name AS program_name, p.acronym AS program_acronym,
               d.id AS department_id, d.name AS department_name, d.acronym AS department_acronym,
               c.id AS student_college_id, c.name AS student_college_name, c.acronym AS student_college_acronym,
-              a.id AS adviser_db_id, a.employee_number, a.is_coordinator, a.college_id AS adviser_college_id,
+              a.id AS adviser_db_id, a.employee_number, a.title AS adviser_title, a.is_coordinator, a.college_id AS adviser_college_id,
               ac.name AS adviser_college_name, ac.acronym AS adviser_college_acronym,
               COALESCE(
                 (SELECT string_agg(
@@ -407,7 +414,7 @@ router.get('/', requireAuth, async (req, res) => {
                     WHEN om.position = 'TREASURER' THEN 'Treasurer'
                     WHEN om.position = 'AUDITOR' THEN 'Auditor'
                     WHEN om.position = 'PRO' THEN 'Public Relations Officer'
-                    WHEN om.position = 'MEMBER' THEN 'General Member'
+                    WHEN om.position = 'MEMBER' THEN 'Regular Member'
                     ELSE initcap(replace(om.position::text, '_', ' '))
                   END || ')',
                   ', '
@@ -1210,7 +1217,12 @@ router.get('/:id/cor', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Valid user ID is required.' });
     }
     const result = await db.query(
-      'SELECT s.id AS student_id, u.id AS user_id, s.cor_file_name, s.cor_file_data FROM users u JOIN students s ON s.user_id = u.id WHERE u.id = $1 OR s.id = $1 LIMIT 1',
+      `SELECT s.id AS student_id, u.id AS user_id, s.cor_file_name, s.cor_file_data
+         FROM users u
+         JOIN students s ON s.user_id = u.id
+        WHERE u.id = $1 OR s.id = $1
+        ORDER BY CASE WHEN u.id = $1 THEN 0 ELSE 1 END
+        LIMIT 1`,
       [id]
     );
     if (result.rows.length === 0) {
@@ -1313,13 +1325,22 @@ router.post('/register', async (req, res) => {
     const isDirectEnroll = Boolean(direct_enroll || directEnroll);
     const actor = await resolveActorContext(extractActorUserId(req), preTargetOrgId || null);
 
+    const validDirectPositions = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER', 'MEMBER'];
+    const rawDirectPos = String(position || 'OTHER_OFFICER').trim().toUpperCase().replace(/[\s.-]+/g, '_');
+    const resolvedDirectPos =
+      rawDirectPos === 'PIO'
+        ? 'PRO'
+        : rawDirectPos === 'REGULAR_MEMBER' || rawDirectPos === 'GENERAL_MEMBER'
+          ? 'MEMBER'
+          : (validDirectPositions.includes(rawDirectPos) ? rawDirectPos : 'OTHER_OFFICER');
+
     let userRole = 'STUDENT';
     if (acctType === 'TEACHER' || rawRole === 'ADVISER' || rawRole === 'TEACHER') {
       userRole = 'ADVISER';
     } else if (rawRole === 'ADMIN') {
       userRole = actor && !actor.inactive && actor.isAdmin ? 'ADMIN' : 'STUDENT';
     } else if (isDirectEnroll && preTargetOrgId > 0) {
-      userRole = 'OFFICER';
+      userRole = resolvedDirectPos === 'MEMBER' ? 'STUDENT' : 'OFFICER';
     } else {
       userRole = 'STUDENT';
     }
@@ -1362,15 +1383,12 @@ router.post('/register', async (req, res) => {
     }
 
     if (isDirectEnroll && preTargetOrgId > 0) {
-      const validPosList = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER', 'MEMBER'];
-      const rawPosCheck = String(position || 'OTHER_OFFICER').trim().toUpperCase().replace(/[\s.-]+/g, '_');
-      const targetPosCheck = rawPosCheck === 'PIO' ? 'PRO' : (validPosList.includes(rawPosCheck) ? rawPosCheck : 'OTHER_OFFICER');
       const permCheck = await requireOfficerPermission({
         actorUserId: extractActorUserId(req),
         organizationId: preTargetOrgId,
         permission: 'enrollOfficers',
         allowAdviser: true,
-        targetAssignPosition: targetPosCheck,
+        targetAssignPosition: resolvedDirectPos,
       });
       if (!permCheck.allowed) {
         return res.status(permCheck.status).json({ error: permCheck.error });
@@ -1431,19 +1449,24 @@ router.post('/register', async (req, res) => {
       if (preTargetOrgId > 0 && stdInsert.rows[0]?.id) {
         const studentDbId = stdInsert.rows[0].id;
         if (direct_enroll || directEnroll) {
-          const validPos = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER', 'MEMBER'];
-          const rawPos = String(position || 'OTHER_OFFICER').trim().toUpperCase().replace(/[\s.-]+/g, '_');
-          const resolvedPos = rawPos === 'PIO' ? 'PRO' : (validPos.includes(rawPos) ? rawPos : 'OTHER_OFFICER');
-          const resolvedCustomTitle = (custom_title || customTitle || '').trim() || (resolvedPos === 'OTHER_OFFICER' && position && !validPos.includes(rawPos) ? String(position).trim() : null);
+          const resolvedPos = resolvedDirectPos;
+          const resolvedCustomTitle = resolvedPos === 'MEMBER'
+            ? null
+            : ((custom_title || customTitle || '').trim() || (resolvedPos === 'OTHER_OFFICER' && position && !validDirectPositions.includes(rawDirectPos) ? String(position).trim() : null));
           const SINGLE_SEAT_ROLES = ['PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY', 'TREASURER', 'AUDITOR', 'PRO'];
+          const displacedStudentIds = [];
           if (SINGLE_SEAT_ROLES.includes(resolvedPos)) {
-            await client.query(
+            const displacedRes = await client.query(
               `UPDATE organization_members
                   SET position = 'MEMBER'::member_position,
                       custom_title = NULL
-                WHERE organization_id = $1 AND position = $2::member_position AND status = 'ACTIVE' AND student_id != $3`,
+                WHERE organization_id = $1 AND position = $2::member_position AND status = 'ACTIVE' AND student_id != $3
+                RETURNING student_id`,
               [preTargetOrgId, resolvedPos, studentDbId]
             );
+            for (const row of displacedRes.rows || []) {
+              if (row.student_id) displacedStudentIds.push(row.student_id);
+            }
           }
           await client.query(
             `INSERT INTO organization_members (organization_id, student_id, position, custom_title, committee, status)
@@ -1453,8 +1476,32 @@ router.post('/register', async (req, res) => {
                            custom_title = EXCLUDED.custom_title,
                            committee = EXCLUDED.committee,
                            status = 'ACTIVE'`,
-            [preTargetOrgId, studentDbId, resolvedPos, resolvedCustomTitle, committee || 'General Operations Committee']
+            [
+              preTargetOrgId,
+              studentDbId,
+              resolvedPos,
+              resolvedCustomTitle,
+              committee || (resolvedPos === 'MEMBER' ? 'General Membership' : 'General Operations Committee'),
+            ]
           );
+          // Sync users.role back to STUDENT for any displaced holder who has no other active officer seat
+          for (const displacedId of displacedStudentIds) {
+            const otherSeats = await client.query(
+              `SELECT 1 FROM organization_members
+                WHERE student_id = $1 AND status = 'ACTIVE' AND position != 'MEMBER'::member_position
+                LIMIT 1`,
+              [displacedId]
+            );
+            if (otherSeats.rows.length === 0) {
+              await client.query(
+                `UPDATE users u
+                    SET role = 'STUDENT'::user_role
+                   FROM students s
+                  WHERE s.id = $1 AND u.id = s.user_id AND u.role = 'OFFICER'::user_role`,
+                [displacedId]
+              );
+            }
+          }
         } else {
           await client.query(
             `INSERT INTO organization_applications (organization_id, applicant_id, message, cor_file_name, cor_file_data, status)
@@ -1505,18 +1552,26 @@ router.post('/register', async (req, res) => {
               [preTargetOrgId, createdAdviserId, createdUserId]
             );
           } else {
-            await client.query(
-              `INSERT INTO adviser_change_requests (organization_id, current_adviser_id, proposed_adviser_id, requested_by, reason, status)
-               VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
-              [
-                preTargetOrgId,
-                activeAdvRes.rows[0].adviser_id,
-                createdAdviserId,
-                createdUserId,
-                'Self-registered teacher requested faculty adviser assignment.',
-              ]
+            const existingPendingReq = await client.query(
+              `SELECT id FROM adviser_change_requests
+                WHERE organization_id = $1 AND status = 'PENDING'
+                LIMIT 1`,
+              [preTargetOrgId]
             );
-            adviserRequestPending = true;
+            if (existingPendingReq.rows.length === 0) {
+              await client.query(
+                `INSERT INTO adviser_change_requests (organization_id, current_adviser_id, proposed_adviser_id, requested_by, reason, status)
+                 VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
+                [
+                  preTargetOrgId,
+                  activeAdvRes.rows[0].adviser_id,
+                  createdAdviserId,
+                  createdUserId,
+                  'Self-registered teacher requested faculty adviser assignment.',
+                ]
+              );
+              adviserRequestPending = true;
+            }
           }
         }
       }
@@ -1534,7 +1589,7 @@ router.post('/register', async (req, res) => {
       });
     } else if (userRole === 'STUDENT' && userStatus === 'PENDING') {
       await notifyAdmins({
-        type: 'REGISTRATION',
+        type: 'STUDENT_COR_REGISTRATION',
         title: `Pending Student COR Review: ${lName}, ${fName}`,
         message: `${fName} ${lName} (${cleanEmail}) submitted a student registration and COR for administrator verification.`,
       });
@@ -1576,6 +1631,11 @@ router.post('/register', async (req, res) => {
       const detail = String(err.constraint || err.detail || '').toLowerCase();
       if (detail.includes('email')) {
         return res.status(409).json({ error: DUPLICATE_EMAIL_MESSAGE });
+      }
+      if (detail.includes('adviser_change') || detail.includes('pending_change_request')) {
+        return res.status(409).json({
+          error: 'This organization already has a pending faculty adviser change request. Register without selecting that organization or contact Student Affairs.',
+        });
       }
       return res.status(409).json({ error: 'An account with this email or student/employee number already exists.' });
     }
@@ -1696,7 +1756,7 @@ router.post('/register/resubmit', async (req, res) => {
     await client.query('COMMIT');
 
     await notifyAdmins({
-      type: 'REGISTRATION',
+      type: 'STUDENT_COR_REGISTRATION',
       title: `Resubmitted Student COR: ${cleanEmail}`,
       message: `${cleanEmail} updated their registration and uploaded a new COR for review.`,
     });
@@ -1925,6 +1985,9 @@ router.put('/:id', requireAuth, async (req, res) => {
       yearLevel,
       employee_number,
       employeeNumber,
+      title,
+      adviser_title,
+      adviserTitle,
       college_id,
       collegeId,
     } = req.body;
@@ -1947,6 +2010,15 @@ router.put('/:id', requireAuth, async (req, res) => {
     if (statusUpper === 'INACTIVE') statusUpper = 'PENDING';
     const validStatus = isAdminActor && ['ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED'].includes(statusUpper) ? statusUpper : current.status;
 
+    const nextFirstName = String(first_name ?? firstName ?? current.first_name ?? '').trim();
+    const nextLastName = String(last_name ?? lastName ?? current.last_name ?? '').trim();
+    if (!nextFirstName || !nextLastName) {
+      return res.status(400).json({ error: 'First name and last name are required.' });
+    }
+    const nextEmail = isAdminActor
+      ? String(email || current.email || '').trim()
+      : String(current.email || '').trim();
+
     await db.query(
       `UPDATE users
           SET email = $1,
@@ -1958,11 +2030,11 @@ router.put('/:id', requireAuth, async (req, res) => {
               status = $7
         WHERE id = $8`,
       [
-        (email || current.email).trim(),
-        (first_name || firstName || current.first_name).trim(),
-        middle_name !== undefined ? (middle_name ? middle_name.trim() : null) : middleName !== undefined ? (middleName ? middleName.trim() : null) : current.middle_name,
-        (last_name || lastName || current.last_name).trim(),
-        suffix !== undefined ? (suffix ? suffix.trim() : null) : current.suffix,
+        nextEmail,
+        nextFirstName,
+        middle_name !== undefined ? (String(middle_name || '').trim() || null) : middleName !== undefined ? (String(middleName || '').trim() || null) : current.middle_name,
+        nextLastName,
+        suffix !== undefined ? (String(suffix || '').trim() || null) : current.suffix,
         validRole,
         validStatus,
         id,
@@ -2007,12 +2079,16 @@ router.put('/:id', requireAuth, async (req, res) => {
     }
 
     if (student_number !== undefined || studentId !== undefined || program_id !== undefined || program !== undefined || year_level !== undefined || yearLevel !== undefined) {
-      const rawStdNum = (student_number || studentId || '').trim();
+      const stdRes = await db.query('SELECT * FROM students WHERE user_id = $1', [id]);
+      const rawStdNum = isAdminActor ? String(student_number ?? studentId ?? '').trim() : '';
       if (rawStdNum && !/^\d+$/.test(rawStdNum)) {
         return res.status(400).json({ error: 'Student ID must contain digits only.' });
       }
-      const stdRes = await db.query('SELECT * FROM students WHERE user_id = $1', [id]);
-      const progId = await resolveOrEnsureProgramId(program_id ?? stdRes.rows[0]?.program_id, program);
+      const explicitProgId = resolvePositiveInt(program_id);
+      const progId = await resolveOrEnsureProgramId(
+        explicitProgId ?? (program ? null : stdRes.rows[0]?.program_id),
+        program
+      );
       const validYear = parseYearLevelNumber(year_level ?? yearLevel ?? stdRes.rows[0]?.year_level ?? 1);
       const resolvedStdNum = (rawStdNum || stdRes.rows[0]?.student_number || String(20260000 + Number(id))).trim();
 
@@ -2027,18 +2103,38 @@ router.put('/:id', requireAuth, async (req, res) => {
       );
     }
 
-    if (validRole === 'ADVISER' || employee_number !== undefined || employeeNumber !== undefined || college_id !== undefined || collegeId !== undefined) {
+    if (
+      validRole === 'ADVISER' ||
+      employee_number !== undefined ||
+      employeeNumber !== undefined ||
+      title !== undefined ||
+      adviser_title !== undefined ||
+      adviserTitle !== undefined ||
+      college_id !== undefined ||
+      collegeId !== undefined
+    ) {
       const advRes = await db.query('SELECT * FROM advisers WHERE user_id = $1', [id]);
-      const resolvedEmpNum = (employee_number || employeeNumber || advRes.rows[0]?.employee_number || `ADV-${id}`).trim();
-      const resolvedColId = resolvePositiveInt(college_id ?? collegeId) ?? advRes.rows[0]?.college_id ?? null;
+      const rawEmpNum = isAdminActor ? String(employee_number ?? employeeNumber ?? '').trim() : '';
+      const resolvedEmpNum = (rawEmpNum || advRes.rows[0]?.employee_number || `ADV-${id}`).trim();
+      const rawTitleInput = title !== undefined ? title : (adviser_title !== undefined ? adviser_title : adviserTitle);
+      const resolvedTitle =
+        rawTitleInput !== undefined
+          ? (String(rawTitleInput || '').trim() || null)
+          : (advRes.rows[0]?.title ?? null);
+      const hasExplicitCollege = college_id !== undefined || collegeId !== undefined;
+      const rawCollegeVal = college_id !== undefined ? college_id : collegeId;
+      const resolvedColId = hasExplicitCollege
+        ? (rawCollegeVal === '' || rawCollegeVal === null ? null : (resolvePositiveInt(rawCollegeVal) ?? advRes.rows[0]?.college_id ?? null))
+        : (advRes.rows[0]?.college_id ?? null);
 
       await db.query(
-        `INSERT INTO advisers (user_id, employee_number, college_id)
-         VALUES ($1, $2, $3)
+        `INSERT INTO advisers (user_id, employee_number, title, college_id)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (user_id) DO UPDATE
            SET employee_number = EXCLUDED.employee_number,
+               title = EXCLUDED.title,
                college_id = EXCLUDED.college_id`,
-        [id, resolvedEmpNum, resolvedColId]
+        [id, resolvedEmpNum, resolvedTitle, resolvedColId]
       );
     }
 

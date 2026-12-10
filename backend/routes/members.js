@@ -11,7 +11,12 @@ const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {
   extractActorUserId,
+  resolveActorContext,
   requireOfficerPermission,
+  resolveEffectiveRolePermissions,
+  loadOrganizationRoleOverrides,
+  computeEffectivePermissions,
+  getPositionTitle,
 } = require('../officerPermissions');
 const { requireAuth } = require('../auth');
 const {
@@ -48,11 +53,91 @@ const DEFAULT_POSITION_COMMITTEES = {
   AUDITOR: 'Audit & Compliance Committee',
   PRO: 'Publicity & Media Committee',
   OTHER_OFFICER: 'Programs & Events Committee',
-  MEMBER: 'Membership & Welfare Committee',
+  MEMBER: 'General Membership',
 };
 
+const OFFICER_ONLY_POSITIONS = [
+  'PRESIDENT',
+  'VICE_PRESIDENT',
+  'SECRETARY',
+  'TREASURER',
+  'AUDITOR',
+  'PRO',
+  'OTHER_OFFICER',
+];
+
+/**
+ * Synchronizes `users.role` between 'STUDENT' and 'OFFICER' strictly according
+ * to whether the student currently holds at least one ACTIVE officer seat
+ * (position != 'MEMBER'). Regular members stay 'STUDENT'.
+ */
+async function syncUserOfficerRole(studentId, queryable = db) {
+  const safeStudentId = resolvePositiveInt(studentId);
+  if (!safeStudentId) return null;
+
+  const stdRes = await queryable.query(
+    `SELECT s.user_id, u.role
+       FROM students s
+       JOIN users u ON u.id = s.user_id
+      WHERE s.id = $1
+      LIMIT 1`,
+    [safeStudentId]
+  );
+  if (stdRes.rows.length === 0) return null;
+  const { user_id: userId, role: currentRole } = stdRes.rows[0];
+  if (!['STUDENT', 'OFFICER'].includes(currentRole)) {
+    return currentRole;
+  }
+
+  const officerRes = await queryable.query(
+    `SELECT 1
+       FROM organization_members
+      WHERE student_id = $1
+        AND status = 'ACTIVE'
+        AND position != 'MEMBER'
+      LIMIT 1`,
+    [safeStudentId]
+  );
+  const nextRole = officerRes.rows.length > 0 ? 'OFFICER' : 'STUDENT';
+  if (nextRole !== currentRole) {
+    await queryable.query(
+      `UPDATE users SET role = $2::user_role, updated_at = now() WHERE id = $1`,
+      [userId, nextRole]
+    );
+  }
+  return nextRole;
+}
+
+async function notifyReviewersForOrg(organizationId, payload, excludeUserId = null) {
+  try {
+    const officersRes = await db.query(
+      `SELECT om.position, s.user_id
+         FROM organization_members om
+         JOIN students s ON s.id = om.student_id
+        WHERE om.organization_id = $1
+          AND om.status = 'ACTIVE'
+          AND om.position != 'MEMBER'`,
+      [organizationId]
+    );
+    const overrides = await loadOrganizationRoleOverrides(organizationId);
+    const notified = new Set();
+    for (const row of officersRes.rows || []) {
+      const uid = Number(row.user_id);
+      if (!uid || (excludeUserId && uid === Number(excludeUserId)) || notified.has(uid)) continue;
+      const computed = computeEffectivePermissions(row.position, overrides.get(row.position) || null);
+      if (computed.permissions?.reviewApplications) {
+        notified.add(uid);
+        await notifyUser(uid, payload);
+      }
+    }
+  } catch (err) {
+    console.error('[NOTIFY REVIEWERS ERROR]', err.message);
+  }
+}
+
 function normalizePositionAndTitle(positionInput, customTitleInput) {
-  if (!positionInput || String(positionInput).trim().toLowerCase() === 'member' || String(positionInput).trim() === 'None' || String(positionInput).trim().toLowerCase() === 'general member') {
+  const lowered = String(positionInput || '').trim().toLowerCase();
+  if (!positionInput || lowered === 'member' || lowered === 'none' || lowered === 'general member' || lowered === 'regular member') {
     return { position: 'MEMBER', custom_title: null };
   }
   const raw = String(positionInput).trim();
@@ -138,6 +223,7 @@ const MEMBER_SELECT_QUERY = `
          om.organization_id,
          om.student_id,
          om.position,
+         (om.position != 'MEMBER') AS is_officer,
          om.custom_title,
          om.committee,
          om.status,
@@ -148,6 +234,7 @@ const MEMBER_SELECT_QUERY = `
          o.logo AS organization_logo,
          o.scope AS organization_scope,
          o.org_type AS organization_type,
+         o.membership_type AS organization_membership_type,
          s.user_id,
          s.student_number,
          s.program_id,
@@ -280,6 +367,7 @@ router.get('/student/:student_id', async (req, res) => {
 
 // POST /api/members — Add an officer/member to an organization (enforces trg_members_eligibility trigger)
 router.post('/', async (req, res) => {
+  const client = await db.pool.connect();
   try {
     const { organization_id, student_id, user_id, position, custom_title, committee } = req.body;
     const resolvedStudentId = await resolveStudentDbId(student_id || user_id);
@@ -290,22 +378,48 @@ router.post('/', async (req, res) => {
     }
 
     const { position: memberPosition, custom_title: customTitle } = normalizePositionAndTitle(position, custom_title);
+    const actorUserId = extractActorUserId(req);
+
+    await client.query('BEGIN');
+
     const permCheck = await requireOfficerPermission({
-      actorUserId: extractActorUserId(req, [req.body?.added_by, req.body?.officer_id, req.body?.actor_user_id]),
+      actorUserId,
       organizationId: orgIdNum,
       permission: 'enrollOfficers',
       allowAdviser: true,
       targetAssignPosition: memberPosition,
+      queryable: client,
     });
     if (!permCheck.allowed) {
+      await client.query('ROLLBACK');
       return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
+    await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [orgIdNum]);
+
+    const displacedStudentIds = [];
+    if (SINGLE_SEAT_ROLES.includes(memberPosition)) {
+      const displacedRes = await client.query(
+        `UPDATE organization_members
+            SET position = 'MEMBER',
+                custom_title = NULL
+          WHERE organization_id = $1
+            AND position = $2
+            AND student_id != $3
+            AND status = 'ACTIVE'
+          RETURNING student_id`,
+        [orgIdNum, memberPosition, resolvedStudentId]
+      );
+      for (const r of displacedRes.rows || []) {
+        displacedStudentIds.push(r.student_id);
+      }
     }
 
     const resolvedCommittee = committee !== undefined
       ? (committee ? String(committee).trim() : null)
       : (DEFAULT_POSITION_COMMITTEES[memberPosition] || null);
 
-    const insertRes = await db.query(
+    const insertRes = await client.query(
       `INSERT INTO organization_members (organization_id, student_id, position, custom_title, committee, status)
        VALUES ($1, $2, $3, $4, $5, 'ACTIVE')
        ON CONFLICT (organization_id, student_id)
@@ -318,40 +432,42 @@ router.post('/', async (req, res) => {
       [orgIdNum, resolvedStudentId, memberPosition, customTitle, resolvedCommittee]
     );
 
-    const fullRow = await db.query(`${MEMBER_SELECT_QUERY} WHERE om.id = $1`, [insertRes.rows[0].id]);
-
-    // Sync users.role to OFFICER
-    const stdRes = await db.query('SELECT user_id FROM students WHERE id = $1', [resolvedStudentId]);
-    if (stdRes.rows.length > 0) {
-      await db.query(
-        "UPDATE users SET role = 'OFFICER'::user_role WHERE id = $1 AND role = 'STUDENT'",
-        [stdRes.rows[0].user_id]
-      );
+    // Sync users.role based on actual active officer seats (regular MEMBER stays STUDENT)
+    await syncUserOfficerRole(resolvedStudentId, client);
+    for (const displacedId of displacedStudentIds) {
+      await syncUserOfficerRole(displacedId, client);
     }
 
+    const fullRow = await client.query(`${MEMBER_SELECT_QUERY} WHERE om.id = $1`, [insertRes.rows[0].id]);
     const memberRow = fullRow.rows[0];
+
+    await client.query('COMMIT');
+
     await recordAuditLog({
-      userId: req.body?.added_by || req.body?.officer_id || req.body?.user_id || null,
+      userId: actorUserId || resolvePositiveInt(req.body?.added_by || req.body?.officer_id || req.body?.user_id),
       action: 'ADD_ORGANIZATION_MEMBER',
       entity: 'organization_members',
       entityId: insertRes.rows[0].id,
       metadata: {
-        organization_id,
+        organization_id: orgIdNum,
         student_id: resolvedStudentId,
         position: memberPosition,
         committee: resolvedCommittee,
-        description: `Added "${memberRow?.name || 'officer'}" as ${memberPosition}${resolvedCommittee ? ` (${resolvedCommittee})` : ''} to ${memberRow?.organization_name || 'organization'}`,
+        description: `Added "${memberRow?.name || 'member'}" as ${getPositionTitle(memberPosition)}${resolvedCommittee ? ` (${resolvedCommittee})` : ''} to ${memberRow?.organization_name || 'organization'}`,
       },
       req,
     });
 
     res.status(201).json(memberRow);
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error(err);
     if (err.message && err.message.includes('Student is not eligible')) {
       return res.status(403).json({ error: err.message });
     }
     res.status(500).json({ error: 'Server error' });
+  } finally {
+    client.release();
   }
 });
 
@@ -374,22 +490,6 @@ router.put('/:id/position', async (req, res) => {
     }
     const current = existingRes.rows[0];
 
-    const permCheck = await requireOfficerPermission({
-      actorUserId: extractActorUserId(req, [req.body?.updated_by, req.body?.actor_user_id]),
-      organizationId: current.organization_id,
-      permission: 'manageOfficerHierarchy',
-      allowAdviser: true,
-      targetMember: current,
-      queryable: client,
-    });
-    if (!permCheck.allowed) {
-      await client.query('ROLLBACK');
-      return res.status(permCheck.status).json({ error: permCheck.error });
-    }
-
-    // Lock parent organization row so concurrent single-seat promotions serialize cleanly
-    await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [current.organization_id]);
-
     let nextPosition = current.position;
     let nextCustomTitle = current.custom_title;
 
@@ -402,6 +502,24 @@ router.put('/:id/position', async (req, res) => {
       nextCustomTitle = normalized.custom_title;
     }
 
+    const actorUserId = extractActorUserId(req);
+    const permCheck = await requireOfficerPermission({
+      actorUserId,
+      organizationId: current.organization_id,
+      permission: 'manageOfficerHierarchy',
+      allowAdviser: true,
+      targetMember: current,
+      targetAssignPosition: nextPosition !== current.position ? nextPosition : null,
+      queryable: client,
+    });
+    if (!permCheck.allowed) {
+      await client.query('ROLLBACK');
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
+    // Lock parent organization row so concurrent single-seat promotions serialize cleanly
+    await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [current.organization_id]);
+
     let nextCommittee = current.committee;
     if (committee !== undefined) {
       nextCommittee = committee ? String(committee).trim() : null;
@@ -413,18 +531,23 @@ router.put('/:id/position', async (req, res) => {
       ? String(status).toUpperCase()
       : current.status;
 
-    // If assigning a single-seat officer position, reassign previous active holder to Committee Member
+    // If assigning a single-seat officer position, reassign previous active holder to Regular Member
+    const displacedStudentIds = [];
     if (nextStatus === 'ACTIVE' && SINGLE_SEAT_ROLES.includes(nextPosition)) {
-      await client.query(
+      const displacedRes = await client.query(
         `UPDATE organization_members
             SET position = 'MEMBER',
                 custom_title = NULL
           WHERE organization_id = $1
             AND position = $2
             AND id != $3
-            AND status = 'ACTIVE'`,
+            AND status = 'ACTIVE'
+          RETURNING student_id`,
         [current.organization_id, nextPosition, id]
       );
+      for (const r of displacedRes.rows || []) {
+        displacedStudentIds.push(r.student_id);
+      }
     }
 
     const nextLeftAt = nextStatus === 'INACTIVE' ? new Date() : (nextStatus === 'ACTIVE' ? null : current.left_at);
@@ -440,12 +563,10 @@ router.put('/:id/position', async (req, res) => {
       [id, nextPosition, nextCustomTitle, nextCommittee, nextStatus, nextLeftAt]
     );
 
-    const stdRes = await client.query('SELECT user_id FROM students WHERE id = $1', [current.student_id]);
-    if (stdRes.rows.length > 0) {
-      await client.query(
-        `UPDATE users SET role = 'OFFICER'::user_role WHERE id = $1 AND role = 'STUDENT'`,
-        [stdRes.rows[0].user_id]
-      );
+    // Sync users.role cleanly for updated student and any displaced single-seat holder
+    await syncUserOfficerRole(current.student_id, client);
+    for (const displacedId of displacedStudentIds) {
+      await syncUserOfficerRole(displacedId, client);
     }
 
     const fullRow = await client.query(`${MEMBER_SELECT_QUERY} WHERE om.id = $1`, [id]);
@@ -527,8 +648,10 @@ router.delete('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Membership record not found' });
     }
 
+    await syncUserOfficerRole(memRow.student_id);
+
     await recordAuditLog({
-      userId: resolvePositiveInt(req.body?.user_id || req.body?.removed_by || req.query?.user_id),
+      userId: extractActorUserId(req) || resolvePositiveInt(req.body?.user_id || req.body?.removed_by || req.query?.user_id),
       action: 'REMOVE_OFFICER',
       entity: 'organization_members',
       entityId: id,
@@ -552,6 +675,9 @@ const APPLICATION_SELECT_QUERY = `
   SELECT oa.id,
          oa.organization_id,
          oa.applicant_id,
+         COALESCE(oa.application_type, 'MEMBER') AS application_type,
+         COALESCE(oa.desired_position, 'MEMBER'::member_position) AS desired_position,
+         oa.desired_committee,
          oa.message,
          COALESCE(oa.cor_file_name, s.cor_file_name) AS cor_file_name,
          (oa.cor_file_data IS NOT NULL OR s.cor_file_data IS NOT NULL) AS has_cor,
@@ -562,6 +688,8 @@ const APPLICATION_SELECT_QUERY = `
          oa.reviewed_at,
          o.name AS organization_name,
          o.acronym AS organization_acronym,
+         o.membership_type AS organization_membership_type,
+         o.private_access_mode AS organization_private_access_mode,
          s.user_id,
          s.student_number,
          s.year_level,
@@ -586,16 +714,72 @@ const APPLICATION_SELECT_QUERY = `
     LEFT JOIN users ru ON ru.id = oa.reviewed_by
 `;
 
-// GET /api/members/applications — List all applications (for Admin, Officer, or Student)
+// GET /api/members/applications — List applications scoped strictly by RBAC reviewer permissions or own applicant ID
 router.get('/applications', requireAuth, async (req, res) => {
   try {
-    const { status, student_id, organization_id } = req.query;
+    const actorUserId = extractActorUserId(req);
+    const actor = await resolveActorContext(actorUserId, null);
+    if (!actor || actor.inactive) {
+      return res.status(403).json({ error: 'Active signed-in account is required.' });
+    }
+
+    const { status, student_id, organization_id, application_type } = req.query;
     let queryText = `${APPLICATION_SELECT_QUERY} WHERE 1=1`;
     const params = [];
+
+    if (!actor.isAdmin) {
+      const allowedOrgIds = new Set();
+      if (actor.isAdviser && actor.user.adviser_id) {
+        const advOrgs = await db.query(
+          `SELECT organization_id FROM organization_advisers WHERE adviser_id = $1 AND ended_at IS NULL`,
+          [actor.user.adviser_id]
+        );
+        for (const row of advOrgs.rows || []) {
+          const eff = await resolveEffectiveRolePermissions(row.organization_id, 'ADVISER');
+          if (eff.permissions?.reviewApplications) {
+            allowedOrgIds.add(Number(row.organization_id));
+          }
+        }
+      }
+      if (actor.user.student_id) {
+        const offOrgs = await db.query(
+          `SELECT organization_id, position
+             FROM organization_members
+            WHERE student_id = $1 AND status = 'ACTIVE' AND position != 'MEMBER'`,
+          [actor.user.student_id]
+        );
+        for (const row of offOrgs.rows || []) {
+          const eff = await resolveEffectiveRolePermissions(row.organization_id, row.position);
+          if (eff.permissions?.reviewApplications) {
+            allowedOrgIds.add(Number(row.organization_id));
+          }
+        }
+      }
+
+      const reviewerOrgList = Array.from(allowedOrgIds);
+      const selfStudentId = actor.user.student_id ? Number(actor.user.student_id) : null;
+
+      if (reviewerOrgList.length > 0 && selfStudentId) {
+        params.push(reviewerOrgList, selfStudentId);
+        queryText += ` AND (oa.organization_id = ANY($${params.length - 1}::int[]) OR oa.applicant_id = $${params.length})`;
+      } else if (reviewerOrgList.length > 0) {
+        params.push(reviewerOrgList);
+        queryText += ` AND oa.organization_id = ANY($${params.length}::int[])`;
+      } else if (selfStudentId) {
+        params.push(selfStudentId);
+        queryText += ` AND oa.applicant_id = $${params.length}`;
+      } else {
+        return res.json([]);
+      }
+    }
 
     if (status) {
       params.push(String(status).toUpperCase());
       queryText += ` AND oa.status = $${params.length}`;
+    }
+    if (application_type) {
+      params.push(String(application_type).toUpperCase());
+      queryText += ` AND oa.application_type = $${params.length}`;
     }
     if (student_id) {
       const resolvedId = await resolveStudentDbId(student_id);
@@ -621,13 +805,23 @@ router.get('/applications', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/members/applications/org/:organization_id — List membership applications for an organization
+// GET /api/members/applications/org/:organization_id — List membership applications for an organization (RBAC enforced)
 router.get('/applications/org/:organization_id', requireAuth, async (req, res) => {
   try {
     const organizationId = resolvePositiveInt(req.params.organization_id);
     if (!organizationId) {
       return res.status(400).json({ error: 'Valid organization ID is required.' });
     }
+    const permCheck = await requireOfficerPermission({
+      actorUserId: extractActorUserId(req),
+      organizationId,
+      permission: 'reviewApplications',
+      allowAdviser: true,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
     const result = await db.query(
       `${APPLICATION_SELECT_QUERY}
         WHERE oa.organization_id = $1
@@ -641,39 +835,210 @@ router.get('/applications/org/:organization_id', requireAuth, async (req, res) =
   }
 });
 
-// POST /api/members/applications — Submit an application to join an organization (enforces trg_applications_eligibility)
-router.post('/applications', async (req, res) => {
+// POST /api/members/applications — Submit a regular member or officer application enforcing organization membership_type rules
+router.post('/applications', requireAuth, async (req, res) => {
   try {
-    const { organization_id, applicant_id, student_id, user_id, message, reason } = req.body;
+    const {
+      organization_id,
+      applicant_id,
+      student_id,
+      message,
+      reason,
+      application_type,
+      applicationType,
+      desired_position,
+      desiredPosition,
+      desired_role,
+      desiredRole,
+      desired_committee,
+      desiredCommittee,
+      committee,
+      position,
+      access_code,
+      accessCode,
+    } = req.body || {};
+
     const rawOrgId = typeof organization_id === 'object' && organization_id !== null
       ? (organization_id.id || organization_id.organization_id || organization_id.organizationId)
       : organization_id;
     const orgIdNum = resolvePositiveInt(rawOrgId);
-
-    const resolvedApplicantId = await resolveStudentDbId(applicant_id || student_id || user_id);
-
-    if (!orgIdNum || !resolvedApplicantId) {
-      return res.status(400).json({ error: 'A valid organization ID and student ID are required' });
+    if (!orgIdNum) {
+      return res.status(400).json({ error: 'A valid organization ID is required.' });
     }
 
-    const desiredRoleUpper = String(req.body.desired_role || req.body.desiredRole || req.body.position || '').toUpperCase();
-    if (desiredRoleUpper.includes('PRESIDENT')) {
-      const presCheck = await db.query(
-        `SELECT om.id, u.first_name, u.last_name
-           FROM organization_members om
-           JOIN students s ON s.id = om.student_id
-           JOIN users u ON u.id = s.user_id
-          WHERE om.organization_id = $1
-            AND om.position = 'PRESIDENT'
-            AND om.status = 'ACTIVE'
-            AND om.student_id != $2`,
-        [orgIdNum, resolvedApplicantId]
-      );
-      if (presCheck.rows.length > 0) {
-        const pres = presCheck.rows[0];
-        return res.status(400).json({
-          error: `This organization already has an active President (${pres.first_name} ${pres.last_name}). You cannot apply as President.`,
+    const actorUserId = extractActorUserId(req);
+    const actor = await resolveActorContext(actorUserId, orgIdNum);
+    if (!actor || actor.inactive) {
+      return res.status(403).json({ error: 'An active signed-in student account is required to apply.' });
+    }
+
+    // Bind applicant to the signed-in student unless Admin explicitly submits on behalf of a student
+    let resolvedApplicantId = null;
+    if (actor.isAdmin && (applicant_id || student_id)) {
+      resolvedApplicantId = await resolveStudentDbId(applicant_id || student_id);
+    } else if (actor.user.student_id) {
+      resolvedApplicantId = Number(actor.user.student_id);
+    } else if (actor.user.role === 'STUDENT' || actor.user.role === 'OFFICER') {
+      resolvedApplicantId = await resolveStudentDbId(actorUserId);
+    }
+
+    if (!resolvedApplicantId) {
+      return res.status(403).json({
+        error: 'Only student accounts can submit organization membership applications.',
+      });
+    }
+
+    const orgRes = await db.query(
+      `SELECT id, name, status, scope, college_id, department_id,
+              eligible_level, min_year_level, max_year_level,
+              COALESCE(membership_type, 'WIDE') AS membership_type,
+              COALESCE(private_access_mode, 'INVITE_ONLY') AS private_access_mode,
+              private_access_code,
+              private_access_notes
+         FROM organizations
+        WHERE id = $1
+        LIMIT 1`,
+      [orgIdNum]
+    );
+    if (orgRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Organization not found.' });
+    }
+    const org = orgRes.rows[0];
+    if (org.status !== 'ACTIVE') {
+      return res.status(400).json({ error: 'Applications are only accepted for active organizations.' });
+    }
+
+    const rawAppType = String(application_type || applicationType || '').trim().toUpperCase();
+    const rawDesiredPosInput = desired_position ?? desiredPosition ?? desired_role ?? desiredRole ?? position ?? '';
+    const hasExplicitOfficerRequest =
+      rawAppType === 'OFFICER' ||
+      (rawDesiredPosInput && normalizePositionAndTitle(rawDesiredPosInput).position !== 'MEMBER');
+
+    let finalAppType = 'MEMBER';
+    let finalDesiredPosition = 'MEMBER';
+    let finalDesiredCommittee = null;
+
+    const orgMembershipType = String(org.membership_type || 'WIDE').toUpperCase();
+
+    if (orgMembershipType === 'WIDE') {
+      if (hasExplicitOfficerRequest) {
+        return res.status(403).json({
+          error: 'This is a Wide Organization. Students can only apply as regular members; officer roles are assigned by organization leadership.',
         });
+      }
+      finalAppType = 'MEMBER';
+      finalDesiredPosition = 'MEMBER';
+      finalDesiredCommittee = null;
+    } else if (orgMembershipType === 'PRIVATE') {
+      if (hasExplicitOfficerRequest) {
+        return res.status(403).json({
+          error: "Private Organizations do not accept direct officer applications. Membership is managed under the organization's private access policy.",
+        });
+      }
+      const mode = String(org.private_access_mode || 'INVITE_ONLY').toUpperCase();
+      if (mode === 'INVITE_ONLY') {
+        return res.status(403).json({
+          error: 'This is a Private Organization (Invite-Only). Students cannot submit open applications; membership is by officer or adviser invitation only.',
+        });
+      }
+      if (mode === 'ACCESS_CODE') {
+        const providedCode = String(access_code ?? accessCode ?? '').trim();
+        const expectedCode = String(org.private_access_code || '').trim();
+        if (!expectedCode || !providedCode || providedCode !== expectedCode) {
+          return res.status(403).json({
+            error: 'A valid organization access code is required to apply to this Private Organization.',
+          });
+        }
+      } else if (mode === 'ELIGIBLE_ONLY') {
+        const stuRes = await db.query(
+          `SELECT s.year_level, p.level AS program_level, d.id AS department_id, c.id AS college_id
+             FROM students s
+             JOIN programs p ON p.id = s.program_id
+             JOIN departments d ON d.id = p.department_id
+             JOIN colleges c ON c.id = d.college_id
+            WHERE s.id = $1
+            LIMIT 1`,
+          [resolvedApplicantId]
+        );
+        const stu = stuRes.rows[0];
+        if (!stu) {
+          return res.status(403).json({ error: 'Student academic profile is required to verify eligibility for this Private Organization.' });
+        }
+        if ((org.scope === 'COLLEGE' || org.scope === 'DEPARTMENT') && org.college_id && Number(stu.college_id) !== Number(org.college_id)) {
+          return res.status(403).json({ error: 'Access restricted: This Private Organization only accepts eligible students from its designated college.' });
+        }
+        if (org.scope === 'DEPARTMENT' && org.department_id && Number(stu.department_id) !== Number(org.department_id)) {
+          return res.status(403).json({ error: 'Access restricted: This Private Organization only accepts eligible students from its designated department.' });
+        }
+        if (org.eligible_level && String(stu.program_level || '').toUpperCase() !== String(org.eligible_level).toUpperCase()) {
+          return res.status(403).json({ error: `Access restricted: This Private Organization is restricted to ${org.eligible_level.toLowerCase()} students.` });
+        }
+        if (org.min_year_level && Number(stu.year_level) < Number(org.min_year_level)) {
+          return res.status(403).json({ error: `Access restricted: Applicants must be at least Year ${org.min_year_level} to apply to this Private Organization.` });
+        }
+        if (org.max_year_level && Number(stu.year_level) > Number(org.max_year_level)) {
+          return res.status(403).json({ error: `Access restricted: Applicants must be Year ${org.max_year_level} or below to apply to this Private Organization.` });
+        }
+      }
+      finalAppType = 'MEMBER';
+      finalDesiredPosition = 'MEMBER';
+      finalDesiredCommittee = null;
+    } else if (orgMembershipType === 'OFFICER_ONLY') {
+      if (rawAppType === 'MEMBER') {
+        return res.status(403).json({
+          error: 'This is an Officer-Accepting-Only Organization. Regular membership applications are not accepted; students may only apply for officer positions.',
+        });
+      }
+      if (!rawDesiredPosInput || String(rawDesiredPosInput).trim() === '') {
+        return res.status(400).json({
+          error: 'Please select a target officer position (Ranks 1–7) when applying to an Officer-Accepting-Only organization.',
+        });
+      }
+      const normDesired = normalizePositionAndTitle(rawDesiredPosInput);
+      if (!OFFICER_ONLY_POSITIONS.includes(normDesired.position)) {
+        return res.status(403).json({
+          error: 'This is an Officer-Accepting-Only Organization. Regular member applications are not allowed; select an officer hierarchy position (Ranks 1–7).',
+        });
+      }
+      if (normDesired.position === 'PRESIDENT') {
+        const presCheck = await db.query(
+          `SELECT om.id, u.first_name, u.last_name
+             FROM organization_members om
+             JOIN students s ON s.id = om.student_id
+             JOIN users u ON u.id = s.user_id
+            WHERE om.organization_id = $1
+              AND om.position = 'PRESIDENT'
+              AND om.status = 'ACTIVE'
+              AND om.student_id != $2`,
+          [orgIdNum, resolvedApplicantId]
+        );
+        if (presCheck.rows.length > 0) {
+          const pres = presCheck.rows[0];
+          return res.status(400).json({
+            error: `This organization already has an active President (${pres.first_name} ${pres.last_name}). You cannot apply as President.`,
+          });
+        }
+      }
+      finalAppType = 'OFFICER';
+      finalDesiredPosition = normDesired.position;
+      const rawComm = String(desired_committee ?? desiredCommittee ?? committee ?? '').trim();
+      finalDesiredCommittee = rawComm || DEFAULT_POSITION_COMMITTEES[finalDesiredPosition] || null;
+    }
+
+    // Prevent duplicate active membership / officer enrollment
+    const activeMembershipRes = await db.query(
+      `SELECT id, position FROM organization_members
+        WHERE organization_id = $1 AND student_id = $2 AND status = 'ACTIVE'
+        LIMIT 1`,
+      [orgIdNum, resolvedApplicantId]
+    );
+    if (activeMembershipRes.rows.length > 0) {
+      const existingPos = activeMembershipRes.rows[0].position;
+      if (finalAppType === 'MEMBER') {
+        return res.status(409).json({ error: 'You are already an active member of this organization.' });
+      }
+      if (finalAppType === 'OFFICER' && existingPos !== 'MEMBER') {
+        return res.status(409).json({ error: 'You already hold an active officer position in this organization.' });
       }
     }
 
@@ -682,41 +1047,63 @@ router.post('/applications', async (req, res) => {
     const corFileData = req.body.cor_file_data || req.body.corFileData || null;
 
     const insertRes = await db.query(
-      `INSERT INTO organization_applications (organization_id, applicant_id, message, cor_file_name, cor_file_data, status)
-       VALUES ($1, $2, $3, $4, $5, 'PENDING')
+      `INSERT INTO organization_applications (
+         organization_id, applicant_id, application_type, desired_position, desired_committee,
+         message, cor_file_name, cor_file_data, status
+       )
+       VALUES ($1, $2, $3, $4::member_position, $5, $6, $7, $8, 'PENDING')
        RETURNING id`,
-      [orgIdNum, resolvedApplicantId, appMsg, corFileName, corFileData]
+      [
+        orgIdNum,
+        resolvedApplicantId,
+        finalAppType,
+        finalDesiredPosition,
+        finalDesiredCommittee,
+        appMsg,
+        corFileName,
+        corFileData,
+      ]
     );
 
     const fullRow = await db.query(`${APPLICATION_SELECT_QUERY} WHERE oa.id = $1`, [insertRes.rows[0].id]);
     const appRow = fullRow.rows[0];
+    const appLabel = finalAppType === 'OFFICER'
+      ? `officer position application (${getPositionTitle(finalDesiredPosition)})`
+      : 'regular membership application';
 
-    // Dispatch notification to the applicant
+    // 1. Dispatch confirmation notification to the applicant
     if (appRow?.user_id) {
       await notifyUser(appRow.user_id, {
         type: 'MEMBERSHIP',
         title: `Application Submitted: ${appRow.organization_name || 'Organization'}`,
-        message: `Your membership application to ${appRow.organization_name} has been received and is pending officer review.`,
+        message: `Your ${appLabel} to ${appRow.organization_name} has been received and is pending review by authorized organization officers.`,
       });
     }
 
-    // Notify assigned faculty adviser of the new application
-    await notifyAdvisersForOrg(orgIdNum, {
+    // 2. Notify assigned faculty adviser and authorized reviewing officers (President, VP, delegated officers)
+    const reviewerNotif = {
       type: 'MEMBERSHIP',
-      title: `Membership Application: ${appRow.organization_name || 'Organization'}`,
-      message: `${appRow.name || 'A student'} applied to join ${appRow.organization_name || 'your organization'}.`,
-    });
+      title: finalAppType === 'OFFICER'
+        ? `Officer Application: ${appRow.organization_name || 'Organization'}`
+        : `Membership Application: ${appRow.organization_name || 'Organization'}`,
+      message: `${appRow.name || 'A student'} submitted a ${appLabel} for ${appRow.organization_name || 'your organization'}.`,
+    };
+    await notifyAdvisersForOrg(orgIdNum, reviewerNotif);
+    await notifyReviewersForOrg(orgIdNum, reviewerNotif, appRow?.user_id);
 
-    // Record audit log
+    // 3. Record audit log
     await recordAuditLog({
-      userId: appRow?.user_id || null,
-      action: 'SUBMIT_MEMBERSHIP_APPLICATION',
+      userId: actorUserId || appRow?.user_id || null,
+      action: finalAppType === 'OFFICER' ? 'SUBMIT_OFFICER_APPLICATION' : 'SUBMIT_MEMBERSHIP_APPLICATION',
       entity: 'organization_applications',
       entityId: appRow.id,
       metadata: {
         organization_id: orgIdNum,
         applicant_id: resolvedApplicantId,
-        description: `${appRow.name || 'Student'} submitted membership application to ${appRow.organization_name || 'organization'}`,
+        application_type: finalAppType,
+        desired_position: finalDesiredPosition,
+        organization_membership_type: orgMembershipType,
+        description: `${appRow.name || 'Student'} submitted ${appLabel} to ${appRow.organization_name || 'organization'}`,
       },
       req,
     });
@@ -728,19 +1115,19 @@ router.post('/applications', async (req, res) => {
       return res.status(403).json({ error: err.message });
     }
     if (err.code === '23505') {
-      return res.status(409).json({ error: 'You already have a pending application for this organization' });
+      return res.status(409).json({ error: 'You already have a pending application for this organization.' });
     }
     res.status(500).json({ error: 'Server error' });
   }
 });
 
-// PUT /api/members/applications/:id/review — Approve, reject, or cancel a membership application
-router.put('/applications/:id/review', async (req, res) => {
+// PUT /api/members/applications/:id/review — Approve, reject, or cancel a membership/officer application
+router.put('/applications/:id/review', requireAuth, async (req, res) => {
   const id = resolvePositiveInt(req.params.id);
   if (!id) {
     return res.status(400).json({ error: 'Valid application ID is required.' });
   }
-  const { status, reviewed_by, review_remarks, reason, position, custom_title } = req.body || {};
+  const { status, review_remarks, reason, position, custom_title } = req.body || {};
   const normalizedStatus = String(status || '').toUpperCase();
 
   if (!['APPROVED', 'REJECTED', 'CANCELLED'].includes(normalizedStatus)) {
@@ -764,15 +1151,50 @@ router.put('/applications/:id/review', async (req, res) => {
       return res.status(404).json({ error: 'Application not found' });
     }
     const existingApp = existingAppRes.rows[0];
-    const actorUserId = extractActorUserId(req, [reviewed_by]);
+
+    if (existingApp.status !== 'PENDING') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: `This application has already been marked as ${existingApp.status}.`,
+      });
+    }
+
+    const actorUserId = extractActorUserId(req);
     const isApplicantSelfCancel =
       normalizedStatus === 'CANCELLED' &&
       actorUserId &&
       Number(existingApp.applicant_user_id) === Number(actorUserId);
 
-    const assignedPosPreview = normalizedStatus === 'APPROVED'
-      ? (position ? normalizePositionAndTitle(position, custom_title) : { position: 'OTHER_OFFICER', custom_title: 'Committee Officer' })
-      : null;
+    const appType = String(existingApp.application_type || 'MEMBER').toUpperCase() === 'OFFICER'
+      ? 'OFFICER'
+      : 'MEMBER';
+
+    let assignedPos = null;
+    if (normalizedStatus === 'APPROVED') {
+      if (appType === 'MEMBER') {
+        // Strict rule: Regular membership applications MUST register as Regular Member (MEMBER), NEVER Officer
+        if (position !== undefined && position !== null && String(position).trim() !== '') {
+          const requestedNorm = normalizePositionAndTitle(position, custom_title);
+          if (requestedNorm.position !== 'MEMBER') {
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+              error: 'Regular membership applications must be approved as Regular Member (MEMBER) and cannot directly assign an officer position.',
+            });
+          }
+        }
+        assignedPos = { position: 'MEMBER', custom_title: null };
+      } else {
+        // OFFICER application: assign an officer hierarchy seat (Ranks 1–7)
+        const targetPosInput = position || existingApp.desired_position || 'OTHER_OFFICER';
+        assignedPos = normalizePositionAndTitle(targetPosInput, custom_title);
+        if (!OFFICER_ONLY_POSITIONS.includes(assignedPos.position)) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({
+            error: 'Officer applications must be approved with an officer hierarchy position (Ranks 1–7).',
+          });
+        }
+      }
+    }
 
     if (!isApplicantSelfCancel) {
       if (actorUserId && Number(existingApp.applicant_user_id) === Number(actorUserId)) {
@@ -784,7 +1206,7 @@ router.put('/applications/:id/review', async (req, res) => {
         organizationId: existingApp.organization_id,
         permission: 'reviewApplications',
         allowAdviser: true,
-        targetAssignPosition: assignedPosPreview ? assignedPosPreview.position : null,
+        targetAssignPosition: assignedPos && assignedPos.position !== 'MEMBER' ? assignedPos.position : null,
         queryable: client,
       });
       if (!permCheck.allowed) {
@@ -815,23 +1237,30 @@ router.put('/applications/:id/review', async (req, res) => {
     await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [app.organization_id]);
 
     let memberRecord = null;
-    if (normalizedStatus === 'APPROVED') {
-      const assignedPos = assignedPosPreview || { position: 'OTHER_OFFICER', custom_title: 'Committee Officer' };
-      const assignedCommittee = req.body.committee
-        ? String(req.body.committee).trim()
-        : (DEFAULT_POSITION_COMMITTEES[assignedPos.position] || null);
+    const displacedStudentIds = [];
+
+    if (normalizedStatus === 'APPROVED' && assignedPos) {
+      const assignedCommittee = appType === 'MEMBER'
+        ? 'General Membership'
+        : (req.body.committee
+            ? String(req.body.committee).trim()
+            : (existingApp.desired_committee || DEFAULT_POSITION_COMMITTEES[assignedPos.position] || null));
 
       if (SINGLE_SEAT_ROLES.includes(assignedPos.position)) {
-        await client.query(
+        const displacedRes = await client.query(
           `UPDATE organization_members
               SET position = 'MEMBER',
                   custom_title = NULL
             WHERE organization_id = $1
               AND position = $2
               AND student_id != $3
-              AND status = 'ACTIVE'`,
+              AND status = 'ACTIVE'
+            RETURNING student_id`,
           [app.organization_id, assignedPos.position, app.applicant_id]
         );
+        for (const r of displacedRes.rows || []) {
+          displacedStudentIds.push(r.student_id);
+        }
       }
 
       const memRes = await client.query(
@@ -849,12 +1278,10 @@ router.put('/applications/:id/review', async (req, res) => {
       const fullMem = await client.query(`${MEMBER_SELECT_QUERY} WHERE om.id = $1`, [memRes.rows[0].id]);
       memberRecord = fullMem.rows[0] || null;
 
-      const stdRes = await client.query('SELECT user_id FROM students WHERE id = $1', [app.applicant_id]);
-      if (stdRes.rows.length > 0) {
-        await client.query(
-          `UPDATE users SET role = 'OFFICER'::user_role WHERE id = $1 AND role = 'STUDENT'`,
-          [stdRes.rows[0].user_id]
-        );
+      // Strictly synchronize users.role: regular MEMBER stays 'STUDENT', officer position becomes 'OFFICER'
+      await syncUserOfficerRole(app.applicant_id, client);
+      for (const displacedId of displacedStudentIds) {
+        await syncUserOfficerRole(displacedId, client);
       }
     }
 
@@ -866,12 +1293,15 @@ router.put('/applications/:id/review', async (req, res) => {
     // 1. Dispatch notification to the applicant regarding application decision
     if (reviewedApp?.user_id) {
       const isApproved = normalizedStatus === 'APPROVED';
+      const approvedRoleLabel = assignedPos?.position === 'MEMBER'
+        ? 'Regular Member'
+        : (assignedPos?.custom_title || getPositionTitle(assignedPos?.position));
       const notifTitle = isApproved
-        ? `Membership Approved: ${reviewedApp.organization_name || 'Organization'}`
+        ? `${appType === 'OFFICER' ? 'Officer Application' : 'Membership'} Approved: ${reviewedApp.organization_name || 'Organization'}`
         : `Application Update: ${reviewedApp.organization_name || 'Organization'}`;
       const notifMessage = isApproved
-        ? `Congratulations! Your membership application to ${reviewedApp.organization_name} has been approved.`
-        : `Your membership application to ${reviewedApp.organization_name} was not approved.${remarks ? ` Remarks: ${remarks}` : ''}`;
+        ? `Congratulations! Your application to ${reviewedApp.organization_name} has been approved as ${approvedRoleLabel}.`
+        : `Your application to ${reviewedApp.organization_name} was ${normalizedStatus.toLowerCase()}.${remarks ? ` Remarks: ${remarks}` : ''}`;
 
       await notifyUser(reviewedApp.user_id, {
         type: 'MEMBERSHIP',
@@ -880,15 +1310,15 @@ router.put('/applications/:id/review', async (req, res) => {
       });
     }
 
-    // 2. Notify assigned faculty adviser of officer's membership decision
+    // 2. Notify assigned faculty adviser of membership review decision
     await notifyAdvisersForOrg(reviewedApp.organization_id, {
       type: 'MEMBERSHIP',
       title: `Application ${normalizedStatus}: ${reviewedApp.name || 'Student'}`,
-      message: `Officer reviewed membership application for ${reviewedApp.name || 'Student'} in ${reviewedApp.organization_name}: ${normalizedStatus}.${remarks ? ` Remarks: ${remarks}` : ''}`,
+      message: `Reviewed ${appType === 'OFFICER' ? 'officer' : 'membership'} application for ${reviewedApp.name || 'Student'} in ${reviewedApp.organization_name}: ${normalizedStatus}.${remarks ? ` Remarks: ${remarks}` : ''}`,
     });
 
-    // 3. If reviewed by an officer, send confirmation notification to the reviewing officer
-    if (reviewerId) {
+    // 3. Send confirmation notification to the reviewer
+    if (reviewerId && !isApplicantSelfCancel) {
       await notifyUser(reviewerId, {
         type: 'CONFIRMATION',
         title: `Application Review Recorded: ${reviewedApp.name || 'Applicant'}`,
@@ -905,8 +1335,10 @@ router.put('/applications/:id/review', async (req, res) => {
       metadata: {
         organization_id: reviewedApp.organization_id,
         applicant_id: reviewedApp.applicant_id,
+        application_type: appType,
+        assigned_position: assignedPos?.position || null,
         status: normalizedStatus,
-        description: `Reviewed membership application for "${reviewedApp.name || 'student'}" in ${reviewedApp.organization_name || 'organization'}: ${normalizedStatus}`,
+        description: `Reviewed ${appType === 'OFFICER' ? 'officer' : 'regular membership'} application for "${reviewedApp.name || 'student'}" in ${reviewedApp.organization_name || 'organization'}: ${normalizedStatus}`,
       },
       req,
     });

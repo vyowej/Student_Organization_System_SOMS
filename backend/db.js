@@ -14,6 +14,8 @@ const envExamplePath = path.join(__dirname, '.env.example');
 function isCloudEnvironment() {
   return Boolean(
     process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.NETLIFY_DB_URL ||
     process.env.RENDER ||
     process.env.RAILWAY_ENVIRONMENT ||
     process.env.FLY_APP_NAME ||
@@ -46,6 +48,7 @@ function shouldUseSsl(connectionString, host) {
   if (connectionString) {
     try {
       const parsed = new URL(connectionString);
+      if (parsed.searchParams.get('sslmode') === 'disable') return false;
       return !['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
     } catch {
       return true;
@@ -55,12 +58,13 @@ function shouldUseSsl(connectionString, host) {
 }
 
 /**
- * Returns normalized PostgreSQL connection settings resolved from DATABASE_URL
- * (Render, Railway, Neon, Supabase, Heroku, Fly.io) or individual DB_* vars.
+ * Returns normalized PostgreSQL connection settings resolved from DATABASE_URL /
+ * POSTGRES_URL / NETLIFY_DB_URL (Render, Vercel Postgres, Neon, Supabase, Railway,
+ * Heroku, Fly.io) or individual DB_* vars.
  */
 function getDbConfig() {
   const connectionString = String(
-    process.env.NETLIFY_DB_URL || process.env.DATABASE_URL || ''
+    process.env.NETLIFY_DB_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL || ''
   ).trim();
   const poolDefaults = {
     max: parseInt(process.env.DB_POOL_MAX, 10) || 20,

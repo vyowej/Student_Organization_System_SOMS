@@ -136,6 +136,18 @@ function normalizeOrganization(row, allMembers = [], allAnnouncements = [], allD
       : 'Unassigned')
 
   const activeCount = Number(row.active_members ?? row.member_count ?? orgMembers.length ?? 0)
+  const regularMembersList = orgMembers
+    .filter((m) => !m.position || m.position === 'MEMBER')
+    .map((m) => ({
+      id: m.membership_id ?? m.id,
+      studentId: m.student_number || String(m.student_id),
+      name: `${m.last_name}, ${m.first_name}${m.suffix ? ` ${m.suffix}` : ''}`,
+      position: 'Regular Member',
+      rawPosition: 'MEMBER',
+      status: m.status || 'ACTIVE',
+    }))
+  const activeOfficersCount = Number(row.active_officers ?? officers.length ?? 0)
+  const regularMembersCount = Number(row.regular_members ?? regularMembersList.length ?? Math.max(activeCount - officers.length, 0))
 
   return {
     id: orgId,
@@ -144,6 +156,11 @@ function normalizeOrganization(row, allMembers = [], allAnnouncements = [], allD
     acronym: row.acronym || row.name?.slice(0, 4)?.toUpperCase() || 'ORG',
     category: row.category || formatOrgCategoryLabel(row.org_type || row.type),
     orgType: row.org_type || row.type,
+    membershipType: String(row.membership_type || 'WIDE').toUpperCase(),
+    privateAccessMode: String(row.private_access_mode || 'INVITE_ONLY').toUpperCase(),
+    privateAccessCode: row.private_access_code || '',
+    hasPrivateAccessCode: Boolean(row.has_private_access_code),
+    privateAccessNotes: row.private_access_notes || '',
     scope: row.scope,
     collegeId: row.college_id,
     college: row.college_name || 'University-wide',
@@ -171,6 +188,9 @@ function normalizeOrganization(row, allMembers = [], allAnnouncements = [], allD
     eligibilityNotes: row.eligibility_notes || '',
     memberCount: activeCount,
     activeMembers: activeCount,
+    activeOfficersCount,
+    regularMembersCount,
+    regularMembers: regularMembersList,
     upcomingEventsCount: Number(row.upcoming_events_count ?? 0),
     establishedDate: formatDisplayDate(row.established_date || row.created_at),
     createdAt: row.created_at,
@@ -257,6 +277,9 @@ function normalizeEvent(row) {
     reviewRemarks: row.review_remarks || '',
     complianceFileName,
     hasComplianceFile: Boolean(row.has_compliance_file || row.compliance_file_data),
+    imageName: row.image_name || '',
+    imageData: row.image_data || '',
+    hasImage: Boolean(row.has_image || row.image_data),
     supportingDocuments,
   }
 }
@@ -286,6 +309,8 @@ function normalizeMember(row) {
     yearLevel: row.year_level ? normalizeYearLevelOption(row.year_level) : '',
     position: positionLabel,
     rawPosition: row.position || 'MEMBER',
+    isOfficer: row.is_officer !== undefined ? Boolean(row.is_officer) : Boolean(row.position && row.position !== 'MEMBER'),
+    organizationMembershipType: row.organization_membership_type || 'WIDE',
     hierarchyRank: hierarchy.rank,
     tierLabel: hierarchy.tierLabel,
     committee,
@@ -309,12 +334,18 @@ function normalizeMember(row) {
 
 function normalizeApplication(row) {
   const appId = row.application_id ?? row.id
+  const applicationType = String(row.application_type || 'MEMBER').toUpperCase() === 'OFFICER' ? 'OFFICER' : 'MEMBER'
+  const desiredPosition = row.desired_position || (applicationType === 'OFFICER' ? 'OTHER_OFFICER' : 'MEMBER')
+  const desiredRoleLabel = applicationType === 'OFFICER'
+    ? formatPositionLabel(desiredPosition)
+    : 'Regular Member'
   return {
     id: appId,
     applicationId: appId,
     organizationId: row.organization_id,
     organizationName: row.organization_name || '',
     acronym: row.acronym || row.organization_acronym || '',
+    organizationMembershipType: row.organization_membership_type || 'WIDE',
     studentRecordId: row.student_id ?? row.applicant_id,
     studentId: row.student_number || String(row.student_id ?? row.applicant_id),
     userId: row.user_id,
@@ -326,10 +357,15 @@ function normalizeApplication(row) {
     email: row.email || '',
     program: row.program_name || row.program_code || row.program_acronym || '',
     yearLevel: row.year_level ? normalizeYearLevelOption(row.year_level) : '',
-    desiredRole: row.desired_role || 'Committee Officer',
+    applicationType,
+    desiredPosition,
+    desiredCommittee: row.desired_committee || '',
+    desiredRole: desiredRoleLabel,
     corFileName: row.cor_file_name || '',
     hasCor: Boolean(row.has_cor),
-    message: row.message || row.reason || row.remarks || 'Officer application submitted via UNIDOS portal.',
+    message: row.message || row.reason || row.remarks || (applicationType === 'OFFICER'
+      ? 'Officer position application submitted via UNIDOS portal.'
+      : 'Regular membership application submitted via UNIDOS portal.'),
     reason: row.message || row.reason || row.remarks || '',
     reviewRemarks: row.review_remarks || '',
     decisionReason: row.review_remarks || '',
@@ -364,6 +400,9 @@ function normalizeRegistration(row) {
     firstName: row.first_name || '',
     lastName: row.last_name || '',
     suffix: row.suffix || '',
+    studentName: row.student_name || `${row.last_name || ''}, ${row.first_name || ''}${row.suffix ? ` ${row.suffix}` : ''}`.replace(/^,\s*/, ''),
+    program: row.program_name || row.program_acronym || row.program || '',
+    eventDate: formatDisplayDate(row.start_date || row.event_date),
     status: row.status || 'REGISTERED',
     method: rawMethod,
     checkInMethod: rawMethod,
@@ -709,6 +748,8 @@ export function PortalDataProvider({ children }) {
   const [rawAdviserChangeRequests, setRawAdviserChangeRequests] = useState([])
   const [rawOrganizationRequests, setRawOrganizationRequests] = useState([])
   const [rawPasswordResetRequests, setRawPasswordResetRequests] = useState([])
+  const [rbacByOrganization, setRbacByOrganization] = useState({})
+  const [rbacCatalog, setRbacCatalog] = useState([])
   const [academicHierarchy, setAcademicHierarchy] = useState({
     colleges: [],
     departments: [],
@@ -743,12 +784,32 @@ export function PortalDataProvider({ children }) {
           const resolvedCategories = Array.isArray(dbSettings.organizationCategories) && dbSettings.organizationCategories.length > 0
             ? dbSettings.organizationCategories
             : null
-          if (resolvedYear || resolvedSemester || resolvedCategories || dbSettings.notifications) {
+          if (
+            resolvedYear ||
+            resolvedSemester ||
+            resolvedCategories ||
+            dbSettings.notifications ||
+            dbSettings.allowOrganizationApplications !== undefined ||
+            dbSettings.requireAdviserApproval !== undefined ||
+            dbSettings.maintenanceMode !== undefined
+          ) {
             setAdminSettings((prev) => ({
               ...prev,
               academicYear: resolvedYear || prev.academicYear,
               semester: resolvedSemester || prev.semester,
               organizationCategories: resolvedCategories || prev.organizationCategories,
+              allowOrganizationApplications:
+                dbSettings.allowOrganizationApplications !== undefined
+                  ? Boolean(dbSettings.allowOrganizationApplications)
+                  : prev.allowOrganizationApplications,
+              requireAdviserApproval:
+                dbSettings.requireAdviserApproval !== undefined
+                  ? Boolean(dbSettings.requireAdviserApproval)
+                  : prev.requireAdviserApproval,
+              maintenanceMode:
+                dbSettings.maintenanceMode !== undefined
+                  ? Boolean(dbSettings.maintenanceMode)
+                  : prev.maintenanceMode,
               notifications: {
                 ...prev.notifications,
                 ...(dbSettings.notifications || {}),
@@ -777,39 +838,52 @@ export function PortalDataProvider({ children }) {
         hierarchyRes,
         settingsRes,
         officerPrefsRes,
+        rbacRes,
       ] = await Promise.all([
         fetch('/api/organizations?all=true').catch(() => null),
         fetch('/api/events?all=true').catch(() => null),
         fetch('/api/members').catch(() => null),
-        fetch('/api/members/applications').catch(() => null),
-        fetch('/api/attendance/registrations').catch(() => null),
-        fetch('/api/documents').catch(() => null),
+        activeUserId ? fetch('/api/members/applications').catch(() => null) : Promise.resolve(null),
+        activeUserId ? fetch('/api/attendance/registrations').catch(() => null) : Promise.resolve(null),
+        activeUserId ? fetch('/api/documents').catch(() => null) : Promise.resolve(null),
         fetch('/api/announcements').catch(() => null),
-        fetch('/api/users').catch(() => null),
+        activeUserId ? fetch('/api/users').catch(() => null) : Promise.resolve(null),
         notifsUrl ? fetch(notifsUrl).catch(() => null) : Promise.resolve(null),
         canFetchAdminData ? fetch('/api/audit-logs').catch(() => null) : Promise.resolve(null),
-        fetch('/api/advisers').catch(() => null),
-        fetch('/api/advisers/requests').catch(() => null),
-        canFetchAdminData ? fetch('/api/organizations/requests').catch(() => null) : Promise.resolve(null),
+        activeUserId ? fetch('/api/advisers').catch(() => null) : Promise.resolve(null),
+        activeUserId ? fetch('/api/advisers/requests').catch(() => null) : Promise.resolve(null),
+        canFetchAdminData
+          ? fetch('/api/organizations/requests').catch(() => null)
+          : activeUserId && activeOrgId
+            ? fetch(`/api/organizations/requests?organization_id=${encodeURIComponent(activeOrgId)}`).catch(() => null)
+            : Promise.resolve(null),
         canFetchAdminData ? fetch('/api/users/password-reset-requests').catch(() => null) : Promise.resolve(null),
         fetch('/api/academic/hierarchy').catch(() => null),
         settingsPromise,
         activeOrgId ? fetch(`/api/settings/organization/${activeOrgId}/preferences`).catch(() => null) : Promise.resolve(null),
+        activeUserId ? fetch('/api/rbac/organizations').catch(() => null) : Promise.resolve(null),
       ])
 
       if (orgsRes?.ok) setRawOrganizations(await orgsRes.json())
       if (eventsRes?.ok) setRawEvents(await eventsRes.json())
       if (membersRes?.ok) setRawMembers(await membersRes.json())
-      if (appsRes?.ok) setRawApplications(await appsRes.json())
-      if (regsRes?.ok) setRawRegistrations(await regsRes.json())
-      if (docsRes?.ok) setRawDocuments(await docsRes.json())
+      if (!activeUserId) setRawApplications([])
+      else if (appsRes?.ok) setRawApplications(await appsRes.json())
+      if (!activeUserId) setRawRegistrations([])
+      else if (regsRes?.ok) setRawRegistrations(await regsRes.json())
+      if (!activeUserId) setRawDocuments([])
+      else if (docsRes?.ok) setRawDocuments(await docsRes.json())
       if (annRes?.ok) setRawAnnouncements(await annRes.json())
-      if (usersRes?.ok) setRawUsers(await usersRes.json())
+      if (!activeUserId) setRawUsers([])
+      else if (usersRes?.ok) setRawUsers(await usersRes.json())
       if (!activeUserId) setRawNotifications([])
       else if (notifsRes?.ok) setRawNotifications(await notifsRes.json())
-      if (logsRes?.ok) setRawAuditLogs(await logsRes.json())
-      if (advisersRes?.ok) setRawAdvisers(await advisersRes.json())
-      if (adviserReqRes?.ok) setRawAdviserChangeRequests(await adviserReqRes.json())
+      if (!canFetchAdminData) setRawAuditLogs([])
+      else if (logsRes?.ok) setRawAuditLogs(await logsRes.json())
+      if (!activeUserId) setRawAdvisers([])
+      else if (advisersRes?.ok) setRawAdvisers(await advisersRes.json())
+      if (!activeUserId) setRawAdviserChangeRequests([])
+      else if (adviserReqRes?.ok) setRawAdviserChangeRequests(await adviserReqRes.json())
       if (orgReqRes?.ok) setRawOrganizationRequests(await orgReqRes.json())
       if (resetReqRes?.ok) setRawPasswordResetRequests(await resetReqRes.json())
       if (hierarchyRes?.ok) setAcademicHierarchy(await hierarchyRes.json())
@@ -820,14 +894,83 @@ export function PortalDataProvider({ children }) {
           setOfficerNotificationPreferences((prev) => ({ ...prev, ...prefsData }))
         }
       }
+      if (!activeUserId) {
+        setRbacByOrganization({})
+      } else if (rbacRes?.ok) {
+        const rbacPayload = await rbacRes.json().catch(() => null)
+        if (rbacPayload && typeof rbacPayload === 'object') {
+          const map = {}
+          if (rbacPayload.byOrganization && typeof rbacPayload.byOrganization === 'object') {
+            for (const [orgKey, entry] of Object.entries(rbacPayload.byOrganization)) {
+              if (entry) {
+                map[String(entry.organizationId ?? orgKey)] = entry
+              }
+            }
+          }
+          for (const entry of rbacPayload.organizations || []) {
+            if (entry?.organizationId) {
+              map[String(entry.organizationId)] = entry
+            }
+          }
+          setRbacByOrganization(map)
+          if (Array.isArray(rbacPayload.permissionCatalog)) {
+            setRbacCatalog(rbacPayload.permissionCatalog)
+          }
+        }
+      }
     } finally {
       setLoading(false)
     }
   }, [currentUser?.id, currentUser?.dbUserId, currentUser?.userId, currentUser?.organizationId, currentUser?.role, currentUser?.isGlobalAdmin, currentUser?.isCoordinator])
 
+  const refreshNotifications = useCallback(async () => {
+    const activeUserId = currentUser?.dbUserId ?? currentUser?.id ?? currentUser?.userId
+    if (!activeUserId) {
+      setRawNotifications([])
+      return []
+    }
+    try {
+      const res = await fetch(`/api/notifications?user_id=${encodeURIComponent(activeUserId)}`)
+      if (!res.ok) return null
+      const rows = await res.json()
+      if (Array.isArray(rows)) {
+        setRawNotifications(rows)
+        return rows
+      }
+      return null
+    } catch {
+      return null
+    }
+  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId])
+
   useEffect(() => {
     refreshPortalData()
   }, [refreshPortalData])
+
+  // Keep notifications fresh in real time while the tab is open or regains focus
+  useEffect(() => {
+    const activeUserId = currentUser?.dbUserId ?? currentUser?.id ?? currentUser?.userId
+    if (!activeUserId || typeof window === 'undefined') return undefined
+
+    const handleWake = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNotifications()
+      }
+    }
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshNotifications()
+      }
+    }, 20000)
+
+    window.addEventListener('focus', handleWake)
+    document.addEventListener('visibilitychange', handleWake)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', handleWake)
+      document.removeEventListener('visibilitychange', handleWake)
+    }
+  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshNotifications])
 
   // Derived normalized lists reflecting every database table
   const adminOrganizations = useMemo(
@@ -872,21 +1015,27 @@ export function PortalDataProvider({ children }) {
   )
 
   const studentMemberships = useMemo(() => {
-    const activeEntries = officerMembers.map((m) => ({
-      id: `MEM-${m.id}`,
-      membershipId: m.membershipId,
-      organizationId: m.organizationId,
-      organizationName: m.organizationName,
-      studentId: m.studentId,
-      studentRecordId: m.studentRecordId,
-      studentDbId: m.studentRecordId,
-      userId: m.userId,
-      position: m.position,
-      status: m.status,
-      approvedDate: m.approvedDate,
-      applicationDate: m.joinedDate,
-      dateJoined: m.dateJoined,
-    }))
+    const activeEntries = officerMembers
+      .filter((m) => m.status === 'ACTIVE')
+      .map((m) => ({
+        id: `MEM-${m.id}`,
+        membershipId: m.membershipId,
+        organizationId: m.organizationId,
+        organizationName: m.organizationName,
+        organizationMembershipType: m.organizationMembershipType || 'WIDE',
+        studentId: m.studentId,
+        studentRecordId: m.studentRecordId,
+        studentDbId: m.studentRecordId,
+        userId: m.userId,
+        position: m.position,
+        rawPosition: m.rawPosition,
+        isOfficer: m.isOfficer,
+        committee: m.committee,
+        status: m.status,
+        approvedDate: m.approvedDate,
+        applicationDate: m.joinedDate,
+        dateJoined: m.dateJoined,
+      }))
     const pendingEntries = officerMembershipRequests
       .filter((app) => app.status === 'PENDING')
       .map((app) => ({
@@ -894,16 +1043,39 @@ export function PortalDataProvider({ children }) {
         applicationId: app.applicationId,
         organizationId: app.organizationId,
         organizationName: app.organizationName,
+        organizationMembershipType: app.organizationMembershipType || 'WIDE',
         studentId: app.studentId,
         studentRecordId: app.studentRecordId,
         studentDbId: app.studentRecordId,
         userId: app.userId,
-        position: app.desiredRole || 'General Member',
+        applicationType: app.applicationType,
+        desiredPosition: app.desiredPosition,
+        position: app.desiredRole || 'Regular Member',
+        isOfficer: false,
         status: 'PENDING',
         applicationDate: app.applicationDate,
+        reviewRemarks: app.reviewRemarks || '',
       }))
     return [...activeEntries, ...pendingEntries]
   }, [officerMembers, officerMembershipRequests])
+
+  const studentApplications = useMemo(() => {
+    if (!currentUser) return []
+    return officerMembershipRequests.filter(
+      (app) =>
+        (currentUser?.studentRecordId && String(app.studentRecordId) === String(currentUser.studentRecordId)) ||
+        (currentUser?.studentDbId && String(app.studentRecordId) === String(currentUser.studentDbId)) ||
+        (currentUser?.dbUserId && String(app.userId) === String(currentUser.dbUserId)) ||
+        (currentUser?.id && String(app.userId) === String(currentUser.id)) ||
+        (currentUser?.studentId && String(app.studentId).toLowerCase() === String(currentUser.studentId).toLowerCase())
+    )
+  }, [officerMembershipRequests, currentUser])
+
+  const getLatestApplicationForOrganization = useCallback(
+    (organizationId) =>
+      studentApplications.find((app) => String(app.organizationId) === String(organizationId)) || null,
+    [studentApplications]
+  )
 
   const getMembershipForOrganization = useCallback(
     (organizationId) =>
@@ -1153,28 +1325,42 @@ export function PortalDataProvider({ children }) {
   }, [currentUser, adminOrganizations, notifications, adminAuditLogs, officerEvents, adviserDocuments, officerAnnouncements]
   )
 
+  const eventRegisteredCounts = useMemo(
+    () => Object.fromEntries(officerEvents.map((ev) => [ev.id, ev.registeredCount ?? ev.registrations ?? 0])),
+    [officerEvents]
+  )
+
   const organizationApplications = useMemo(
     () =>
       adminOrganizations
-        .filter((org) => org.accreditationStatus === 'PENDING' || org.status === 'PENDING')
-        .map((org) => ({
-          id: org.id,
-          organizationId: org.id,
-          name: org.name,
-          acronym: org.acronym,
-          category: org.category,
-          scope: org.scope,
-          college: org.college,
-          department: org.department,
-          adviser: org.adviser,
-          submittedBy: org.officers[0]?.name || 'Organization Representative',
-          submittedDate: org.establishedDate,
-          status: org.accreditationStatus === 'ACCREDITED' ? 'APPROVED' : org.accreditationStatus,
-          mission: org.mission,
-          vision: org.vision,
-          proposedOfficers: org.officers,
-          documents: org.documents,
-        })),
+        .filter((org) => ['PENDING', 'ACTIVE', 'INACTIVE', 'REJECTED', 'RETURNED'].includes(String(org.status || '').toUpperCase()))
+        .map((org) => {
+          const rawOrgStatus = String(org.accreditationStatus || org.status || 'PENDING').toUpperCase()
+          const mappedStatus =
+            rawOrgStatus === 'ACCREDITED' || rawOrgStatus === 'ACTIVE'
+              ? 'APPROVED'
+              : rawOrgStatus === 'INACTIVE'
+                ? 'REJECTED'
+                : rawOrgStatus
+          return {
+            id: org.id,
+            organizationId: org.id,
+            name: org.name,
+            acronym: org.acronym,
+            category: org.category,
+            scope: org.scope,
+            college: org.college,
+            department: org.department,
+            adviser: org.adviser,
+            submittedBy: org.officers[0]?.name || 'Organization Representative',
+            submittedDate: org.establishedDate,
+            status: mappedStatus,
+            mission: org.mission,
+            vision: org.vision,
+            proposedOfficers: org.officers,
+            documents: org.documents,
+          }
+        }),
     [adminOrganizations]
   )
 
@@ -1191,52 +1377,13 @@ export function PortalDataProvider({ children }) {
       return { ok: false, error: 'Invalid organization.' }
     }
 
-    let studentId = payload.studentRecordId
-      || payload.student_id
-      || currentUser?.studentRecordId
-      || currentUser?.studentDbId
-      || currentUser?.student_id
-      || null
-
-    let userId = currentUser?.user_id || currentUser?.id || null
-
-    if (!studentId && !userId && payload.studentNumber) {
-      try {
-        const regRes = await fetch('/api/users/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            first_name: payload.firstName,
-            last_name: payload.lastName,
-            email: payload.email,
-            password: payload.password || `WMSU-${payload.studentNumber}`,
-            student_number: payload.studentNumber,
-            program: payload.program,
-            year_level: payload.yearLevel,
-            cor_file_name: payload.corFileName,
-            cor_file_data: payload.corFileData,
-            require_cor: true,
-          }),
-        })
-        if (regRes.ok) {
-          const created = await regRes.json()
-          studentId = created.studentRecordId || created.studentDbId || null
-          userId = created.id || created.userId || null
-        } else {
-          const regErr = await regRes.json().catch(() => ({}))
-          return {
-            ok: false,
-            error: regErr.error || 'Unable to verify applicant details. If you already have an account, please sign in first.',
-          }
-        }
-      } catch (err) {
-        return { ok: false, error: err.message || 'Network error verifying applicant.' }
-      }
+    if (!currentUser) {
+      return { ok: false, error: 'Please sign in with your verified student account to submit an application.' }
     }
 
-    if (!studentId && !userId) {
-      return { ok: false, error: 'Please sign in or provide valid officer registration details.' }
-    }
+    const appType = String(payload.applicationType || payload.application_type || 'MEMBER').toUpperCase() === 'OFFICER'
+      ? 'OFFICER'
+      : 'MEMBER'
 
     try {
       const response = await fetch('/api/members/applications', {
@@ -1244,42 +1391,91 @@ export function PortalDataProvider({ children }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           organization_id: Number(orgId),
-          student_id: studentId,
-          user_id: userId,
-          desired_role: payload.desiredRole || 'Committee Chairperson',
+          application_type: appType,
+          desired_position: appType === 'OFFICER'
+            ? (payload.desiredPosition || payload.desired_position || payload.desiredRole || 'OTHER_OFFICER')
+            : 'MEMBER',
+          desired_committee: appType === 'OFFICER'
+            ? (payload.desiredCommittee || payload.desired_committee || payload.committee || null)
+            : null,
+          access_code: payload.accessCode || payload.access_code || undefined,
           cor_file_name: payload.corFileName || currentUser?.corFileName || null,
           cor_file_data: payload.corFileData || null,
-          reason: payload.message || payload.reason || 'Applied via UNIDOS Directory',
+          message: payload.message || payload.reason || '',
+          reason: payload.message || payload.reason || '',
         }),
       })
 
+      const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        const errData = await response.json().catch(() => ({}))
-        return { ok: false, error: errData.error || 'Unable to submit application.' }
+        return { ok: false, error: data.error || 'Unable to submit application.' }
       }
 
       await refreshPortalData()
-      return { ok: true }
+      return { ok: true, application: data }
     } catch (err) {
       return { ok: false, error: err.message || 'Network error submitting application.' }
     }
   }, [currentUser, refreshPortalData])
 
-  const approveOfficerMembershipRequest = useCallback(async (applicationId, position = 'OTHER_OFFICER', customTitle = null, committee = null) => {
+  const cancelMembershipApplication = useCallback(async (applicationId) => {
+    try {
+      const response = await fetch(`/api/members/applications/${applicationId}/review`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'CANCELLED' }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: data.error || 'Unable to cancel application.' }
+      }
+      await refreshPortalData()
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err.message || 'Network error cancelling application.' }
+    }
+  }, [refreshPortalData])
+
+  const updateOrganizationRolePermissions = useCallback(async (organizationId, roleCode, payload = {}) => {
+    if (!organizationId || !roleCode) {
+      return { ok: false, error: 'Organization and role are required.' }
+    }
+    try {
+      const response = await fetch(`/api/rbac/organization/${organizationId}/roles/${encodeURIComponent(roleCode)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: data.error || 'Unable to update role permissions.' }
+      }
+      await refreshPortalData()
+      await refreshCurrentUser()
+      return { ok: true, data }
+    } catch (err) {
+      return { ok: false, error: err.message || 'Network error updating role permissions.' }
+    }
+  }, [refreshPortalData, refreshCurrentUser])
+
+  const approveOfficerMembershipRequest = useCallback(async (applicationId, position = null, customTitle = null, committee = null) => {
+    const body = {
+      status: 'APPROVED',
+      reviewed_by: currentUser?.dbUserId || currentUser?.id || null,
+    }
+    if (position) {
+      body.position = position
+      if (customTitle) body.custom_title = customTitle
+      body.committee = committee || getHierarchyEntry(position).defaultCommittee
+    }
     const response = await fetch(`/api/members/applications/${applicationId}/review`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        status: 'APPROVED',
-        reviewed_by: currentUser?.dbUserId || currentUser?.id || null,
-        position,
-        custom_title: customTitle,
-        committee: committee || getHierarchyEntry(position).defaultCommittee,
-      }),
+      body: JSON.stringify(body),
     })
     if (!response.ok) {
       const err = await response.json().catch(() => ({}))
-      return { ok: false, error: err.error || 'Unable to approve membership request.' }
+      return { ok: false, error: err.error || 'Unable to approve application.' }
     }
     await refreshPortalData()
     await refreshCurrentUser()
@@ -1468,14 +1664,18 @@ export function PortalDataProvider({ children }) {
     return true
   }, [studentRegistrations, currentUser, refreshPortalData])
 
-  const checkInStudent = useCallback(async (eventId, registrationCodeOrStudentId) => {
-    let code = String(registrationCodeOrStudentId || '').trim()
-    if (!code) return { ok: false, message: 'Enter a student registration code or Employee/Student ID.' }
+  const checkInStudent = useCallback(async (eventId, registrationCodeOrStudentId, method = 'QR_SCAN') => {
+    const rawInput = String(registrationCodeOrStudentId || '').trim()
+    let code = rawInput
+    if (!code) return { ok: false, message: 'Enter a student registration code or Student ID, or scan a QR pass.' }
 
     if (code.startsWith('{')) {
       try {
         const parsed = JSON.parse(code)
         if (parsed && typeof parsed === 'object') {
+          if (parsed.eventId !== undefined && parsed.eventId !== null && String(parsed.eventId) !== String(eventId)) {
+            return { ok: false, message: 'This QR Event Pass belongs to a different event.' }
+          }
           code = String(
             parsed.code || parsed.qrCodeValue || parsed.studentId || parsed.student_number || parsed.id || code
           ).trim()
@@ -1500,14 +1700,19 @@ export function PortalDataProvider({ children }) {
       body: JSON.stringify({
         event_id: eventId,
         student_id: matchedReg?.studentRecordId || undefined,
-        student_number: matchedReg?.studentId || code,
+        student_number: rawInput.startsWith('{') ? rawInput : (matchedReg?.studentId || code),
+        method: method || 'QR_SCAN',
         recorded_by: currentUser?.dbUserId || currentUser?.id || null,
         status: 'PRESENT',
       }),
     })
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) {
-      return { ok: false, message: payload.error || 'Unable to record attendance for this code.' }
+      return {
+        ok: false,
+        alreadyCheckedIn: Boolean(payload.alreadyCheckedIn || response.status === 409),
+        message: payload.error || 'Unable to record attendance for this QR pass or code.',
+      }
     }
     await refreshPortalData()
     return {
@@ -1516,6 +1721,53 @@ export function PortalDataProvider({ children }) {
       data: payload,
     }
   }, [studentRegistrations, currentUser?.dbUserId, currentUser?.id, refreshPortalData])
+
+  const attendWithEventQr = useCallback(async ({
+    eventId,
+    qrPayload,
+    qrToken,
+    studentId,
+    studentNumber,
+    registrationCode,
+  }) => {
+    const cleanPayload = String(qrPayload || '').trim()
+    const cleanToken = String(qrToken || '').trim()
+    if (!eventId || (!cleanPayload && !cleanToken)) {
+      return { ok: false, message: 'Please scan a valid Event Attendance QR code.' }
+    }
+    try {
+      const res = await fetch('/api/attendance/verify-qr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event_id: eventId,
+          qr_payload: cleanPayload || undefined,
+          qr_token: cleanToken || undefined,
+          student_id: studentId ?? currentUser?.studentRecordId ?? currentUser?.studentId,
+          student_number: studentNumber ?? currentUser?.studentNumber ?? currentUser?.studentId,
+          registration_code: registrationCode || undefined,
+          user_id: currentUser?.dbUserId || currentUser?.id || null,
+        }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        return {
+          ok: false,
+          alreadyCheckedIn: Boolean(payload.alreadyCheckedIn || res.status === 409),
+          message: payload.error || 'Failed to verify Event Attendance QR code.',
+        }
+      }
+      await refreshPortalData()
+      return {
+        ok: true,
+        method: 'QR_SCAN',
+        message: payload.message || 'QR attendance recorded successfully!',
+        data: payload,
+      }
+    } catch (err) {
+      return { ok: false, message: err.message || 'Network error while verifying QR attendance.' }
+    }
+  }, [currentUser, refreshPortalData])
 
   const getEventAttendanceCode = useCallback(async (eventId) => {
     if (!eventId) return null
@@ -1573,7 +1825,11 @@ export function PortalDataProvider({ children }) {
       })
       const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
-        return { ok: false, message: payload.error || 'Failed to verify attendance code.' }
+        return {
+          ok: false,
+          alreadyCheckedIn: Boolean(payload.alreadyCheckedIn || res.status === 409),
+          message: payload.error || 'Failed to verify attendance code.',
+        }
       }
       await refreshPortalData()
       return {
@@ -1687,13 +1943,22 @@ export function PortalDataProvider({ children }) {
         budget: eventPayload.budget !== undefined && eventPayload.budget !== '' ? Number(eventPayload.budget) : undefined,
         ...(complianceName !== undefined ? { compliance_file_name: complianceName } : {}),
         ...(eventPayload.complianceFileData !== undefined ? { compliance_file_data: eventPayload.complianceFileData } : {}),
+        ...(eventPayload.imageName !== undefined ? { image_name: eventPayload.imageName } : {}),
+        ...(eventPayload.imageData !== undefined ? { image_data: eventPayload.imageData } : {}),
+        ...(eventPayload.removeImage ? { remove_image: true } : {}),
         ...(supportingList !== undefined ? { supporting_documents: supportingList } : {}),
         created_by: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
         updated_by: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
         user_id: currentUser?.dbUserId || currentUser?.id || currentUser?.userId || null,
       }),
     })
-    if (!response.ok) return null
+    if (!response.ok) {
+      const errPayload = await response.json().catch(() => ({}))
+      return {
+        ok: false,
+        error: errPayload.error || 'Unable to save the event proposal to the database.',
+      }
+    }
     const saved = await response.json()
     await refreshPortalData()
     return normalizeEvent(saved)
@@ -1979,9 +2244,11 @@ export function PortalDataProvider({ children }) {
     // Insert Google Drive API multipart upload here to upload report PDF/images
     // and assign the generated Google Drive webViewLink to `file_url`.
     // =========================================================================
-    const fileUrl = reportPayload.fileUrl || reportPayload.fileName
-      ? `/reports/${encodeURIComponent(reportPayload.fileName || resolvedTitle)}`
-      : `/reports/${encodeURIComponent(resolvedTitle)}.pdf`
+    const fileUrl = reportPayload.fileUrl || (
+      reportPayload.fileName
+        ? `/reports/${encodeURIComponent(reportPayload.fileName)}`
+        : `/reports/${encodeURIComponent(resolvedTitle)}.pdf`
+    )
 
     const response = await fetch('/api/documents', {
       method: 'POST',
@@ -2007,11 +2274,15 @@ export function PortalDataProvider({ children }) {
   }, [currentUser?.organizationId, currentUser?.dbUserId, currentUser?.id, adminOrganizations, adminSettings, refreshPortalData])
 
   const reviewAdviserDocument = useCallback(async (documentId, status, remarks = '') => {
+    const upperStatus = String(status || '').trim().toUpperCase()
+    const mappedStatus = ['RETURNED', 'REVISION_REQUESTED', 'RETURNED_FOR_REVISION'].includes(upperStatus)
+      ? 'REJECTED'
+      : upperStatus
     const response = await fetch(`/api/documents/${documentId}/review`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        status,
+        status: mappedStatus,
         reviewed_by: currentUser?.dbUserId || currentUser?.id || null,
         review_remarks: remarks,
       }),
@@ -2059,6 +2330,10 @@ export function PortalDataProvider({ children }) {
         min_year_level: orgUpdates.minYearLevel !== undefined ? orgUpdates.minYearLevel : currentOrg.min_year_level,
         max_year_level: orgUpdates.maxYearLevel !== undefined ? orgUpdates.maxYearLevel : currentOrg.max_year_level,
         eligibility_notes: orgUpdates.eligibilityNotes !== undefined ? orgUpdates.eligibilityNotes : currentOrg.eligibility_notes,
+        ...(orgUpdates.membershipType !== undefined ? { membership_type: orgUpdates.membershipType } : {}),
+        ...(orgUpdates.privateAccessMode !== undefined ? { private_access_mode: orgUpdates.privateAccessMode } : {}),
+        ...(orgUpdates.privateAccessCode !== undefined ? { private_access_code: orgUpdates.privateAccessCode } : {}),
+        ...(orgUpdates.privateAccessNotes !== undefined ? { private_access_notes: orgUpdates.privateAccessNotes } : {}),
         status: orgUpdates.status ?? currentOrg.status,
         accreditation_status: orgUpdates.accreditationStatus ?? currentOrg.accreditation_status,
         approved_by: currentUser?.dbUserId || currentUser?.id || null,
@@ -2226,6 +2501,12 @@ export function PortalDataProvider({ children }) {
       ...(changes.eligibilityNotes !== undefined
         ? { eligibilityNotes: changes.eligibilityNotes?.trim() || null }
         : {}),
+      ...(changes.membershipType !== undefined ? { membershipType: changes.membershipType } : {}),
+      ...(changes.privateAccessMode !== undefined ? { privateAccessMode: changes.privateAccessMode } : {}),
+      ...(changes.privateAccessCode !== undefined ? { privateAccessCode: changes.privateAccessCode } : {}),
+      ...(changes.privateAccessNotes !== undefined
+        ? { privateAccessNotes: changes.privateAccessNotes?.trim() || null }
+        : {}),
       ...(changes.adviserId !== undefined
         ? { adviserId: changes.adviserId ? Number(changes.adviserId) : null }
         : {}),
@@ -2244,6 +2525,10 @@ export function PortalDataProvider({ children }) {
           description: orgData.description?.trim() || null,
           category: orgData.category || 'Academic',
           scope: orgData.scope || 'UNIVERSITY',
+          membership_type: orgData.membership_type || orgData.membershipType || 'WIDE',
+          private_access_mode: orgData.private_access_mode || orgData.privateAccessMode || 'INVITE_ONLY',
+          private_access_code: orgData.private_access_code ?? orgData.privateAccessCode ?? null,
+          private_access_notes: (orgData.private_access_notes ?? orgData.privateAccessNotes ?? '')?.trim() || null,
           college_id: orgData.college_id ? Number(orgData.college_id) : null,
           department_id: orgData.department_id ? Number(orgData.department_id) : null,
           adviser_id: orgData.adviser_id ? Number(orgData.adviser_id) : null,
@@ -2385,7 +2670,11 @@ export function PortalDataProvider({ children }) {
         return { ok: false, error: data.error || 'Unable to pre-generate adviser accounts.' }
       }
       await refreshPortalData()
-      return { ok: true, createdCount: data.createdCount || 0, created: data.created || [] }
+      return {
+        ok: true,
+        createdCount: data.count ?? data.createdCount ?? 0,
+        created: data.generated ?? data.created ?? [],
+      }
     } catch (err) {
       return { ok: false, error: err.message || 'Network error pre-generating adviser accounts.' }
     }
@@ -2556,25 +2845,69 @@ export function PortalDataProvider({ children }) {
   const markNotificationRead = useCallback(async (notificationId) => {
     const id = typeof notificationId === 'object' ? notificationId?.id : notificationId
     if (!id) return false
-    const response = await fetch(`/api/notifications/${id}/read`, {
-      method: 'PUT',
-    })
-    if (!response.ok) return false
-    await refreshPortalData()
-    return true
-  }, [refreshPortalData])
+    const nowIso = new Date().toISOString()
+    setRawNotifications((prev) =>
+      prev.map((row) => (String(row.notification_id ?? row.id) === String(id) ? { ...row, read_at: row.read_at || nowIso, is_read: true } : row))
+    )
+    try {
+      const response = await fetch(`/api/notifications/${id}/read`, {
+        method: 'PUT',
+      })
+      if (!response.ok) {
+        await refreshNotifications()
+        return false
+      }
+      await refreshNotifications()
+      return true
+    } catch {
+      await refreshNotifications()
+      return false
+    }
+  }, [refreshNotifications])
 
   const markAllNotificationsRead = useCallback(async () => {
     const targetUserId = currentUser?.dbUserId ?? currentUser?.id ?? currentUser?.userId
     if (!targetUserId) return false
-    const response = await fetch(`/api/notifications/user/${targetUserId}/read-all`, {
-      method: 'PUT',
-    })
-    if (!response.ok) return false
-    await refreshPortalData()
-    await refreshCurrentUser()
-    return true
-  }, [currentUser, refreshPortalData, refreshCurrentUser])
+    const nowIso = new Date().toISOString()
+    setRawNotifications((prev) =>
+      prev.map((row) => ({ ...row, read_at: row.read_at || nowIso, is_read: true }))
+    )
+    try {
+      const response = await fetch(`/api/notifications/user/${targetUserId}/read-all`, {
+        method: 'PUT',
+      })
+      if (!response.ok) {
+        await refreshNotifications()
+        return false
+      }
+      await refreshNotifications()
+      return true
+    } catch {
+      await refreshNotifications()
+      return false
+    }
+  }, [currentUser?.dbUserId, currentUser?.id, currentUser?.userId, refreshNotifications])
+
+  const deleteNotification = useCallback(async (notificationId) => {
+    const id = typeof notificationId === 'object' ? notificationId?.id : notificationId
+    if (!id) return false
+    setRawNotifications((prev) =>
+      prev.filter((row) => String(row.notification_id ?? row.id) !== String(id))
+    )
+    try {
+      const response = await fetch(`/api/notifications/${id}`, {
+        method: 'DELETE',
+      })
+      if (!response.ok) {
+        await refreshNotifications()
+        return false
+      }
+      return true
+    } catch {
+      await refreshNotifications()
+      return false
+    }
+  }, [refreshNotifications])
 
   const resetAdminUserPassword = useCallback(async (userId, newPassword, requestId = null, remarks = '') => {
     try {
@@ -2731,7 +3064,10 @@ export function PortalDataProvider({ children }) {
     officerMemberCount,
     officerMembershipRequests,
     studentMemberships,
+    studentApplications,
     studentRegistrations,
+    rbacByOrganization,
+    rbacCatalog,
     adviserDocuments,
     adviserReports,
     adviserActivity,
@@ -2756,16 +3092,21 @@ export function PortalDataProvider({ children }) {
     organizationRequests: rawOrganizationRequests,
     organizationChangeRequests: rawAdviserChangeRequests,
     passwordResetRequests: rawPasswordResetRequests,
+    notifications,
     studentNotifications: notifications,
     officerNotifications,
     adviserNotifications: notifications,
     adminNotifications,
+    eventRegisteredCounts,
     officerNotificationPreferences,
     readNotificationIds: notifications.filter((n) => n.read).map((n) => n.id),
     // Actions
     getMembershipForOrganization,
+    getLatestApplicationForOrganization,
     submitMembershipRequest,
     submitMembershipApplication: submitMembershipRequest,
+    cancelMembershipApplication,
+    updateOrganizationRolePermissions,
     approveOfficerMembershipRequest,
     rejectOfficerMembershipRequest,
     assignOfficerPosition,
@@ -2783,6 +3124,7 @@ export function PortalDataProvider({ children }) {
     addRegisteredStudent: checkInStudent,
     getEventAttendanceCode,
     generateEventAttendanceCode,
+    attendWithEventQr,
     attendWithEventCode,
     toggleStudentAttendance,
     saveOfficerEvent,
@@ -2836,22 +3178,29 @@ export function PortalDataProvider({ children }) {
     markAllStudentNotificationsRead: markAllNotificationsRead,
     markAllAdviserNotificationsRead: markAllNotificationsRead,
     markAllAdminNotificationsRead: markAllNotificationsRead,
+    deleteNotification,
+    refreshNotifications,
     saveAdminSettings,
     updateAdminSettings: saveAdminSettings,
   }), [
     loading,
     refreshPortalData,
+    refreshNotifications,
     captureUndo,
     adminOrganizations,
     studentOrganizations,
     organizationApplications,
     officerAnnouncements,
     officerEvents,
+    eventRegisteredCounts,
     officerMembers,
     officerMemberCount,
     officerMembershipRequests,
     studentMemberships,
+    studentApplications,
     studentRegistrations,
+    rbacByOrganization,
+    rbacCatalog,
     adviserDocuments,
     adviserReports,
     adviserActivity,
@@ -2868,7 +3217,10 @@ export function PortalDataProvider({ children }) {
     adminNotifications,
     officerNotificationPreferences,
     getMembershipForOrganization,
+    getLatestApplicationForOrganization,
     submitMembershipRequest,
+    cancelMembershipApplication,
+    updateOrganizationRolePermissions,
     approveOfficerMembershipRequest,
     rejectOfficerMembershipRequest,
     assignOfficerPosition,
@@ -2882,6 +3234,7 @@ export function PortalDataProvider({ children }) {
     checkInStudent,
     getEventAttendanceCode,
     generateEventAttendanceCode,
+    attendWithEventQr,
     attendWithEventCode,
     toggleStudentAttendance,
     saveOfficerEvent,
@@ -2925,6 +3278,7 @@ export function PortalDataProvider({ children }) {
     deleteAcademicProgram,
     markNotificationRead,
     markAllNotificationsRead,
+    deleteNotification,
     saveAdminSettings,
     refreshAuditLogs,
     recordAuditLog,

@@ -58,12 +58,16 @@ async function notifyAdvisersForOrg(organizationId, { type, title, message }) {
 }
 
 /**
- * Dispatches a notification to all active Student Affairs Administrators.
+ * Dispatches a notification to all active Student Affairs Administrators and Coordinators.
  */
 async function notifyAdmins({ type, title, message }) {
   try {
     const adminRes = await db.query(
-      "SELECT id FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE'"
+      `SELECT DISTINCT u.id
+         FROM users u
+    LEFT JOIN advisers a ON a.user_id = u.id
+        WHERE u.status = 'ACTIVE'
+          AND (u.role = 'ADMIN' OR COALESCE(a.is_coordinator, false) = true)`
     );
     const inserted = [];
     for (const adm of adminRes.rows) {
@@ -73,6 +77,37 @@ async function notifyAdmins({ type, title, message }) {
     return inserted;
   } catch (err) {
     console.error('[NOTIFY ADMINS ERROR]', err.message);
+    return [];
+  }
+}
+
+/**
+ * Dispatches a notification to all active organization officers (non-MEMBER positions).
+ */
+async function notifyOfficersForOrg(organizationId, { type, title, message }, excludeUserId = null) {
+  if (!organizationId) return [];
+  try {
+    const offRes = await db.query(
+      `SELECT DISTINCT u.id AS user_id
+         FROM organization_members om
+         JOIN students s ON s.id = om.student_id
+         JOIN users u ON u.id = s.user_id
+        WHERE om.organization_id = $1
+          AND om.status = 'ACTIVE'
+          AND om.position != 'MEMBER'::member_position
+          AND u.status = 'ACTIVE'`,
+      [organizationId]
+    );
+    const inserted = [];
+    for (const row of offRes.rows) {
+      if (row.user_id && (!excludeUserId || Number(row.user_id) !== Number(excludeUserId))) {
+        const notif = await notifyUser(row.user_id, { type, title, message });
+        if (notif) inserted.push(notif);
+      }
+    }
+    return inserted;
+  } catch (err) {
+    console.error('[NOTIFY OFFICERS ERROR]', err.message);
     return [];
   }
 }
@@ -129,6 +164,7 @@ async function recordAuditLog({ userId, action, entity, entityId, metadata = {},
 module.exports = {
   notifyUser,
   notifyAdvisersForOrg,
+  notifyOfficersForOrg,
   notifyAdmins,
   recordAuditLog,
 };

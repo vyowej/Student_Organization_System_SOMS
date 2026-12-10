@@ -353,7 +353,10 @@ router.get('/students', requireAuth, async (req, res) => {
 // GET /api/academic/students/:id — Fetch a single student profile by student.id or user_id
 router.get('/students/:id', requireAuth, async (req, res) => {
   try {
-    const { id } = req.params;
+    const safeId = resolvePositiveInt(req.params.id);
+    if (!safeId) {
+      return res.status(400).json({ error: 'Valid student ID is required.' });
+    }
     const result = await db.query(
       `SELECT s.id,
               s.user_id,
@@ -374,14 +377,20 @@ router.get('/students/:id', requireAuth, async (req, res) => {
          JOIN programs p    ON p.id = s.program_id
          JOIN departments d ON d.id = p.department_id
          JOIN colleges c    ON c.id = d.college_id
-        WHERE s.id = $1 OR s.user_id = $1`,
-      [id]
+        WHERE s.id = $1 OR s.user_id = $1
+        ORDER BY CASE WHEN s.id = $1 THEN 0 ELSE 1 END
+        LIMIT 1`,
+      [safeId]
     );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Student not found' });
     }
-    res.json(result.rows[0]);
+    const student = result.rows[0];
+    if (!req.actor.isAdminOrCoordinator && !req.actor.isAdviser && req.actor.id !== student.user_id) {
+      return res.status(403).json({ error: 'You are not authorized to view this student profile.' });
+    }
+    res.json(student);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });

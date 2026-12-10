@@ -11,6 +11,7 @@ import SearchBar from '../components/ui/SearchBar.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { useAuth } from '../context/useAuth.js'
 import { formatDisplayName } from '../data/displayName.js'
+import { getAdviserPermissions } from '../data/officerPermissions.js'
 
 const statusLabels = {
   PENDING_VERIFICATION: 'Pending Verification',
@@ -41,7 +42,7 @@ function getTurnout(report) {
 }
 
 export default function AdviserReportsPage() {
-  const { adminOrganizations = [], adviserReports = [], captureUndo, reviewAccomplishmentReport } = useOutletContext()
+  const { adminOrganizations = [], adviserReports = [], captureUndo, rbacByOrganization = {}, reviewAccomplishmentReport } = useOutletContext()
   const { currentUser } = useAuth()
   const { showToast } = useToast()
   const [selected, setSelected] = useState(null)
@@ -209,6 +210,7 @@ export default function AdviserReportsPage() {
         )}
       </section>
       <AdviserReviewDialog
+        canDecide={selected ? Boolean(getAdviserPermissions(currentUser, selected.organizationId, rbacByOrganization).can.reviewDocuments) : false}
         initialDecision={initialDecision}
         item={selected}
         key={selected?.id ?? 'closed'}

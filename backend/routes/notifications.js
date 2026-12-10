@@ -9,10 +9,33 @@ const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const { requireAuth, requireAdmin } = require('../auth');
 
+const dismissedNotificationKeys = new Map();
+
+function buildNotificationSyncKey(type, title) {
+  return `${String(type || '').toUpperCase()}::${String(title || '').trim().toLowerCase()}`;
+}
+
+function recordDismissedNotification(userId, type, title) {
+  const uid = resolvePositiveInt(userId);
+  if (!uid || !title) return;
+  let set = dismissedNotificationKeys.get(uid);
+  if (!set) {
+    set = new Set();
+    dismissedNotificationKeys.set(uid, set);
+  }
+  set.add(buildNotificationSyncKey(type, title));
+}
+
+function isNotificationDismissed(userId, type, title) {
+  const set = dismissedNotificationKeys.get(resolvePositiveInt(userId));
+  return Boolean(set && set.has(buildNotificationSyncKey(type, title)));
+}
+
 /**
  * Automatically ensures that active published announcements and events applicable
  * to the user (by scope, college, or organization membership/advisement) are
- * synchronized into the user's notifications.
+ * synchronized into the user's notifications without duplicating or re-creating
+ * dismissed items.
  */
 async function syncUserNotifications(userId) {
   const uid = resolvePositiveInt(userId);
@@ -53,11 +76,13 @@ async function syncUserNotifications(userId) {
     const annRes = await db.query(annQuery, annParams);
     for (const a of annRes.rows) {
       const title = `New Announcement: ${a.title}`;
-      const preview = a.content.length > 120 ? `${a.content.slice(0, 120)}...` : a.content;
+      if (isNotificationDismissed(uid, 'ANNOUNCEMENT', title)) continue;
+      const contentStr = String(a.content || '');
+      const preview = contentStr.length > 120 ? `${contentStr.slice(0, 120)}...` : contentStr;
       const message = `${a.org_name}: "${preview}"`;
       const notifExists = await db.query(
-        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) AND message = $4 LIMIT 1',
-        [uid, 'ANNOUNCEMENT', title, message]
+        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) LIMIT 1',
+        [uid, 'ANNOUNCEMENT', title]
       );
       if (notifExists.rows.length === 0) {
         await db.query(
@@ -68,12 +93,12 @@ async function syncUserNotifications(userId) {
       }
     }
 
-    // 2. Events sync (approved & published events)
+    // 2. Events sync (strictly PUBLISHED events — never announce un-published APPROVED proposals)
     let evQuery = `
-      SELECT e.id, e.title, e.start_date, o.name AS org_name
+      SELECT e.id, e.title, e.start_date, e.approved_at, e.updated_at, e.created_at, o.name AS org_name
         FROM events e
         JOIN organizations o ON o.id = e.organization_id
-       WHERE e.status IN ('PUBLISHED', 'APPROVED')
+       WHERE e.status = 'PUBLISHED'
     `;
     const evParams = [];
     if (isAdviserOnly) {
@@ -86,19 +111,21 @@ async function syncUserNotifications(userId) {
     const evRes = await db.query(evQuery, evParams);
     for (const ev of evRes.rows) {
       const title = `New Event: ${ev.title}`;
+      if (isNotificationDismissed(uid, 'EVENT', title)) continue;
       const startDate = ev.start_date
         ? new Date(ev.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
         : 'Upcoming';
       const message = `${ev.org_name} published a new event: "${ev.title}" on ${startDate}. Registration is now open!`;
       const notifExists = await db.query(
-        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) AND message = $4 LIMIT 1',
-        [uid, 'EVENT', title, message]
+        'SELECT id FROM notifications WHERE user_id = $1 AND type = $2 AND LOWER(title) = LOWER($3) LIMIT 1',
+        [uid, 'EVENT', title]
       );
       if (notifExists.rows.length === 0) {
+        const publishedAt = ev.approved_at || ev.updated_at || ev.created_at || new Date().toISOString();
         await db.query(
           `INSERT INTO notifications (user_id, type, title, message, created_at)
-           VALUES ($1, 'EVENT', $2, $3, now())`,
-          [uid, title, message]
+           VALUES ($1, 'EVENT', $2, $3, COALESCE($4, now()))`,
+          [uid, title, message, publishedAt]
         );
       }
     }
@@ -107,12 +134,14 @@ async function syncUserNotifications(userId) {
   }
 }
 
-// GET /api/notifications — List notifications (Admin sees all or filtered; users see only their own)
+// GET /api/notifications — List notifications (defaults to signed-in user; Admin/Coordinator may pass ?user_id= or ?all=true)
 router.get('/', requireAuth, async (req, res) => {
   try {
-    const { user_id, unread } = req.query;
+    const { user_id, unread, all } = req.query;
     const requestedUserId = resolvePositiveInt(user_id);
-    const effectiveUserId = req.actor.isAdminOrCoordinator ? requestedUserId : req.actor.id;
+    const effectiveUserId = req.actor.isAdminOrCoordinator
+      ? (all === 'true' && !requestedUserId ? null : (requestedUserId || req.actor.id))
+      : req.actor.id;
 
     if (effectiveUserId) {
       await syncUserNotifications(effectiveUserId);
@@ -302,7 +331,9 @@ router.delete('/:id', requireAuth, async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Notification not found' });
     }
-    res.json({ message: 'Notification deleted', notification: result.rows[0] });
+    const deleted = result.rows[0];
+    recordDismissedNotification(deleted.user_id, deleted.type, deleted.title);
+    res.json({ message: 'Notification deleted', deleted: true, notification: deleted });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });

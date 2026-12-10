@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import Breadcrumb from '../components/ui/Breadcrumb.jsx'
 import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Modal from '../components/ui/Modal.jsx'
-import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import ProfileCover from '../components/layout/ProfileCover.jsx'
 import { useToast } from '../components/ui/useToast.js'
 import Icon from '../components/ui/Icon.jsx'
@@ -14,26 +13,31 @@ import { usePortalData } from '../context/usePortalData.js'
 import { useAuth } from '../context/useAuth.js'
 import { getOrganizationEvents, studentOrganizations } from '../data/studentEvents.js'
 import {
-  OFFICER_HIERARCHY,
+  OFFICER_ROLES_ONLY,
   ORGANIZATION_COMMITTEES,
-  YEAR_LEVEL_OPTIONS,
-  applyNumericStudentIdPaste,
   getHierarchyEntry,
   readFileAsDataUrl,
-  sanitizeNumericStudentId,
 } from '../data/officerHierarchy.js'
+import {
+  checkStudentPrivateEligibility,
+  getMembershipTypeMeta,
+  getPrivateAccessModeMeta,
+} from '../data/organizationTypes.js'
 import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
+import { getUserInitials } from '../data/displayName.js'
 
 const statusLabels = {
   NOT_MEMBER: 'NOT ENROLLED',
   PENDING: 'PENDING REVIEW',
-  ACTIVE: 'ACTIVE OFFICER',
+  ACTIVE_MEMBER: 'ACTIVE MEMBER',
+  ACTIVE_OFFICER: 'ACTIVE OFFICER',
   REJECTED: 'APPLICATION REJECTED',
   SUSPENDED: 'SUSPENDED',
   INACTIVE: 'INACTIVE',
 }
 
-function MembershipBadge({ status }) {
+function MembershipBadge({ status, isOfficer = false }) {
+  const displayKey = status === 'ACTIVE' ? (isOfficer ? 'ACTIVE_OFFICER' : 'ACTIVE_MEMBER') : status
   const tone = status === 'ACTIVE' ? 'success'
     : status === 'PENDING' ? 'warning'
       : status === 'REJECTED' || status === 'SUSPENDED' ? 'danger'
@@ -41,19 +45,13 @@ function MembershipBadge({ status }) {
 
   return (
     <Badge className={`membership-status membership-status-${status.toLowerCase()}`} tone={tone}>
-      {statusLabels[status] ?? status}
+      {statusLabels[displayKey] ?? displayKey}
     </Badge>
   )
 }
 
 function getInitials(name = '') {
-  return name
-    .split(/[ ,]+/)
-    .map((part) => part[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase() || 'O'
+  return getUserInitials(name, 'O')
 }
 
 function parseEventDate(dateStr = '') {
@@ -82,7 +80,8 @@ export default function StudentOrganizationDetailsPage() {
   const eventsBasePath = isStudentPortal ? '/student/events' : '/events'
   const outletCtx = useOutletContext() || {}
   const portalData = usePortalData()
-  const { currentUser } = useAuth()
+  const { currentUser, setActiveRole } = useAuth()
+  const navigate = useNavigate()
   const { showToast } = useToast()
 
   const adminOrganizations = outletCtx.adminOrganizations || portalData?.adminOrganizations || []
@@ -90,25 +89,24 @@ export default function StudentOrganizationDetailsPage() {
   const officerEvents = outletCtx.officerEvents || portalData?.officerEvents || []
   const officerAnnouncements = outletCtx.officerAnnouncements || portalData?.officerAnnouncements || []
   const adviserDocuments = outletCtx.adviserDocuments || portalData?.adviserDocuments || []
-  const academicPrograms = outletCtx.academicPrograms || portalData?.academicPrograms || []
   const getMembershipForOrganization = outletCtx.getMembershipForOrganization || portalData?.getMembershipForOrganization
+  const getLatestApplicationForOrganization =
+    outletCtx.getLatestApplicationForOrganization || portalData?.getLatestApplicationForOrganization
   const submitMembershipApplication = outletCtx.submitMembershipApplication || portalData?.submitMembershipApplication
+  const cancelMembershipApplication = outletCtx.cancelMembershipApplication || portalData?.cancelMembershipApplication
 
   const [activeTab, setActiveTab] = useState('overview')
   const [applicationOpen, setApplicationOpen] = useState(false)
   const [desiredRole, setDesiredRole] = useState('OTHER_OFFICER')
   const [desiredCommittee, setDesiredCommittee] = useState('Programs & Events Committee')
-  const [applicantForm, setApplicantForm] = useState({
-    firstName: currentUser?.firstName || '',
-    lastName: currentUser?.lastName || '',
-    email: currentUser?.email || '',
-    studentNumber: sanitizeNumericStudentId(currentUser?.studentNumber || ''),
-    yearLevel: currentUser?.yearLevel || '1st Year',
-    program: currentUser?.program || '',
+  const [applicationMessage, setApplicationMessage] = useState('')
+  const [accessCodeInput, setAccessCodeInput] = useState('')
+  const [corUpload, setCorUpload] = useState({
     corFileName: currentUser?.corFileName || '',
     corFileData: null,
   })
   const [submitting, setSubmitting] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
   const [selectedDoc, setSelectedDoc] = useState(null)
 
   const managedOrganization = adminOrganizations.find((item) => String(item.id) === String(id))
@@ -117,7 +115,9 @@ export default function StudentOrganizationDetailsPage() {
     ? managedOrganization.status === 'ACTIVE' ? managedOrganization : null
     : studentOrganizations.find((item) => String(item.id) === String(id))
   const membership = getMembershipForOrganization ? getMembershipForOrganization(id) : null
-  const status = membership?.status ?? 'NOT_MEMBER'
+  const latestApp = getLatestApplicationForOrganization ? getLatestApplicationForOrganization(id) : null
+  const isOfficerInOrg = Boolean(membership?.status === 'ACTIVE' && (membership?.isOfficer || (membership?.rawPosition && membership.rawPosition !== 'MEMBER')))
+  const status = membership?.status ?? (latestApp?.status === 'REJECTED' ? 'REJECTED' : 'NOT_MEMBER')
 
   if (!organization && portalData?.loading) {
     return (
@@ -173,7 +173,24 @@ export default function StudentOrganizationDetailsPage() {
   const publishedAnnouncements = orgAnnouncementsList.filter((announcement) => (
     !announcement.status || announcement.status === 'PUBLISHED'
   ))
-  const canApply = status === 'NOT_MEMBER' || status === 'REJECTED' || status === 'INACTIVE'
+  const orgMembershipType = String(organization.membershipType || 'WIDE').toUpperCase()
+  const orgTypeMeta = getMembershipTypeMeta(orgMembershipType)
+  const privateModeMeta = getPrivateAccessModeMeta(organization.privateAccessMode)
+  const privateEligibility = orgMembershipType === 'PRIVATE' && organization.privateAccessMode === 'ELIGIBLE_ONLY'
+    ? checkStudentPrivateEligibility(currentUser, organization)
+    : { eligible: true, reason: '' }
+
+  const isStudentAccount = Boolean(
+    currentUser && (currentUser.role === 'STUDENT' || currentUser.role === 'OFFICER' || currentUser.studentRecordId)
+  )
+  const isOfficerOnlyOrg = orgMembershipType === 'OFFICER_ONLY'
+  const isPrivateInviteOnly = orgMembershipType === 'PRIVATE' && organization.privateAccessMode === 'INVITE_ONLY'
+  const isPrivateIneligible = orgMembershipType === 'PRIVATE' && organization.privateAccessMode === 'ELIGIBLE_ONLY' && !privateEligibility.eligible
+  const alreadyRegularMemberCanApplyOfficer = isOfficerOnlyOrg && status === 'ACTIVE' && !isOfficerInOrg
+  const canApply =
+    (status === 'NOT_MEMBER' || status === 'REJECTED' || status === 'INACTIVE' || alreadyRegularMemberCanApplyOfficer) &&
+    !isPrivateInviteOnly &&
+    !isPrivateIneligible
   const activeMembersCount = organization.activeMembers ?? organization.memberCount ?? 0
 
   const existingPresident = (organization.officers ?? []).find(
@@ -191,53 +208,69 @@ export default function StudentOrganizationDetailsPage() {
     }
     try {
       const dataUrl = await readFileAsDataUrl(file)
-      setApplicantForm((prev) => ({
-        ...prev,
+      setCorUpload({
         corFileName: file.name,
         corFileData: dataUrl,
-      }))
+      })
     } catch {
       showToast('Unable to read selected COR file.', 'error')
     }
   }
 
+  async function handleWithdrawApplication() {
+    if (!membership?.applicationId || !cancelMembershipApplication) return
+    setCancelling(true)
+    const res = await cancelMembershipApplication(membership.applicationId)
+    setCancelling(false)
+    if (res?.ok) {
+      showToast('Your pending application was withdrawn.', 'info')
+    } else {
+      showToast(res?.error || 'Unable to withdraw application.', 'error')
+    }
+  }
+
   async function confirmApplication(event) {
     event.preventDefault()
-    if (desiredRole === 'PRESIDENT' && existingPresident) {
+    if (!currentUser) {
+      showToast('Please sign in with your verified student account before applying.', 'error')
+      return
+    }
+    if (isOfficerOnlyOrg && desiredRole === 'PRESIDENT' && existingPresident) {
       showToast(`${organization.name} already has an active President (${existingPresident.name}).`, 'error')
       return
     }
-    const cleanId = sanitizeNumericStudentId(applicantForm.studentNumber)
-    if (!currentUser && (!cleanId || !/^\d+$/.test(cleanId))) {
-      showToast('Please enter a valid numeric Student ID (digits only).', 'error')
-      return
-    }
-    if (!currentUser && !applicantForm.program) {
-      showToast('Please select your Course / Program.', 'error')
-      return
-    }
-    if (!applicantForm.corFileName && !currentUser?.corFileName) {
-      showToast('Please upload your COR.', 'error')
+    if (orgMembershipType === 'PRIVATE' && organization.privateAccessMode === 'ACCESS_CODE' && !accessCodeInput.trim()) {
+      showToast('Enter the organization access code to apply.', 'error')
       return
     }
 
     setSubmitting(true)
-    const roleLabel = `${getHierarchyEntry(desiredRole).title} (${desiredCommittee})`
     const result = await submitMembershipApplication(organization, {
-      desiredRole: roleLabel,
-      firstName: applicantForm.firstName,
-      lastName: applicantForm.lastName,
-      email: applicantForm.email,
-      studentNumber: cleanId,
-      yearLevel: applicantForm.yearLevel,
-      program: applicantForm.program,
-      corFileName: applicantForm.corFileName || currentUser?.corFileName,
-      corFileData: applicantForm.corFileData,
+      applicationType: isOfficerOnlyOrg ? 'OFFICER' : 'MEMBER',
+      desiredPosition: isOfficerOnlyOrg ? desiredRole : 'MEMBER',
+      desiredCommittee: isOfficerOnlyOrg ? desiredCommittee : null,
+      accessCode: orgMembershipType === 'PRIVATE' && organization.privateAccessMode === 'ACCESS_CODE'
+        ? accessCodeInput.trim()
+        : undefined,
+      message: applicationMessage.trim() || (
+        isOfficerOnlyOrg
+          ? `Applied for ${getHierarchyEntry(desiredRole).title} via UNIDOS Directory.`
+          : 'Applied as Regular Member via UNIDOS Directory.'
+      ),
+      corFileName: corUpload.corFileName || currentUser?.corFileName || null,
+      corFileData: corUpload.corFileData || null,
     })
     setSubmitting(false)
     if (result?.ok) {
       setApplicationOpen(false)
-      showToast('Officer onboarding application submitted successfully.', 'success')
+      setApplicationMessage('')
+      setAccessCodeInput('')
+      showToast(
+        isOfficerOnlyOrg
+          ? 'Officer position application submitted for review.'
+          : 'Regular membership application submitted for review.',
+        'success'
+      )
     } else {
       showToast(result?.error || 'Unable to submit application.', 'error')
     }
@@ -252,12 +285,32 @@ export default function StudentOrganizationDetailsPage() {
     { key: 'documents', label: 'Documents', count: orgDocuments.length, active: activeTab === 'documents', onClick: () => setActiveTab('documents') },
   ]
 
+  const applyButtonLabel = isOfficerOnlyOrg
+    ? (status === 'REJECTED' ? 'Reapply for Officer Position' : 'Apply for Officer Position')
+    : orgMembershipType === 'PRIVATE' && organization.privateAccessMode === 'ACCESS_CODE'
+      ? 'Apply with Access Code'
+      : (status === 'REJECTED' ? 'Reapply as Member' : 'Apply as Member')
+
   const actionControls = (
     <div className="student-org-actions">
       {status === 'ACTIVE' && (
         <span className="student-member-badge-active">
-          <Icon name="check" size={14} /> Active Officer
+          <Icon name="check" size={14} />{' '}
+          {isOfficerInOrg ? `Active Officer (${membership?.position || 'Officer'})` : 'Active Regular Member'}
         </span>
+      )}
+      {isOfficerInOrg && (
+        <Button
+          onClick={() => {
+            setActiveRole('OFFICER', organization.id)
+            navigate('/officer/dashboard')
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Open Officer Portal <Icon name="arrow-right" size={13} />
+        </Button>
       )}
       {status === 'PENDING' && (
         <span className="student-member-badge-pending">
@@ -267,13 +320,24 @@ export default function StudentOrganizationDetailsPage() {
       {status === 'SUSPENDED' && (
         <Badge tone="danger">Suspended</Badge>
       )}
-      {canApply && (
+      {!currentUser && !isPrivateInviteOnly && (
+        <Link className="button button-primary" to="/login">
+          Sign In to Apply
+        </Link>
+      )}
+      {currentUser && isStudentAccount && canApply && (
         <Button
           className="button button-primary"
           onClick={() => setApplicationOpen(true)}
         >
-          <Icon name="plus" size={14} /> {status === 'REJECTED' ? 'Apply Again' : 'Apply as Officer'}
+          <Icon name="plus" size={14} /> {applyButtonLabel}
         </Button>
+      )}
+      {isPrivateInviteOnly && status !== 'ACTIVE' && (
+        <Badge tone="warning">Private · Invite-Only</Badge>
+      )}
+      {isPrivateIneligible && currentUser && status !== 'ACTIVE' && (
+        <Badge tone="warning">Eligibility Restricted</Badge>
       )}
     </div>
   )
@@ -294,7 +358,8 @@ export default function StudentOrganizationDetailsPage() {
         avatarText={organization.acronym}
         badges={(
           <>
-            {status !== 'NOT_MEMBER' && <MembershipBadge status={status} />}
+            {status !== 'NOT_MEMBER' && <MembershipBadge isOfficer={isOfficerInOrg} status={status} />}
+            <Badge tone={orgTypeMeta.tone}>{orgTypeMeta.label}</Badge>
             <Badge tone="crimson">{organization.category}</Badge>
           </>
         )}
@@ -304,7 +369,7 @@ export default function StudentOrganizationDetailsPage() {
         showCover={false}
         subtitle={
           <>
-            {activeMembersCount} active officers <i aria-hidden="true">·</i> Faculty Adviser: <strong>{organization.adviser}</strong>
+            {activeMembersCount} active members ({visibleOfficers.length} officers) <i aria-hidden="true">·</i> Faculty Adviser: <strong>{organization.adviser}</strong>
           </>
         }
         tabs={tabs}
@@ -325,8 +390,15 @@ export default function StudentOrganizationDetailsPage() {
                 <div>Category: <strong>{organization.category}</strong></div>
               </li>
               <li>
+                <span aria-hidden="true"><Icon name="shield" /></span>
+                <div>
+                  Organization Type: <strong>{orgTypeMeta.label}</strong>
+                  {orgMembershipType === 'PRIVATE' && ` (${privateModeMeta.shortLabel})`}
+                </div>
+              </li>
+              <li>
                 <span aria-hidden="true"><Icon name="members" /></span>
-                <div>Active Officers: <strong>{activeMembersCount}</strong></div>
+                <div>Active Members: <strong>{activeMembersCount}</strong> ({visibleOfficers.length} officers)</div>
               </li>
               <li>
                 <span aria-hidden="true"><Icon name="adviser" /></span>
@@ -442,10 +514,50 @@ export default function StudentOrganizationDetailsPage() {
               <div className="student-membership-callout-icon" aria-hidden="true">
                 <Icon name="clock" size={20} />
               </div>
-              <div className="student-membership-callout-copy">
-                <strong>Officer Application Pending Review</strong>
-                <p>Your officer onboarding request and COR have been submitted for review by the organization leadership and adviser.</p>
+              <div className="student-membership-callout-copy" style={{ flex: 1 }}>
+                <strong>
+                  {membership?.applicationType === 'OFFICER'
+                    ? `Officer Position Application Pending (${membership?.position || 'Officer'})`
+                    : 'Regular Membership Application Pending Review'}
+                </strong>
+                <p>Your application has been submitted and is awaiting review by authorized officers or the faculty adviser.</p>
               </div>
+              {membership?.applicationId && (
+                <Button disabled={cancelling} onClick={handleWithdrawApplication} size="sm" variant="secondary">
+                  {cancelling ? 'Withdrawing…' : 'Withdraw'}
+                </Button>
+              )}
+            </div>
+          )}
+
+          {status === 'REJECTED' && latestApp && (
+            <div className="status-callout status-callout--danger" style={{ marginBottom: '16px' }}>
+              <strong>Previous Application Not Approved</strong>
+              <p style={{ margin: '4px 0 0' }}>
+                {latestApp.reviewRemarks
+                  ? `Reviewer remarks: ${latestApp.reviewRemarks}`
+                  : 'Your previous application was not approved by organization leadership.'}
+              </p>
+            </div>
+          )}
+
+          {orgMembershipType === 'PRIVATE' && status !== 'ACTIVE' && (
+            <div className="status-callout status-callout--warning" style={{ marginBottom: '16px' }}>
+              <strong>Private Organization — {privateModeMeta.label}</strong>
+              <p style={{ margin: '4px 0 0' }}>
+                {isPrivateIneligible
+                  ? privateEligibility.reason
+                  : organization.privateAccessNotes || privateModeMeta.description}
+              </p>
+            </div>
+          )}
+
+          {isOfficerOnlyOrg && status !== 'ACTIVE' && (
+            <div className="status-callout status-callout--info" style={{ marginBottom: '16px' }}>
+              <strong>Officer-Accepting-Only Organization</strong>
+              <p style={{ margin: '4px 0 0' }}>
+                {orgTypeMeta.studentGuidance}
+              </p>
             </div>
           )}
 
@@ -466,7 +578,13 @@ export default function StudentOrganizationDetailsPage() {
                       <article className="student-announcement-card" key={announcement.id ?? announcement.title ?? index}>
                         <div className="student-announcement-header">
                           <div className="student-announcement-meta">
-                            <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || organization.name).slice(0, 5)}</span>
+                            <span aria-hidden="true" className="fb-mini-avatar">
+                              {organization.logo ? (
+                                <img alt="" className="fb-mini-avatar-img" src={organization.logo} />
+                              ) : (
+                                (organization.acronym || organization.name).slice(0, 4)
+                              )}
+                            </span>
                             <div>
                               <strong>{organization.name}</strong>
                               <time>{announcement.date || announcement.datePosted}</time>
@@ -589,7 +707,13 @@ export default function StudentOrganizationDetailsPage() {
                     <article className="student-announcement-card" key={announcement.id ?? announcement.title ?? index}>
                       <div className="student-announcement-header">
                         <div className="student-announcement-meta">
-                          <span aria-hidden="true" className="fb-mini-avatar">{(organization.acronym || organization.name).slice(0, 3)}</span>
+                          <span aria-hidden="true" className="fb-mini-avatar">
+                            {organization.logo ? (
+                              <img alt="" className="fb-mini-avatar-img" src={organization.logo} />
+                            ) : (
+                              (organization.acronym || organization.name).slice(0, 4)
+                            )}
+                          </span>
                           <div>
                             <strong>{organization.name}</strong>
                             <time>{announcement.date || announcement.datePosted}</time>
@@ -706,141 +830,116 @@ export default function StudentOrganizationDetailsPage() {
         onClose={() => setApplicationOpen(false)}
         open={applicationOpen}
         size="md"
-        title={`Apply as Officer — ${organization.name}`}
+        title={
+          isOfficerOnlyOrg
+            ? `Apply for Officer Position — ${organization.name}`
+            : `Apply as Regular Member — ${organization.name}`
+        }
       >
         <form className="modal-form-stack" onSubmit={confirmApplication}>
           <p className="modal-lead-copy">
-            Select your desired officer position &amp; assigned committee in <strong>{organization.name}</strong>, and attach your COR.
+            {isOfficerOnlyOrg ? (
+              <>
+                <strong>{organization.name}</strong> is an <b>Officer-Accepting-Only Organization</b>. Select your target officer hierarchy position (Ranks 1–7) for leadership review.
+              </>
+            ) : (
+              <>
+                Apply to join <strong>{organization.name}</strong> as a <b>Regular Member</b>. Applications require review and approval by the President, Vice President, or an authorized reviewer. Approved applicants join as regular members (not officers).
+              </>
+            )}
           </p>
 
-          {!currentUser && (
+          {orgMembershipType === 'PRIVATE' && organization.privateAccessMode === 'ACCESS_CODE' && (
+            <label className="modal-field-compact">
+              <span>Organization Access Code <span aria-hidden="true" className="required-asterisk">*</span></span>
+              <input
+                className="input"
+                onChange={(e) => setAccessCodeInput(e.target.value)}
+                placeholder="Enter the private access code provided by the organization"
+                required
+                type="text"
+                value={accessCodeInput}
+              />
+            </label>
+          )}
+
+          {isOfficerOnlyOrg && (
             <div className="modal-form-grid">
               <label className="modal-field-compact">
-                <span>First Name <span aria-hidden="true" className="required-asterisk">*</span></span>
-                <input
-                  className="input"
-                  onChange={(e) => setApplicantForm((p) => ({ ...p, firstName: e.target.value }))}
-                  required
-                  type="text"
-                  value={applicantForm.firstName}
-                />
-              </label>
-              <label className="modal-field-compact">
-                <span>Last Name <span aria-hidden="true" className="required-asterisk">*</span></span>
-                <input
-                  className="input"
-                  onChange={(e) => setApplicantForm((p) => ({ ...p, lastName: e.target.value }))}
-                  required
-                  type="text"
-                  value={applicantForm.lastName}
-                />
-              </label>
-              <label className="modal-field-compact">
-                <span>Student ID (Numbers Only) <span aria-hidden="true" className="required-asterisk">*</span></span>
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  onChange={(e) => setApplicantForm((p) => ({ ...p, studentNumber: sanitizeNumericStudentId(e.target.value) }))}
-                  onPaste={(e) => setApplicantForm((p) => ({ ...p, studentNumber: applyNumericStudentIdPaste(e, p.studentNumber) }))}
-                  pattern="[0-9]*"
-                  placeholder="e.g. 202401482"
-                  required
-                  type="text"
-                  value={applicantForm.studentNumber}
-                />
-              </label>
-              <label className="modal-field-compact">
-                <span>WMSU Email <span aria-hidden="true" className="required-asterisk">*</span></span>
-                <input
-                  className="input"
-                  onChange={(e) => setApplicantForm((p) => ({ ...p, email: e.target.value }))}
-                  placeholder="name@wmsu.edu.ph"
-                  required
-                  type="email"
-                  value={applicantForm.email}
-                />
-              </label>
-              <label className="modal-field-compact">
-                <span>Year Level <span aria-hidden="true" className="required-asterisk">*</span></span>
+                <span>Desired Officer Position (Ranks 1–7) <span aria-hidden="true" className="required-asterisk">*</span></span>
                 <select
                   className="input"
-                  onChange={(e) => setApplicantForm((p) => ({ ...p, yearLevel: e.target.value }))}
-                  value={applicantForm.yearLevel}
+                  onChange={(e) => {
+                    const code = e.target.value
+                    setDesiredRole(code)
+                    setDesiredCommittee(getHierarchyEntry(code).defaultCommittee)
+                  }}
+                  value={desiredRole}
                 >
-                  {YEAR_LEVEL_OPTIONS.map((yr) => <option key={yr} value={yr}>{yr}</option>)}
+                  {OFFICER_ROLES_ONLY.map((entry) => (
+                    <option
+                      disabled={entry.code === 'PRESIDENT' && Boolean(existingPresident)}
+                      key={entry.code}
+                      value={entry.code}
+                    >
+                      Rank {entry.rank}: {entry.title} {entry.code === 'PRESIDENT' && existingPresident ? `(Occupied: ${existingPresident.name})` : ''}
+                    </option>
+                  ))}
                 </select>
               </label>
-              <div className="modal-field-compact">
-                <span>Course / Program <span aria-hidden="true" className="required-asterisk">*</span></span>
-                <SearchableSelect
-                  fallbackToPrograms
-                  onChange={(val) => setApplicantForm((p) => ({ ...p, program: val }))}
-                  options={academicPrograms}
-                  placeholder="Search course / program…"
-                  required
-                  value={applicantForm.program}
-                />
-              </div>
+              <label className="modal-field-compact">
+                <span>Preferred Committee <span aria-hidden="true" className="required-asterisk">*</span></span>
+                <select
+                  className="input"
+                  onChange={(e) => setDesiredCommittee(e.target.value)}
+                  value={desiredCommittee}
+                >
+                  {ORGANIZATION_COMMITTEES.map((comm) => (
+                    <option key={comm} value={comm}>{comm}</option>
+                  ))}
+                </select>
+              </label>
             </div>
           )}
 
-          <div className="modal-form-grid">
-            <label className="modal-field-compact">
-              <span>Desired Officer Role <span aria-hidden="true" className="required-asterisk">*</span></span>
-              <select
-                className="input"
-                onChange={(e) => {
-                  const code = e.target.value
-                  setDesiredRole(code)
-                  setDesiredCommittee(getHierarchyEntry(code).defaultCommittee)
-                }}
-                value={desiredRole}
-              >
-                {OFFICER_HIERARCHY.map((entry) => (
-                  <option
-                    disabled={entry.code === 'PRESIDENT' && Boolean(existingPresident)}
-                    key={entry.code}
-                    value={entry.code}
-                  >
-                    {entry.title} {entry.code === 'PRESIDENT' && existingPresident ? `(Occupied: ${existingPresident.name})` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="modal-field-compact">
-              <span>Assigned Committee <span aria-hidden="true" className="required-asterisk">*</span></span>
-              <select
-                className="input"
-                onChange={(e) => setDesiredCommittee(e.target.value)}
-                value={desiredCommittee}
-              >
-                {ORGANIZATION_COMMITTEES.map((comm) => (
-                  <option key={comm} value={comm}>{comm}</option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <label className="modal-field-compact">
+            <span>Statement of Interest / Message (Optional)</span>
+            <textarea
+              className="input"
+              onChange={(e) => setApplicationMessage(e.target.value)}
+              placeholder={
+                isOfficerOnlyOrg
+                  ? 'Briefly share your qualifications and interest in this officer position...'
+                  : 'Briefly share why you would like to join this organization as a member...'
+              }
+              rows={3}
+              value={applicationMessage}
+            />
+          </label>
 
           <label className="modal-field-compact">
-            <span>COR <span aria-hidden="true" className="required-asterisk">*</span></span>
+            <span>Updated COR Attachment (Optional if already verified on profile)</span>
             <input
               accept=".pdf,.jpg,.jpeg,.png"
               className="input"
               onChange={handleCorUpload}
-              required={!applicantForm.corFileName && !currentUser?.corFileName}
               type="file"
             />
-            {(applicantForm.corFileName || currentUser?.corFileName) && (
+            {(corUpload.corFileName || currentUser?.corFileName) && (
               <small className="file-upload-selected">
-                Attached COR: <strong>{applicantForm.corFileName || currentUser?.corFileName}</strong>
+                COR on file: <strong>{corUpload.corFileName || currentUser?.corFileName}</strong>
               </small>
             )}
           </label>
 
           <div className="organization-application-actions">
             <Button onClick={() => setApplicationOpen(false)} type="button" variant="secondary">Cancel</Button>
-            <Button disabled={submitting || (desiredRole === 'PRESIDENT' && Boolean(existingPresident))} type="submit">
-              {submitting ? 'Submitting…' : 'Submit Officer Application'}
+            <Button disabled={submitting || (isOfficerOnlyOrg && desiredRole === 'PRESIDENT' && Boolean(existingPresident))} type="submit">
+              {submitting
+                ? 'Submitting…'
+                : isOfficerOnlyOrg
+                  ? 'Submit Officer Application'
+                  : 'Submit Membership Application'}
             </Button>
           </div>
         </form>

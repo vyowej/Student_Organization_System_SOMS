@@ -118,18 +118,20 @@ export default function OfficerReportsPage() {
     if (ev) {
       const parsedDate = ev.startDate || ev.startDatetime || ev.date || ''
       const dateObj = parsedDate ? new Date(parsedDate) : null
-      const safeDateStr = dateObj && !Number.isNaN(dateObj.getTime()) ? dateObj.toISOString().slice(0, 10) : prev.eventDate
-      setReportForm((prev) => ({
-        ...prev,
-        selectedEventId: eventId,
-        title: `${ev.title} — Accomplishment Report`,
-        eventDate: safeDateStr,
-        attendance: ev.attendedCount || ev.attendance || ev.registeredCount || prev.attendance || '',
-        objectives: prev.objectives || ev.description || '',
-        venue: ev.venue || ev.location || '',
-        time: ev.time || '',
-        registeredCount: ev.registeredCount || ev.capacity || null,
-      }))
+      setReportForm((prev) => {
+        const safeDateStr = dateObj && !Number.isNaN(dateObj.getTime()) ? dateObj.toISOString().slice(0, 10) : prev.eventDate
+        return {
+          ...prev,
+          selectedEventId: eventId,
+          title: `${ev.title} — Accomplishment Report`,
+          eventDate: safeDateStr,
+          attendance: ev.attendedCount || ev.attendance || ev.registeredCount || prev.attendance || '',
+          objectives: prev.objectives || ev.description || '',
+          venue: ev.venue || ev.location || '',
+          time: ev.time || '',
+          registeredCount: ev.registeredCount || ev.capacity || null,
+        }
+      })
     }
   }
 

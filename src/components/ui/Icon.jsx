@@ -314,6 +314,22 @@ const iconDefinitions = {
       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
     </>
   ),
+  archive: (
+    <>
+      <polyline points="21 8 21 21 3 21 3 8" />
+      <rect height="5" width="22" x="1" y="3" />
+      <line x1="10" x2="14" y1="12" y2="12" />
+    </>
+  ),
+  slash: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="4.93" x2="19.07" y1="4.93" y2="19.07" />
+    </>
+  ),
+  'chevron-left': (
+    <polyline points="15 18 9 12 15 6" />
+  ),
 }
 
 // Common aliases mapping to base names

@@ -35,6 +35,10 @@ function mapUserRow(row) {
   const activeMemberships = memberships.filter(
     (m) => !m.status || m.status === 'ACTIVE'
   )
+  const activeOfficerMemberships = activeMemberships.filter((m) => {
+    const pos = String(m.rawPosition || m.position || '').trim().toUpperCase()
+    return pos && pos !== 'MEMBER'
+  })
   const rawRoles = Array.isArray(row.roles)
     ? row.roles
     : [rawPrimaryRole]
@@ -50,18 +54,17 @@ function mapUserRow(row) {
     roles.add('ADMIN')
   } else if (rawPrimaryRole === 'ADVISER') {
     roles.add('ADVISER')
-  } else if (rawPrimaryRole === 'OFFICER') {
+  } else if (rawPrimaryRole === 'OFFICER' || activeOfficerMemberships.length > 0) {
     roles.add('OFFICER')
+    roles.add('STUDENT')
   } else {
     roles.add('STUDENT')
   }
 
   const defaultOrgId =
     row.organizationId ||
-    activeMemberships[0]?.organization_id ||
-    activeMemberships[0]?.organizationId ||
-    memberships[0]?.organization_id ||
-    memberships[0]?.organizationId ||
+    activeOfficerMemberships[0]?.organization_id ||
+    activeOfficerMemberships[0]?.organizationId ||
     advisedOrganizations[0]?.organization_id ||
     advisedOrganizations[0]?.organizationId ||
     null
@@ -74,12 +77,14 @@ function mapUserRow(row) {
         ? 'OFFICER'
         : 'STUDENT'
 
-  const organizationRoles = Array.isArray(row.organizationRoles) && row.organizationRoles.length > 0
-    ? row.organizationRoles.map((r) => ({
-        ...r,
-        rawPosition: r.rawPosition || r.position,
-      }))
-    : activeMemberships.map((m) => ({
+  const organizationRoles = Array.isArray(row.organizationRoles)
+    ? row.organizationRoles
+        .filter((r) => String(r.rawPosition || r.position || '').trim().toUpperCase() !== 'MEMBER')
+        .map((r) => ({
+          ...r,
+          rawPosition: r.rawPosition || r.position,
+        }))
+    : activeOfficerMemberships.map((m) => ({
         id: m.id,
         organizationId: m.organization_id || m.organizationId,
         organizationName: m.organization_name || m.organizationName,
@@ -90,13 +95,12 @@ function mapUserRow(row) {
       }))
 
   const resolvedDbId = row.user_id ?? row.id ?? row.userId
+  const resolvedEmployeeNumber = row.employeeNumber || row.employee_number || ''
   const resolvedStudentNumber =
     row.studentId ||
     row.student_number ||
     row.studentNumber ||
-    row.employeeNumber ||
-    row.employee_number ||
-    (resolvedDbId ? `${resolvedDbId}` : '')
+    ''
 
   return {
     id: resolvedDbId,
@@ -109,8 +113,12 @@ function mapUserRow(row) {
     isGlobalAdmin,
     isCoordinator,
     corFileName: row.corFileName || row.cor_file_name || null,
+    hasCor: Boolean(row.hasCor || row.has_cor || row.corFileName || row.cor_file_name),
     studentId: resolvedStudentNumber,
     studentNumber: resolvedStudentNumber,
+    employeeNumber: resolvedEmployeeNumber,
+    title: row.title || row.adviserTitle || row.adviser_title || '',
+    adviserTitle: row.adviserTitle || row.adviser_title || row.title || '',
     firstName: row.firstName || row.first_name || '',
     middleName: row.middleName || row.middle_name || '',
     lastName: row.lastName || row.last_name || '',
@@ -129,6 +137,8 @@ function mapUserRow(row) {
     yearLevelNumber: row.yearLevelNumber || row.year_level || null,
     programId: row.programId || row.program_id || null,
     program: row.program || row.program_name || row.program_acronym || '',
+    programName: row.programName || row.program_name || '',
+    programAcronym: row.programAcronym || row.program_acronym || '',
     programCode: row.programCode || row.program_code || '',
     departmentId: row.departmentId || row.department_id || null,
     department: row.department || row.department_name || '',
@@ -136,9 +146,9 @@ function mapUserRow(row) {
     college: row.college || row.college_name || '',
     organizationId: defaultOrgId,
     organizationName: row.organizationName || null,
-    position: row.position || activeMemberships[0]?.position || null,
-    customTitle: row.customTitle || activeMemberships[0]?.customTitle || activeMemberships[0]?.custom_title || null,
-    committee: row.committee || activeMemberships[0]?.committee || null,
+    position: row.position || activeOfficerMemberships[0]?.position || null,
+    customTitle: row.customTitle || activeOfficerMemberships[0]?.customTitle || activeOfficerMemberships[0]?.custom_title || null,
+    committee: row.committee || activeOfficerMemberships[0]?.committee || null,
     organizationRoles,
     memberships,
     advisedOrganizations,
@@ -436,8 +446,38 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  const updateOwnProfile = useCallback(async (updates = {}) => {
+    const targetUserId = currentUser?.dbUserId || currentUser?.id
+    if (!targetUserId) {
+      return { ok: false, error: 'Sign in required to update your profile.' }
+    }
+    try {
+      const response = await fetch(`/api/users/${targetUserId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: payload.error || 'Unable to update your profile.' }
+      }
+      const mapped = mapUserRow(payload)
+      setCurrentUser((prev) => {
+        if (!prev) return mapped
+        return {
+          ...mapped,
+          role: mapped.roles.includes(prev.role) ? prev.role : mapped.role,
+          organizationId: prev.organizationId ?? mapped.organizationId,
+        }
+      })
+      return { ok: true, user: mapped }
+    } catch {
+      return { ok: false, error: 'Unable to reach the backend server. Please try again.' }
+    }
+  }, [currentUser?.dbUserId, currentUser?.id])
+
   const setActiveRole = useCallback((nextRole, organizationId) => {
-    if (!currentUser || nextRole === 'STUDENT') return false
+    if (!currentUser) return false
     const allowed = currentUser.roles || [currentUser.role]
     if (!currentUser.isGlobalAdmin && !allowed.includes(nextRole)) return false
     setCurrentUser((prev) => {
@@ -465,6 +505,7 @@ export function AuthProvider({ children }) {
     registerTeacher,
     registerOfficer: registerStudent,
     refreshCurrentUser,
+    updateOwnProfile,
     requestPasswordReset,
     sendPasswordResetOtp,
     verifyPasswordResetOtp,
@@ -480,6 +521,7 @@ export function AuthProvider({ children }) {
     checkEmailAvailability,
     registerTeacher,
     refreshCurrentUser,
+    updateOwnProfile,
     requestPasswordReset,
     sendPasswordResetOtp,
     verifyPasswordResetOtp,

@@ -4,6 +4,7 @@ import Icon from '../components/ui/Icon.jsx'
 import WmsuLogo from '../components/ui/WmsuLogo.jsx'
 import { EventCard, LeaderCard, OrganizationCard, Reveal } from '../components/public/LandingCards.jsx'
 import { usePortalData } from '../context/usePortalData.js'
+import { formatDisplayName, getUserInitials } from '../data/displayName.js'
 import { organizationCategories as defaultCategories } from '../data/studentEvents.js'
 
 const defaultNotifications = [
@@ -215,7 +216,8 @@ function LandingPage() {
         .filter((m) => m.position && m.rawPosition !== 'MEMBER')
         .slice(0, 6)
         .map((m, idx) => ({
-          name: m.name,
+          name: formatDisplayName(m) || m.name,
+          initials: getUserInitials(m, 'SL'),
           position: `${m.position}${m.committee ? ` · ${m.committee}` : ''}`,
           organization: m.organizationName,
           color: ['crimson', 'gold', 'emerald', 'blue'][idx % 4],
@@ -323,6 +325,18 @@ function LandingPage() {
     ),
     [showcaseOrganizations],
   )
+
+  const [isDesktopFooter, setIsDesktopFooter] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 641px)').matches : true,
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const mq = window.matchMedia('(min-width: 641px)')
+    const onChange = (event) => setIsDesktopFooter(event.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     const stage = heroArtRef.current
@@ -681,7 +695,7 @@ function LandingPage() {
         <p>Explore accredited organizations, register as a student or teacher, and collaborate across WMSU.</p>
         <div className="cta-actions">
           <Link className="button button-primary" to="/organizations">Explore Organization <Icon name="arrow-right" size={13} /></Link>
-          <Link className="button button-secondary" to="/register">Register as Student</Link>
+          <Link className="button button-secondary" to="/register">Register</Link>
           <Link className="button button-secondary" to="/register?role=teacher">Register as Teacher</Link>
         </div>
       </Reveal>
@@ -696,7 +710,7 @@ function LandingPage() {
             <p className="footer-university">Western Mindanao State University</p>
             <p>Unified governance platform for WMSU accredited organizations, officers, and faculty advisers.</p>
           </div>
-          <details className="footer-column" open>
+          <details className="footer-column" open={isDesktopFooter}>
             <summary>Quick Links</summary>
             <nav aria-label="Quick links">
               <Link to="/">Home</Link>
@@ -706,7 +720,7 @@ function LandingPage() {
               <Link to="/#leaderboard">Leaderboard</Link>
             </nav>
           </details>
-          <details className="footer-column" open>
+          <details className="footer-column" open={isDesktopFooter}>
             <summary>Portals</summary>
             <nav aria-label="Portal links">
               <Link to="/login">Officer Workspace</Link>
@@ -716,16 +730,16 @@ function LandingPage() {
               <Link to="/register?role=teacher">Teacher Registration</Link>
             </nav>
           </details>
-          <details className="footer-column" open>
+          <details className="footer-column" open={isDesktopFooter}>
             <summary>Account</summary>
             <nav aria-label="Account links">
               <Link to="/login">Sign In</Link>
-              <Link to="/register">Register as Student</Link>
+              <Link to="/register">Register</Link>
               <Link to="/register?role=teacher">Register as Teacher</Link>
               <Link to="/forgot-password">Forgot Password</Link>
             </nav>
           </details>
-          <details className="footer-column footer-contact" open>
+          <details className="footer-column footer-contact" open={isDesktopFooter}>
             <summary>Contact</summary>
             <span><Icon name="location" size={14} style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: '6px' }} /> Western Mindanao State University</span>
             <span><Icon name="mail" size={14} style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: '6px' }} /> Student Affairs & Services Division</span>

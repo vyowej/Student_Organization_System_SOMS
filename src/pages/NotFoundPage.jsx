@@ -9,9 +9,10 @@ import { hasOrganizationWorkspace } from '../data/orgWorkspace.js'
 export function NotFoundPage() {
   const { pathname } = useLocation()
   const { currentUser } = useAuth()
-  const dashboardPath = currentUser && hasOrganizationWorkspace(currentUser)
-    ? (dashboardByRole[currentUser.role] || '/organizations')
-    : null
+  const dashboardPath =
+    currentUser && (currentUser.role === 'STUDENT' || hasOrganizationWorkspace(currentUser))
+      ? (dashboardByRole[currentUser.role] || '/organizations')
+      : null
 
   return (
     <Card className="access-denied-card" style={{ maxWidth: '560px', margin: '48px auto', textAlign: 'center' }}>

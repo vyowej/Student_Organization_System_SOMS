@@ -280,8 +280,10 @@ export default function SearchableSelect({
     </div>
   ) : null
 
+  const showClearButton = Boolean(hasSelectedRealValue && allowClear && !disabled)
+
   return (
-    <div className={`searchable-select ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''} ${showSearchIcon ? '' : 'is-no-search-icon'} ${className}`.trim()} ref={containerRef}>
+    <div className={`searchable-select ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''} ${showSearchIcon ? '' : 'is-no-search-icon'} ${showClearButton ? 'has-clear' : ''} ${className}`.trim()} ref={containerRef}>
       <div className="searchable-select-control">
         {showSearchIcon && (
           <svg aria-hidden="true" className="searchable-select-search-icon" height="15" viewBox="0 0 24 24" width="15">

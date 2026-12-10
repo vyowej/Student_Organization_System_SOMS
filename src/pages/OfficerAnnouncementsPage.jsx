@@ -212,7 +212,7 @@ export default function OfficerAnnouncementsPage() {
         </Card>
       </div>
 
-      <div className="officer-announcements-toolbar" style={{ marginTop: '12px', marginBottom: '8px' }}>
+      <div className="officer-announcements-toolbar">
         <div className="officer-announcements-filters">
           <label className="officer-announcements-filter officer-announcements-filter-search">
             <span>Search</span>

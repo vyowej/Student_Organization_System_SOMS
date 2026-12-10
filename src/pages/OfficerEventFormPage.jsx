@@ -10,6 +10,10 @@ import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx
 import { useToast } from '../components/ui/useToast.js'
 import { readFileAsDataUrl } from '../data/officerHierarchy.js'
 import { validateUploadFile } from '../data/fileDownload.js'
+import {
+  EVENT_IMAGE_REQUIREMENTS_TEXT,
+  validateEventImageFile,
+} from '../data/eventImageValidation.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
 import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
@@ -47,10 +51,13 @@ export default function OfficerEventFormPage() {
     officerEvents = [],
     officerMembers = [],
     officerPermissions: contextPermissions,
+    rbacByOrganization = {},
     saveOfficerEvent,
   } = useOutletContext()
   const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
-  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
+  const officerPermissions =
+    contextPermissions ||
+    getOfficerPermissions(currentUser, organization.id, officerMembers, rbacByOrganization)
   const { can } = officerPermissions
 
   const existing = officerEvents.find((event) => String(event.id) === String(editId))
@@ -74,6 +81,13 @@ export default function OfficerEventFormPage() {
   const [budget, setBudget] = useState(existing?.budget ?? '')
   const [complianceFileName, setComplianceFileName] = useState(initialComplianceName)
   const [complianceFileData, setComplianceFileData] = useState(undefined)
+  const [imageName, setImageName] = useState(existing?.imageName ?? '')
+  const [imageData, setImageData] = useState(existing?.imageData ?? '')
+  const [imageDataDirty, setImageDataDirty] = useState(false)
+  const [removeImage, setRemoveImage] = useState(false)
+  const [imageDimensions, setImageDimensions] = useState(null)
+  const [imageError, setImageError] = useState('')
+  const imageInputRef = useRef(null)
   const [error, setError] = useState('')
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false)
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false)
@@ -98,6 +112,12 @@ export default function OfficerEventFormPage() {
     setRegistrationDeadline(toDateInputValue(existing.registrationDeadline))
     setBudget(existing.budget ?? '')
     setComplianceFileName(existing.complianceFileName || existing.supportingDocuments?.[0] || '')
+    setImageName(existing.imageName || '')
+    setImageData(existing.imageData || '')
+    setImageDataDirty(false)
+    setRemoveImage(false)
+    setImageDimensions(null)
+    setImageError('')
   }, [editId, existing])
   const navigate = useNavigate()
 
@@ -122,9 +142,39 @@ export default function OfficerEventFormPage() {
     }
   }
 
+  async function handleEventImageChange(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const validation = await validateEventImageFile(file)
+    if (!validation.ok) {
+      setImageError(validation.error)
+      event.target.value = ''
+      return
+    }
+    setImageName(validation.fileName)
+    setImageData(validation.dataUrl)
+    setImageDataDirty(true)
+    setRemoveImage(false)
+    setImageDimensions({ width: validation.width, height: validation.height })
+    setImageError('')
+    setError('')
+  }
+
+  function handleRemoveEventImage() {
+    setImageName('')
+    setImageData('')
+    setImageDataDirty(false)
+    setRemoveImage(true)
+    setImageDimensions(null)
+    setImageError('')
+    if (imageInputRef.current) {
+      imageInputRef.current.value = ''
+    }
+  }
+
   async function submit(status, confirmed = false) {
     if (status === 'SUBMITTED' && !can.submitEvents) {
-      setError('Formal submission for Faculty Adviser review is reserved for the Vice President. Save your work as a draft instead.')
+      setError('Submitting event proposals for Faculty Adviser review requires the Submit Event Proposals RBAC permission. Save your work as a draft instead.')
       return
     }
     const trimmedCap = String(capacity).trim()
@@ -139,6 +189,10 @@ export default function OfficerEventFormPage() {
     }
     if (numericCapacity !== null && (!Number.isFinite(numericCapacity) || numericCapacity < 1)) {
       setError('Enter a valid maximum participant limit (minimum 1 participant) or leave blank if unrestricted.')
+      return
+    }
+    if (imageError) {
+      setError(imageError)
       return
     }
     if (status === 'SUBMITTED' && !complianceFileName.trim()) {
@@ -179,13 +233,18 @@ export default function OfficerEventFormPage() {
         budget: budget ? Number(budget) : '',
         complianceFileName: exactFileName || null,
         complianceFileData,
+        ...(removeImage
+          ? { imageName: null, imageData: null, removeImage: true }
+          : imageDataDirty
+            ? { imageName: imageName || null, imageData }
+            : {}),
         supportingDocuments: exactFileName ? [exactFileName] : [],
         registrations: existing?.registrations ?? 0,
       },
       status
     )
-    if (!saved) {
-      setError('Unable to save the event proposal to the database.')
+    if (!saved || saved.ok === false) {
+      setError(saved?.error || 'Unable to save the event proposal to the database.')
       return
     }
     showToast(
@@ -331,6 +390,61 @@ export default function OfficerEventFormPage() {
             type="number"
             value={budget}
           />
+
+          <div className="form-field officer-event-description">
+            <label className="admin-field-label" htmlFor="officer-event-image-file">
+              Event Cover Image (Optional)
+            </label>
+            <div className="event-image-upload-card">
+              <div className="event-image-upload-controls">
+                <input
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  className="input"
+                  id="officer-event-image-file"
+                  onChange={handleEventImageChange}
+                  ref={imageInputRef}
+                  type="file"
+                />
+                {imageData && (
+                  <Button
+                    onClick={handleRemoveEventImage}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Remove Image
+                  </Button>
+                )}
+              </div>
+              <small className="officer-field-hint">
+                {EVENT_IMAGE_REQUIREMENTS_TEXT}. Images that are too small (pixelated) or exceed the size/resolution limit are rejected automatically.
+              </small>
+              {imageError && (
+                <p className="officer-form-error" role="alert" style={{ margin: 0 }}>
+                  {imageError}
+                </p>
+              )}
+              {imageData && (
+                <div className="event-image-preview-wrap">
+                  <div className="event-image-preview-frame">
+                    <img
+                      alt={title ? `${title} cover preview` : 'Event cover preview'}
+                      className="event-image-preview"
+                      src={imageData}
+                    />
+                  </div>
+                  <div className="event-image-preview-meta">
+                    <strong>{imageName || 'Uploaded cover image'}</strong>
+                    <span>
+                      {imageDimensions
+                        ? `${imageDimensions.width}×${imageDimensions.height}px · Validated`
+                        : 'Saved cover image'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
 
           <div className="form-field officer-event-description">
             <label className="admin-field-label" htmlFor="officer-event-compliance-file">

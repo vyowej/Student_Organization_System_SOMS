@@ -62,6 +62,9 @@ export function getOrganizationEvents(organization, officerEvents = []) {
       time: ev.startTime && ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime || 'TBA',
       location: ev.location || 'TBA',
       status: ev.status,
+      imageName: ev.imageName || ev.image_name || '',
+      imageData: ev.imageData || ev.image_data || '',
+      hasImage: Boolean(ev.hasImage || ev.has_image || ev.imageData || ev.image_data),
     }))
 
   if (fromOfficerEvents.length > 0) return fromOfficerEvents
@@ -163,8 +166,11 @@ export function officerEventToStudentEvent(event) {
     venue: event.location || event.venue || 'TBA',
     capacity,
     registeredCount,
-    registrationDeadline: dateLabel,
+    registrationDeadline: event.registrationDeadline || dateLabel,
     description: event.description || event.summary || '',
+    imageName: event.imageName || event.image_name || '',
+    imageData: event.imageData || event.image_data || '',
+    hasImage: Boolean(event.hasImage || event.has_image || event.imageData || event.image_data),
   }
 }
 

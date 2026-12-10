@@ -8,6 +8,7 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import SearchBar from '../components/ui/SearchBar.jsx'
 import { matchesQuery } from '../components/ui/searchUtils.js'
+import { getAdviserPermissions } from '../data/officerPermissions.js'
 import { useToast } from '../components/ui/useToast.js'
 
 const filters = ['All', 'Pending', 'Approved', 'Returned', 'Rejected']
@@ -33,6 +34,7 @@ export default function AdviserApprovalsPage() {
     currentUser,
     officerEvents = [],
     officerMembershipRequests = [],
+    rbacByOrganization = {},
     rejectOfficerMembershipRequest,
     reviewAccomplishmentReport,
     reviewAdviserRequest,
@@ -95,10 +97,18 @@ export default function AdviserApprovalsPage() {
     .map((app) => ({
       ...app,
       type: 'MEMBERSHIP_APPLICATION',
-      title: `${app.name || 'Officer Applicant'} — Officer Onboarding Application`,
-      submittedBy: app.name || 'Officer Applicant',
+      title: `${app.name || 'Student Applicant'} — ${app.applicationType === 'OFFICER' ? `Officer Application (${app.desiredRole})` : 'Regular Member Application'}`,
+      submittedBy: app.name || 'Student Applicant',
       submittedDate: app.applicationDate || 'Recently',
     }))
+
+  function canAdviserDecideItem(item) {
+    if (!item) return false
+    const perms = getAdviserPermissions(currentUser, item.organizationId, rbacByOrganization)
+    if (item.type === 'EVENT') return Boolean(perms.can.reviewEvents)
+    if (item.type === 'MEMBERSHIP_APPLICATION') return Boolean(perms.can.reviewApplications)
+    return Boolean(perms.can.reviewDocuments)
+  }
 
   const items = [...events, ...documents, ...reports, ...applications].filter((item) =>
     item.type === 'EVENT'
@@ -136,8 +146,10 @@ export default function AdviserApprovalsPage() {
       const message =
         selected.type === 'MEMBERSHIP_APPLICATION'
           ? decision === 'APPROVED'
-            ? `${selected.name || 'Applicant'} approved as organization officer.`
-            : 'Officer application rejected.'
+            ? selected.applicationType === 'OFFICER'
+              ? `${selected.name || 'Applicant'} approved as organization officer.`
+              : `${selected.name || 'Applicant'} approved as Regular Member.`
+            : 'Application rejected.'
           : decision === 'APPROVED'
             ? 'Request approved successfully.'
             : decision === 'VERIFIED'
@@ -239,6 +251,7 @@ export default function AdviserApprovalsPage() {
         approvalConfirmationLabel="Yes, Approve"
         approvalConfirmationMessage="Are you sure you want to approve this request? Please review the compliance file and details before proceeding."
         approvalConfirmationTitle="Confirm Approval"
+        canDecide={selected ? canAdviserDecideItem(selected) : false}
         item={selected}
         key={selected ? `${selected.type}-${selected.id}` : 'closed'}
         onClose={() => setSelected(null)}

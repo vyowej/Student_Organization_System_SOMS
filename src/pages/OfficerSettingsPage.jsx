@@ -9,10 +9,13 @@ import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
+import RbacPermissionsManager from '../components/officer/RbacPermissionsManager.jsx'
 import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { organizationCategories as allCategories } from '../data/studentEvents.js'
+import { getUserInitials } from '../data/displayName.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { PRIVATE_ACCESS_MODES, getMembershipTypeMeta, getPrivateAccessModeMeta } from '../data/organizationTypes.js'
 import { resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const preferenceOptions = [
@@ -49,6 +52,8 @@ export default function OfficerSettingsPage() {
     officerMembers = [],
     officerNotificationPreferences,
     officerPermissions: contextPermissions,
+    rbacByOrganization = {},
+    updateOrganizationRolePermissions,
     updateOfficerOrganizationProfile,
     updateOfficerOrganizationContact,
     updateOfficerOrganizationLogo,
@@ -59,8 +64,14 @@ export default function OfficerSettingsPage() {
   const { showToast } = useToast()
   const [passwordModalOpen, setPasswordModalOpen] = useState(false)
   const organization = resolveActiveOrganization(adminOrganizations, currentUser)
-  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization?.id, officerMembers)
+  const officerPermissions =
+    contextPermissions ||
+    getOfficerPermissions(currentUser, organization?.id, officerMembers, rbacByOrganization)
   const { can } = officerPermissions
+  const orgRbacMatrix = organization?.id ? rbacByOrganization[String(organization.id)] || null : null
+  const orgTypeMeta = getMembershipTypeMeta(organization?.membershipType)
+  const [privateAccessForm, setPrivateAccessForm] = useState(null)
+  const [privateAccessError, setPrivateAccessError] = useState('')
 
   const organizationCategories = useMemo(() => {
     const fromSettings = (adminSettings?.organizationCategories || []).filter((c) => c !== 'All')
@@ -290,6 +301,34 @@ export default function OfficerSettingsPage() {
       : organization.status === 'SUSPENDED' ? 'danger'
         : 'neutral'
 
+  const savedPrivateAccessForm = {
+    privateAccessMode: organization.privateAccessMode || 'INVITE_ONLY',
+    privateAccessCode: organization.privateAccessCode || '',
+    privateAccessNotes: organization.privateAccessNotes || '',
+  }
+
+  async function savePrivateAccessPolicy(event) {
+    event.preventDefault()
+    const values = privateAccessForm ?? savedPrivateAccessForm
+    if (values.privateAccessMode === 'ACCESS_CODE' && String(values.privateAccessCode || '').trim().length < 4) {
+      setPrivateAccessError('Enter an access code of at least 4 characters.')
+      return
+    }
+    setPrivateAccessError('')
+    const ok = await updateOfficerOrganizationProfile({
+      id: organization.id,
+      privateAccessMode: values.privateAccessMode,
+      privateAccessCode: values.privateAccessMode === 'ACCESS_CODE' ? values.privateAccessCode.trim() : null,
+      privateAccessNotes: values.privateAccessNotes?.trim() || null,
+    })
+    if (!ok) {
+      setPrivateAccessError('Unable to save private access policy. Verify your settings permission.')
+      return
+    }
+    setPrivateAccessForm(null)
+    showToast('Private organization access policy saved.', 'success')
+  }
+
   return (
     <div className="officer-settings-page">
       <PageHeader
@@ -304,10 +343,10 @@ export default function OfficerSettingsPage() {
       <SettingsSection title="Organization Information" description="Update the public profile shared across UNIDOS.">
         {!can.editOrgProfile && (
           <PositionAccessNotice
-            actionSummary="Updating the official organization name, acronym, category, mission, and vision is an executive governance duty."
+            actionSummary="Updating the official organization name, acronym, category, mission, and vision requires the Edit Organization Profile RBAC permission."
             compact
             officerPermissions={officerPermissions}
-            requiredRole="the President"
+            requiredRole="President, Vice President, or an officer granted permission via RBAC"
           />
         )}
         <form className="officer-settings-form" onSubmit={saveOrganization}>
@@ -371,7 +410,7 @@ export default function OfficerSettingsPage() {
 
         <SettingsSection title="Faculty Adviser" description="The assigned adviser is managed by Student Affairs.">
           <div className="officer-settings-adviser">
-            <span aria-hidden="true" className="officer-settings-adviser-avatar">{organization.adviser?.slice(0, 1) ?? 'A'}</span>
+            <span aria-hidden="true" className="officer-settings-adviser-avatar">{getUserInitials(organization.adviser, 'FA')}</span>
             <div><strong>{organization.adviser || 'No adviser assigned'}</strong><span>Assigned Faculty Adviser</span></div>
             <Badge tone={organization.adviser && organization.adviser !== 'Unassigned' ? 'success' : 'warning'}>{organization.adviser && organization.adviser !== 'Unassigned' ? organization.adviserStatus ?? 'ACTIVE' : 'UNASSIGNED'}</Badge>
           </div>
@@ -388,12 +427,64 @@ export default function OfficerSettingsPage() {
         </SettingsSection>
       </div>
 
-      <SettingsSection title="Organization Status" description="Official status changes are handled by Student Affairs.">
+      <SettingsSection title="Organization Status & Membership Type" description="Official status and organization type changes are managed by Student Affairs Administration.">
         <div className="officer-settings-status-grid">
           <div><span>Current Status</span><Badge tone={statusTone}>{organization.status ?? 'PENDING'}</Badge></div>
           <div><span>Accreditation Status</span><Badge tone={organization.accreditationStatus === 'ACCREDITED' ? 'success' : 'warning'}>{organization.accreditationStatus ?? 'PENDING'}</Badge></div>
+          <div><span>Organization Type</span><Badge tone={orgTypeMeta.tone}>{orgTypeMeta.label}</Badge></div>
           <div><span>Academic Year</span><strong>{adminSettings?.academicYear ?? 'Not set'}</strong></div>
         </div>
+        <p className="muted-copy" style={{ marginTop: '10px' }}>{orgTypeMeta.description}</p>
+        {organization.membershipType === 'PRIVATE' && (
+          <form className="officer-settings-form" onSubmit={savePrivateAccessPolicy} style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--border)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+              <strong>Private Access Policy</strong>
+              <Badge tone="warning">{getPrivateAccessModeMeta((privateAccessForm ?? savedPrivateAccessForm).privateAccessMode).shortLabel}</Badge>
+            </div>
+            <div className="officer-settings-field-grid">
+              <label>
+                <span>Admission Restriction Mode</span>
+                <select
+                  disabled={!can.manageOrgSettings}
+                  onChange={(e) => setPrivateAccessForm((curr) => ({ ...(curr ?? savedPrivateAccessForm), privateAccessMode: e.target.value }))}
+                  value={(privateAccessForm ?? savedPrivateAccessForm).privateAccessMode}
+                >
+                  {PRIVATE_ACCESS_MODES.map((mode) => (
+                    <option key={mode.code} value={mode.code}>{mode.label}</option>
+                  ))}
+                </select>
+              </label>
+              {(privateAccessForm ?? savedPrivateAccessForm).privateAccessMode === 'ACCESS_CODE' && (
+                <label>
+                  <span>Private Access Code (4–64 chars)</span>
+                  <input
+                    disabled={!can.manageOrgSettings}
+                    onChange={(e) => setPrivateAccessForm((curr) => ({ ...(curr ?? savedPrivateAccessForm), privateAccessCode: e.target.value }))}
+                    placeholder="e.g., WMSU-2026-PRIVATE"
+                    type="text"
+                    value={(privateAccessForm ?? savedPrivateAccessForm).privateAccessCode}
+                  />
+                </label>
+              )}
+              <label className="officer-settings-wide">
+                <span>Private Admission Instructions / Notes</span>
+                <textarea
+                  disabled={!can.manageOrgSettings}
+                  onChange={(e) => setPrivateAccessForm((curr) => ({ ...(curr ?? savedPrivateAccessForm), privateAccessNotes: e.target.value }))}
+                  placeholder="Optional guidance displayed to prospective students."
+                  rows="2"
+                  value={(privateAccessForm ?? savedPrivateAccessForm).privateAccessNotes}
+                />
+              </label>
+            </div>
+            {privateAccessError && <p className="auth-error" role="alert">{privateAccessError}</p>}
+            {can.manageOrgSettings && (
+              <div className="officer-settings-actions">
+                <Button type="submit">Save Private Access Policy</Button>
+              </div>
+            )}
+          </form>
+        )}
         {['SUSPENDED', 'INACTIVE'].includes(organization.status) && <p className="officer-settings-status-notice" role="status">{organization.suspensionReason || 'This organization is not currently active. Contact Student Affairs for more information.'}</p>}
       </SettingsSection>
 
@@ -418,7 +509,7 @@ export default function OfficerSettingsPage() {
             </label>
             <label className="officer-settings-wide">
               <span>Official Social Media / Page</span>
-              <input disabled={!can.editOrgContact} onChange={(event) => changeContactField('socialMedia', event.target.value)} placeholder="https://..." type="url" value={(contactForm ?? savedContactForm).socialMedia} />
+              <input disabled={!can.editOrgContact} onChange={(event) => changeContactField('socialMedia', event.target.value)} placeholder="https://... or www...." type="text" value={(contactForm ?? savedContactForm).socialMedia} />
             </label>
           </div>
           {contactError && <p className="auth-error" role="alert">{contactError}</p>}
@@ -490,8 +581,18 @@ export default function OfficerSettingsPage() {
             ))}
           </ul>
         )}
-        <p className="officer-settings-help">Hierarchy positions and seat reassignments are controlled by the Organization President, Faculty Adviser, and Student Affairs.</p>
+        <p className="officer-settings-help">Hierarchy positions and RBAC permissions are controlled by the Organization President and Student Affairs Administration.</p>
       </SettingsSection>
+
+      {can.manageRolePermissions && (
+        <RbacPermissionsManager
+          canManageRbac
+          onSaveRolePermissions={updateOrganizationRolePermissions}
+          organizationId={organization.id}
+          organizationName={organization.name}
+          rbacMatrix={orgRbacMatrix}
+        />
+      )}
 
       <SettingsSection title="Account Security" description="Keep your signed-in UNIDOS officer account protected with a strong password.">
         <div className="officer-settings-danger-row">

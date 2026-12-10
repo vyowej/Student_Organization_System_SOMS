@@ -782,7 +782,7 @@ table.dataTable thead th {
   transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
 
-.card:hover,
+.card.is-clickable:hover,
 .leader-card:hover,
 .organization-card:hover,
 .event-card:hover,
@@ -920,8 +920,14 @@ textarea::placeholder {
 
 .badge::before {
   content: "•";
-  font-size: 14px;
-  line-height: .7;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  margin-right: 0;
+  top: 0;
+  font-size: 13px;
+  line-height: 1;
 }
 
 .badge-success::before {
@@ -5309,11 +5315,12 @@ html {
 .filter-select-caret {
   position: absolute;
   top: 50%;
-  right: 13px;
+  right: 12px;
   width: 16px;
   height: 16px;
   fill: none;
-  stroke: var(--muted, #6f6871);
+  color: var(--color-muted, #5a5560);
+  stroke: currentColor;
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -5353,23 +5360,23 @@ select.admin-month-dropdown {
 }
 
 .officer-announcements-filter select {
-  height: 42px;
-  min-height: 42px;
-  padding: 8px 12px;
+  height: 44px;
+  min-height: 44px;
+  padding: 8px 36px 8px 12px;
   line-height: 1.4;
 }
 
 .officer-position-filter select {
-  height: 40px;
-  min-height: 40px;
-  padding: 8px 12px;
+  height: 44px;
+  min-height: 44px;
+  padding: 8px 36px 8px 12px;
   line-height: 1.4;
 }
 
 .adviser-report-filter select {
-  height: 40px;
-  min-height: 40px;
-  padding: 8px 12px;
+  height: 44px;
+  min-height: 44px;
+  padding: 8px 36px 8px 12px;
   line-height: 1.4;
 }
 
@@ -6755,9 +6762,9 @@ button.button,
 }
 
 .badge-info {
-  background: var(--color-gold-soft, #faf1dc);
-  border-color: #e7cfa0;
-  color: var(--color-gold-ink, #765029);
+  background: #eef4fb;
+  border-color: #c5d9f1;
+  color: #1d4e89;
 }
 
 .event-register-button.is-closed,
@@ -6835,15 +6842,13 @@ input[type="file"]::file-selector-button:hover {
   border-color: #e6dadc;
 }
 
-.portal-main .admin-filter-field select,
-.portal-main .officer-position-filter select,
-.portal-main .form-field select,
-.portal-main .admin-settings-form select,
-.portal-main .officer-settings-field-grid select,
-.modal select,
+.portal-main select:not(.admin-month-dropdown):not(.admin-tf-select),
+.public-directory-shell select:not(.admin-month-dropdown):not(.admin-tf-select),
+.modal select:not(.admin-month-dropdown):not(.admin-tf-select),
 .auth-card select {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   padding-right: 36px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235a5560' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
@@ -6855,17 +6860,21 @@ input[type="file"]::file-selector-button:hover {
 .portal-org-switcher {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   padding-right: 30px !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238f1538' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
-  background-repeat: no-repeat !important;
-  background-position: right 10px center !important;
-  background-size: 14px 14px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238f1538' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px 14px;
 }
 
 .filter-select select,
+.filter-select-control select,
+.admin-tf-select,
 .admin-month-dropdown {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   background-image: none;
 }
 
@@ -7136,13 +7145,6 @@ table.dataTable td.dt-type-numeric {
     display: none;
   }
 
-  .data-table-wrap,
-  .officer-member-table-wrap {
-    border: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-  }
-
   .fb-tabs {
     flex-wrap: wrap;
     overflow-x: visible;
@@ -7171,32 +7173,36 @@ table.dataTable td.dt-type-numeric {
 
 /* 11. Precision Select Picker Icon, SearchBar Parity, Avatar Fit, Auth Fit & Mobile Overflow Fixes */
 .portal-main select,
+.public-directory-shell select,
 .modal select,
 .auth-card select,
-.topbar select.portal-org-switcher {
+.topbar select.portal-org-switcher,
+.sidebar select.portal-org-switcher {
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
 }
 
 .portal-main select::picker-icon,
+.public-directory-shell select::picker-icon,
 .modal select::picker-icon,
 .auth-card select::picker-icon,
-.topbar select.portal-org-switcher::picker-icon {
+.topbar select.portal-org-switcher::picker-icon,
+.sidebar select.portal-org-switcher::picker-icon {
   display: none !important;
 }
 
 .portal-main div.dt-container .dt-length select {
   min-height: 36px !important;
   height: 36px !important;
-  padding: 0 26px 0 10px !important;
+  padding: 0 28px 0 10px !important;
   border: 1px solid var(--color-border, #eadfe2) !important;
   border-radius: 10px !important;
   background-color: #ffffff !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235a5560' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
-  background-repeat: no-repeat !important;
-  background-position: right 8px center !important;
-  background-size: 14px 14px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235a5560' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 14px 14px;
   cursor: pointer;
 }
 
@@ -8091,7 +8097,7 @@ div.dt-container .dt-layout-cell.dt-layout-table {
 
 .searchable-select-search-icon {
   position: absolute;
-  left: 12px;
+  left: 13px;
   top: 50%;
   transform: translateY(-50%);
   width: 15px;
@@ -8109,11 +8115,11 @@ div.dt-container .dt-layout-cell.dt-layout-table {
   stroke: var(--color-primary, #8f1538);
 }
 
-.searchable-select-input {
+.searchable-select .searchable-select-input {
   width: 100%;
   height: 44px;
   min-height: 44px;
-  padding: 10px 64px 10px 36px !important;
+  padding: 10px 36px 10px 38px;
   border: 1px solid var(--border, #dfd5d8);
   border-radius: 10px;
   background: #ffffff;
@@ -8124,6 +8130,10 @@ div.dt-container .dt-layout-cell.dt-layout-table {
   transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
     background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.searchable-select.has-clear .searchable-select-input {
+  padding-right: 64px;
 }
 
 .searchable-select-input:hover:not(:disabled) {
@@ -8688,6 +8698,20 @@ div.dt-container .dt-layout-cell.dt-layout-table {
 
 .organization-directory-card .organization-card-heading {
   align-items: flex-start;
+}
+
+.organization-directory-card .organization-card-badges {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.organization-directory-card .organization-card-badges .badge {
+  white-space: nowrap;
 }
 
 /* 4. Auth Pages (/login, /register, /forgot-password) — eliminate clipping, 5px eye offset, and double framing */
@@ -9412,8 +9436,42 @@ input[type="search"].searchable-select-input::-webkit-search-results-decoration 
   flex-shrink: 0;
 }
 
+.admin-tf-stage-shell {
+  position: relative;
+  width: 100%;
+}
+
 .admin-tf-chart-stage {
   position: relative;
+  width: 100%;
+}
+
+.admin-analytics-card .admin-analytics-chart-graphic,
+.admin-tf-card .admin-analytics-chart-graphic {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto;
+  max-height: none;
+  overflow: visible;
+}
+
+.admin-tf-svg-label-main {
+  fill: #6a616c;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-tf-svg-label-sub {
+  fill: #8f8691;
+  font-size: 9.5px;
+  font-weight: 500;
+}
+
+.admin-tf-svg-xlabel.is-hovered .admin-tf-svg-label-main {
+  fill: var(--crimson, #8f1538);
+  font-weight: 700;
 }
 
 .admin-tf-bar-val {
@@ -9431,19 +9489,20 @@ input[type="search"].searchable-select-input::-webkit-search-results-decoration 
 
 .admin-tf-empty-overlay {
   position: absolute;
-  top: 12%;
-  left: 9%;
-  right: 4%;
-  bottom: 24%;
+  top: var(--tf-overlay-top, 10%);
+  left: var(--tf-overlay-left, 6%);
+  right: var(--tf-overlay-right, 2%);
+  bottom: var(--tf-overlay-bottom, 22%);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 14px 16px;
+  gap: 6px;
+  padding: 12px 18px;
   border: 1px dashed #d8c6cd;
   border-radius: 12px;
-  background: rgba(255, 253, 253, 0.94);
+  background: rgba(255, 252, 252, 0.93);
+  backdrop-filter: blur(2px);
   text-align: center;
   z-index: 4;
 }
@@ -9540,17 +9599,20 @@ select option:checked {
   font-weight: 700;
 }
 
-.filter-select-control .filter-select-caret {
+.filter-select-control .filter-select-caret,
+.admin-month-interval-select .filter-select-caret {
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms ease;
 }
 
 @supports (appearance: base-select) {
   select,
   .portal-main select,
+  .public-directory-shell select,
   .modal select,
   .auth-card select,
   .topbar select,
   .topbar select.portal-org-switcher,
+  .sidebar select.portal-org-switcher,
   .data-table select,
   .data-table-wrap select,
   .data-table-wrap .data-table td select,
@@ -9561,37 +9623,45 @@ select option:checked {
 
   select,
   .portal-main select,
+  .public-directory-shell select,
   .modal select,
   .auth-card select,
   .topbar select,
+  .sidebar select.portal-org-switcher,
   .data-table-wrap .data-table td select {
     display: inline-flex;
     align-items: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b5860' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235a5560' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 10px center;
-    background-size: 14px 14px;
+    background-position: right 12px center;
+    background-size: 16px 16px;
   }
 
   select:open,
   .portal-main select:open,
+  .public-directory-shell select:open,
   .modal select:open,
   .auth-card select:open,
   .topbar select:open,
+  .sidebar select.portal-org-switcher:open,
+  .portal-main div.dt-container .dt-length select:open,
   .data-table-wrap .data-table td select:open {
     border-color: var(--crimson, #8f1538) !important;
     box-shadow: 0 0 0 3px rgba(143, 21, 56, 0.14);
     outline: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238f1538' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238f1538' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
   }
 
   .filter-select-control select,
   .filter-select-control select:open,
   .admin-tf-select,
-  .admin-tf-select:open {
+  .admin-tf-select:open,
+  .admin-month-dropdown,
+  .admin-month-dropdown:open {
     background-image: none !important;
   }
 
@@ -10072,7 +10142,7 @@ body,
 .adviser-page,
 .organization-directory-grid,
 .organization-directory-card,
-.campus-events-grid,
+.campus-event-grid,
 .adviser-stat-grid,
 .adviser-dashboard-columns,
 .adviser-panel,
@@ -10143,27 +10213,27 @@ body,
 
   .topbar .mobile-menu-button,
   .topbar-utilities .icon-button,
-  .topbar-actions .profile-link {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    min-height: 38px;
-    flex: 0 0 38px;
+  .topbar-utilities .topbar-profile-chip {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    justify-content: center;
   }
 
   .topbar-utilities .topbar-logout,
   .topbar .topbar-logout {
     width: auto;
     min-width: 0;
-    min-height: 38px;
-    height: 38px;
-    padding: 0 10px;
-    font-size: 12px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 12px;
+    font-size: 12.5px;
     white-space: nowrap;
   }
 
   .organization-directory-grid,
-  .campus-events-grid,
+  .campus-event-grid,
   .adviser-dashboard-columns {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -10171,5 +10241,1496 @@ body,
   .adviser-list-row {
     flex-wrap: wrap;
     gap: 8px;
+  }
+}
+
+
+/* ==========================================================================
+   Officer Portal Navigation Bar & RBAC Permissions Manager
+   ========================================================================== */
+
+.officer-navbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin-bottom: 0;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card, 14px);
+  background: var(--surface, #ffffff);
+  box-shadow: 0 2px 10px rgba(74, 11, 31, 0.04);
+}
+
+.officer-navbar-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.officer-navbar-org {
+  color: var(--color-dark, #391321);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.officer-navbar-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.officer-navbar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, 999px);
+  color: #4f444c;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.officer-navbar-link:hover {
+  color: var(--crimson, #8f1538);
+  background: #f8edf1;
+  border-color: #ead3db;
+}
+
+.officer-navbar-link.active {
+  color: #ffffff;
+  background: var(--crimson, #8f1538);
+  border-color: var(--crimson, #8f1538);
+  box-shadow: 0 3px 10px rgba(143, 21, 56, 0.22);
+}
+
+.officer-navbar-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f5b942;
+  color: #2e1d00;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.officer-navbar-link.active .officer-navbar-pill {
+  background: #ffffff;
+  color: var(--crimson, #8f1538);
+}
+
+/* RBAC Permissions Manager */
+.rbac-manager-card {
+  display: grid;
+  gap: 16px;
+}
+
+.rbac-manager-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rbac-role-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 8px;
+}
+
+.rbac-role-tab {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fffaf8;
+  color: #3d3138;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rbac-role-tab:hover {
+  border-color: #c798a7;
+  background: #fdf3f6;
+}
+
+.rbac-role-tab.active {
+  border-color: var(--crimson, #8f1538);
+  background: #f9ebf0;
+  box-shadow: 0 0 0 2px rgba(143, 21, 56, 0.12);
+}
+
+.rbac-role-tab-tier {
+  color: #7c6872;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rbac-role-tab strong {
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.rbac-role-tab-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 16px;
+}
+
+.rbac-mini-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ede4e7;
+  color: #5a464e;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.rbac-mini-tag-gold {
+  background: #f9eac2;
+  color: #6b4700;
+}
+
+.rbac-role-panel {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.rbac-role-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #f0e4e7;
+}
+
+.rbac-role-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rbac-groups-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.rbac-group-box {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #efe4e7;
+  border-radius: 12px;
+  background: #fffcfb;
+}
+
+.rbac-group-title {
+  margin: 0;
+  color: var(--crimson, #8f1538);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rbac-perm-list {
+  display: grid;
+  gap: 8px;
+}
+
+.rbac-perm-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #efe6e8;
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.rbac-perm-row.is-enabled {
+  border-color: #d8c2ca;
+  background: #fdf7f9;
+}
+
+.rbac-perm-row.is-disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.rbac-perm-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--crimson, #8f1538);
+}
+
+.rbac-perm-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.rbac-perm-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rbac-perm-copy strong {
+  color: #2c2026;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.rbac-perm-copy span {
+  color: #6b5f66;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+@media (max-width: 768px) {
+  .officer-navbar {
+    padding: 10px 12px;
+  }
+
+  .officer-navbar-links {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 4px;
+  }
+
+  .rbac-role-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   SYSTEM ENHANCEMENTS: QR ATTENDANCE, COR PREVIEW, ADMIN OVERVIEW,
+   UNIFIED USER PROFILES & EVENT COVER IMAGES
+   ========================================================================== */
+
+/* --- Step 1: QR-First Attendance Station & Student Self Check-In --- */
+.attendance-qr-primary-box {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid #e6cfd7;
+  background: linear-gradient(135deg, #fffafb 0%, #ffffff 100%);
+  margin-bottom: 14px;
+}
+
+.attendance-qr-canvas-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid #eadfe2;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(74, 11, 31, 0.06);
+}
+
+.attendance-qr-primary-copy {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.attendance-qr-primary-copy h4 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--color-dark, #4a0b1f);
+}
+
+.attendance-qr-primary-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-muted, #5a5560);
+}
+
+.attendance-qr-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.attendance-backup-code-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed #d8c2ca;
+  background: #fdf9fa;
+}
+
+.projector-qr-showcase {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 24px;
+  align-items: center;
+  padding: 12px 4px;
+}
+
+.projector-qr-frame {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px;
+  background: #ffffff;
+  border: 2px solid #8f1538;
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(74, 11, 31, 0.09);
+}
+
+.projector-backup-panel {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid #eadfe2;
+  background: #fffafb;
+  text-align: center;
+}
+
+.event-checkin-methods {
+  display: grid;
+  gap: 12px;
+}
+
+.event-checkin-qr-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.event-checkin-fallback-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed #e7d8dd;
+}
+
+.event-checkin-fallback-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fdf9fa;
+  border: 1px solid #ebd8df;
+}
+
+/* --- Step 2: Visible COR Preview & Lightbox --- */
+.cor-preview-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid #e6d6dc;
+  background: #fffcfd;
+}
+
+.cor-preview-card--compact {
+  padding: 12px;
+  gap: 10px;
+}
+
+.cor-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cor-preview-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--color-dark, #4a0b1f);
+}
+
+.cor-preview-title-group strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--color-dark, #4a0b1f);
+}
+
+.cor-preview-filename {
+  display: block;
+  font-size: 12px;
+  color: var(--color-muted, #5a5560);
+  overflow-wrap: anywhere;
+}
+
+.cor-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cor-preview-viewport {
+  border-radius: 10px;
+  border: 1px solid #eadfe2;
+  background: #ffffff;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+}
+
+.cor-preview-card--compact .cor-preview-viewport {
+  min-height: 120px;
+}
+
+.cor-preview-skeleton {
+  padding: 28px 16px;
+  font-size: 13px;
+  color: var(--color-muted, #5a5560);
+  text-align: center;
+}
+
+.cor-preview-image-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  line-height: 0;
+}
+
+.cor-preview-image {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  background: #faf6f7;
+}
+
+.cor-preview-card--compact .cor-preview-image {
+  max-height: 220px;
+}
+
+.cor-preview-pdf {
+  width: 100%;
+  height: 360px;
+  border: 0;
+  display: block;
+  background: #ffffff;
+}
+
+.cor-preview-card--compact .cor-preview-pdf {
+  height: 240px;
+}
+
+.cor-preview-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 14px;
+  font-size: 13px;
+  color: var(--color-muted, #5a5560);
+}
+
+.cor-lightbox-body {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+
+.cor-lightbox-image {
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid #eadfe2;
+  background: #faf6f7;
+}
+
+.cor-lightbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  width: 100%;
+}
+
+/* --- Step 3: Clickable Admin Overview Summary Boxes & Clean Switchers --- */
+.admin-metric-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  border-radius: 14px;
+  outline: none;
+}
+
+.admin-metric-link .admin-metric-card.is-clickable {
+  height: 100%;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.admin-metric-link .admin-metric-card.is-clickable .stat-note {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  color: var(--crimson, #8f1538);
+  font-weight: 600;
+}
+
+.admin-metric-link .admin-metric-card.is-clickable .stat-note svg {
+  transition: transform 0.18s ease;
+  flex-shrink: 0;
+}
+
+.admin-metric-link:hover .admin-metric-card.is-clickable,
+.admin-metric-link:focus-visible .admin-metric-card.is-clickable {
+  transform: translateY(-2px);
+  border-color: #c88aa0;
+  box-shadow: 0 8px 20px rgba(74, 11, 31, 0.08) !important;
+}
+
+.admin-metric-link:hover .admin-metric-card.is-clickable .stat-note svg,
+.admin-metric-link:focus-visible .admin-metric-card.is-clickable .stat-note svg {
+  transform: translateX(3px);
+}
+
+.admin-metric-link:focus-visible {
+  box-shadow: 0 0 0 3px rgba(143, 21, 56, 0.25);
+}
+
+.topbar-switchers:empty,
+.sidebar-mobile-switchers:empty {
+  display: none;
+}
+
+/* --- Step 4: Consistent User Avatars, Topbar Chip & Profile Banners --- */
+.unidos-user-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+  overflow: hidden;
+  user-select: none;
+  background: linear-gradient(135deg, #8f1538 0%, #5c0d24 100%);
+  color: #ffffff;
+  border: 1.5px solid rgba(143, 21, 56, 0.18);
+}
+
+.unidos-user-avatar--sm {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.unidos-user-avatar--md {
+  width: 44px;
+  height: 44px;
+  font-size: 15px;
+}
+
+.unidos-user-avatar--lg {
+  width: 56px;
+  height: 56px;
+  font-size: 18px;
+}
+
+.unidos-user-avatar--gold {
+  background: linear-gradient(135deg, #b87e14 0%, #7d5307 100%);
+}
+
+.unidos-user-avatar--plum {
+  background: linear-gradient(135deg, #6c2d5c 0%, #451a3a 100%);
+}
+
+.unidos-user-avatar--slate {
+  background: linear-gradient(135deg, #3f4b5b 0%, #242d38 100%);
+}
+
+.unidos-user-avatar--teal {
+  background: linear-gradient(135deg, #1b6f6a 0%, #0f4744 100%);
+}
+
+.unidos-user-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.topbar-profile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 999px;
+  border: 1px solid #eadfe2;
+  background: #fffcfd;
+  text-decoration: none;
+  color: inherit;
+  max-width: 240px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.topbar-profile-chip:hover {
+  border-color: #d3b2be;
+  background: #fdf5f7;
+}
+
+.topbar-profile-copy {
+  display: grid;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.topbar-profile-copy strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text, #23191e);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-profile-copy small,
+.topbar-profile-copy span {
+  font-size: 11px;
+  color: var(--muted, #675d63);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-mobile-user {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+}
+
+.sidebar-mobile-user-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.unidos-profile-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #ebd9df;
+  background: linear-gradient(135deg, #fffafb 0%, #ffffff 100%);
+}
+
+.unidos-profile-banner--compact {
+  padding: 10px 12px;
+}
+
+.unidos-profile-banner-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.unidos-profile-banner-copy {
+  display: grid;
+  flex: 1 1 240px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.unidos-profile-banner-heading,
+.unidos-profile-banner-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.unidos-profile-banner-heading strong,
+.unidos-profile-banner-name-row strong {
+  font-size: 16px;
+  color: var(--color-dark, #4a0b1f);
+}
+
+.unidos-profile-banner-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-muted, #5a5560);
+  overflow-wrap: anywhere;
+}
+
+.unidos-profile-banner-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: #6d6168;
+}
+
+.unidos-profile-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fb-mini-avatar-img,
+.adviser-org-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+
+/* --- Step 5: Event Cover Image Upload, Preview & Banners --- */
+.event-image-upload-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px dashed #d8bec7;
+  background: #fffcfd;
+}
+
+.event-image-upload-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.event-image-upload-controls .input {
+  flex: 1 1 240px;
+}
+
+.event-image-preview-wrap {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid #eadfe2;
+  background: #ffffff;
+}
+
+.event-image-preview-frame {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f5eef0;
+  border: 1px solid #eee3e6;
+}
+
+.event-image-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.event-image-preview-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.event-image-preview-meta strong {
+  font-size: 13.5px;
+  color: var(--color-dark, #4a0b1f);
+  overflow-wrap: anywhere;
+}
+
+.event-image-preview-meta span {
+  font-size: 12px;
+  color: #216e4e;
+  font-weight: 600;
+}
+
+.event-details-banner.has-event-image {
+  position: relative;
+  overflow: hidden;
+  min-height: 220px;
+  background: #231117;
+}
+
+.event-details-banner-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.event-details-banner.has-event-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(24, 6, 13, 0.25) 0%, rgba(24, 6, 13, 0.72) 100%);
+  z-index: 1;
+}
+
+.event-details-banner.has-event-image .event-banner-date,
+.event-details-banner.has-event-image strong {
+  position: relative;
+  z-index: 2;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.campus-event-card-top.has-event-image {
+  position: relative;
+  overflow: hidden;
+  min-height: 148px;
+  background: #231117;
+}
+
+.campus-event-card-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.campus-event-card-top.has-event-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(24, 6, 13, 0.28) 0%, rgba(24, 6, 13, 0.65) 100%);
+  z-index: 1;
+}
+
+.campus-event-card-top.has-event-image > *:not(.campus-event-card-cover) {
+  position: relative;
+  z-index: 2;
+}
+
+.event-date-art.has-event-image {
+  position: relative;
+  overflow: hidden;
+}
+
+.event-card-cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+
+.event-date-art.has-event-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(35, 9, 19, 0.35) 0%, rgba(35, 9, 19, 0.75) 100%);
+  z-index: 1;
+}
+
+.event-date-art.has-event-image > span,
+.event-date-art.has-event-image > strong {
+  position: relative;
+  z-index: 2;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.event-image-review-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #eadfe2;
+  background: #fffcfd;
+}
+
+.event-image-review-img {
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+
+.event-image-review-card small {
+  font-size: 12px;
+  color: var(--color-muted, #5a5560);
+}
+
+@media (max-width: 720px) {
+  .attendance-qr-primary-box {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+
+  .attendance-qr-primary-actions {
+    justify-content: center;
+  }
+
+  .event-image-preview-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .topbar-profile-copy {
+    display: none;
+  }
+
+  .topbar-profile-chip {
+    padding: 5px;
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+
+/* ==========================================================================
+   FINAL LAYOUT STANDARDIZATION, NOTIFICATION POPOVER, DESIGN CONSISTENCY
+   & MOBILE RESPONSIVENESS HARMONIZATION LAYER
+   ========================================================================== */
+
+:root {
+  --layout-content-width: var(--content-max, 1280px);
+  --text-muted: var(--color-muted, #5a5560);
+}
+
+/* --- Unified Container Widths & Public/Portal Page Rhythm --- */
+.public-directory-shell,
+.portal-main,
+.officer-page {
+  max-width: var(--content-max, 1280px);
+}
+
+.public-directory-shell > .fb-page,
+.public-directory-shell > [class$="-page"],
+.portal-main > .fb-page,
+.portal-main > .portal-page-stack,
+.portal-main > [class$="-page"] {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  width: 100%;
+}
+
+.public-directory-shell > .fb-page > *,
+.public-directory-shell > [class$="-page"] > *,
+.portal-main > .portal-page-stack > * {
+  margin-block: 0;
+}
+
+/* --- Notification Popover Controls (Mark All Read + Per-Item Dismiss) --- */
+.notification-popover-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notification-inline-mark-all {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #e4cdd5;
+  background: #fdf6f8;
+  color: var(--color-primary, #8f1538);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.notification-inline-mark-all:hover {
+  background: #f8e6ec;
+  border-color: var(--color-primary, #8f1538);
+}
+
+.notification-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.notification-dismiss {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-muted, #6f636a);
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.notification-dismiss:hover {
+  background: #f8e9ee;
+  border-color: #e6ccd5;
+  color: var(--color-primary, #8f1538);
+}
+
+/* --- Button Sizes & Outline Variant Consistency --- */
+.button-sm {
+  min-height: 34px !important;
+  height: auto;
+  padding: 6px 12px !important;
+  font-size: 12.5px !important;
+}
+
+.button-lg {
+  min-height: 48px !important;
+  padding: 0 22px !important;
+  font-size: 15px !important;
+}
+
+.button-outline {
+  border: 1px solid #d4bcc4;
+  background: #ffffff;
+  color: var(--color-dark, #4a0b1f);
+}
+
+.button-outline:hover:not(:disabled) {
+  border-color: var(--color-primary, #8f1538);
+  background: #fdf5f7;
+  color: var(--color-primary, #8f1538);
+}
+
+/* --- Exact 44px Height Parity Inside Admin Filter Bar --- */
+.admin-filter-bar .searchable-select-input {
+  height: 44px;
+  min-height: 44px;
+}
+
+/* --- Consistent KPI Grids Across Admin, Adviser, Officer & Student Portals --- */
+.admin-metrics-grid,
+.adviser-stat-grid,
+.adviser-report-summary-grid,
+.fb-metrics {
+  gap: 16px;
+}
+
+.officer-stats-grid {
+  gap: 16px;
+  margin-bottom: 0;
+}
+
+/* --- Scroll Fade Canvas Token Alignment --- */
+.category-filters-scroll-wrap::after {
+  background: linear-gradient(90deg, rgba(251, 247, 245, 0) 0%, var(--canvas, #fbf7f5) 85%);
+}
+
+/* --- Mobile & Tablet Responsive Polish (<= 1024px / 768px / 640px / 480px / 390px) --- */
+@media (max-width: 1024px) {
+  .admin-metrics-grid,
+  .adviser-stat-grid,
+  .adviser-report-summary-grid,
+  .fb-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .topbar-switchers .portal-switcher {
+    min-height: 44px;
+    height: auto;
+    padding-block: 8px;
+  }
+
+  .campus-event-availability {
+    flex-wrap: wrap;
+    white-space: normal;
+    gap: 4px 10px;
+  }
+
+  .attendance-filter-pills {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .event-pass-banner {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .modal .adviser-review-actions,
+  .modal .adviser-report-actions {
+    margin: 4px -18px -20px;
+    padding: 12px 18px max(18px, env(safe-area-inset-bottom));
+  }
+
+  .public-directory-shell,
+  .portal-main {
+    padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+  }
+}
+
+@media (max-width: 680px) {
+  .modal:has(.adviser-review-dialog--report) {
+    padding: 0 !important;
+  }
+
+  .adviser-review-dialog--report {
+    max-height: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Prevent iOS Safari input focus auto-zoom across all forms, modals, and toolbars */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea,
+  .searchable-select-input,
+  .hero-search input {
+    font-size: 16px !important;
+  }
+
+  /* Clean mobile card-table transition at the exact 640px card breakpoint */
+  .data-table-wrap,
+  .officer-member-table-wrap {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .admin-section-card {
+    padding-inline: 14px;
+  }
+
+  /* Fix Officer Members table action cell stacking on mobile */
+  .officer-member-table-wrap tbody td.officer-member-row-actions {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .officer-member-table-wrap tbody td.officer-member-row-actions::before {
+    flex: 1 0 100%;
+    margin-bottom: 2px;
+  }
+
+  /* Ensure Admin table row actions span full card width cleanly */
+  .data-table-wrap tbody td .admin-row-actions,
+  .data-table-wrap tbody td:has(.admin-row-actions) {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .data-table-wrap tbody td .admin-row-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  /* Full-width switchers inside mobile sidebar drawer (no 132px/140px truncation) */
+  .sidebar-mobile-switchers .portal-switcher,
+  .sidebar-mobile-switchers .portal-org-switcher {
+    max-width: 100% !important;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+    min-height: 44px;
+  }
+
+  /* Symmetric, non-overlapping mobile toast placement below topbar */
+  .toast-region {
+    top: calc(var(--topbar-height, 64px) + 10px) !important;
+    bottom: auto !important;
+    left: max(12px, env(safe-area-inset-left)) !important;
+    right: max(12px, env(safe-area-inset-right)) !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+
+  .public-directory-shell > .fb-page,
+  .public-directory-shell > [class$="-page"],
+  .portal-main > .fb-page,
+  .portal-main > .portal-page-stack,
+  .portal-main > [class$="-page"] {
+    gap: 18px;
+  }
+}
+
+@media (max-width: 560px) {
+  .admin-metrics-grid,
+  .adviser-stat-grid,
+  .adviser-report-summary-grid,
+  .officer-stats-grid,
+  .fb-metrics {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-tf-custom-selects {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .rbac-groups-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)) !important;
+  }
+
+  .fb-officer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .student-doc-preview-meta {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .admin-hbar-row {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    row-gap: 4px;
+  }
+
+  .admin-hbar-row .admin-hbar-track {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 390px) {
+  .data-table-wrap tbody td,
+  .officer-member-table-wrap tbody td {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
+/* ==========================================================================
+   Student Profile Page & Dual Officer–Student Portal Switcher Styling
+   ========================================================================== */
+.student-profile-hero-card {
+  display: grid;
+  gap: 18px;
+}
+
+.student-profile-page .adviser-panel-heading .badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.student-profile-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border, #eadfe2);
+}
+
+.student-profile-metric {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border, #eadfe2);
+  border-radius: 12px;
+  background: var(--color-surface, #fffcfb);
+}
+
+.student-profile-metric span {
+  color: var(--color-muted, #6d6570);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.student-profile-metric strong {
+  color: var(--color-ink, #231d20);
+  font-size: 22px;
+  line-height: 1.15;
+}
+
+.student-profile-metric small {
+  color: var(--color-muted, #77717a);
+  font-size: 11.5px;
+}
+
+.student-profile-columns {
+  align-items: start;
+}
+
+.student-profile-side-stack {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.student-profile-form {
+  display: grid;
+  gap: 16px;
+}
+
+.student-profile-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.student-profile-field-full {
+  grid-column: 1 / -1;
+}
+
+.student-profile-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.student-profile-readonly-section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-border, #eadfe2);
+}
+
+.student-profile-readonly-section h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--color-ink, #231d20);
+}
+
+.student-profile-readonly-note {
+  margin: 0 0 12px;
+  color: var(--color-muted, #6d6570);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.student-profile-facts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.student-profile-fact-item {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border, #eadfe2);
+  border-radius: 10px;
+  background: var(--color-surface, #fffcfb);
+  min-width: 0;
+}
+
+.student-profile-fact-item small {
+  color: var(--color-muted, #77717a);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.student-profile-fact-item strong {
+  color: var(--color-ink, #231d20);
+  font-size: 13px;
+}
+
+.student-profile-officer-callout {
+  border-color: #e4bcc8;
+  background: linear-gradient(180deg, #fff6f8 0%, #fffaf7 100%);
+}
+
+.student-profile-officer-seats {
+  display: grid;
+  gap: 8px;
+}
+
+.student-profile-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.student-profile-security-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.student-profile-security-row strong {
+  display: block;
+  font-size: 14px;
+  color: var(--color-ink, #231d20);
+}
+
+.student-profile-security-row p {
+  margin: 2px 0 0;
+  color: var(--color-muted, #6d6570);
+  font-size: 12.5px;
+}
+
+@media (max-width: 960px) {
+  .student-profile-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .student-profile-summary-grid,
+  .student-profile-form-grid,
+  .student-profile-facts-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

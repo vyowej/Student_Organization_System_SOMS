@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
+import { QrCodeCanvas } from '../components/attendance/EventPassCard.jsx'
 import QrScannerModal from '../components/attendance/QrScannerModal.jsx'
 import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
@@ -15,6 +16,7 @@ import SearchBar from '../components/ui/SearchBar.jsx'
 import { matchesQuery } from '../components/ui/searchUtils.js'
 import { undoAction, useToast } from '../components/ui/useToast.js'
 import { triggerFileDownload } from '../data/fileDownload.js'
+import { formatDisplayName, getUserInitials } from '../data/displayName.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
 import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
@@ -96,8 +98,8 @@ export default function OfficerAttendancePage() {
         return {
           ...registration,
           studentName:
-            student?.name ||
-            `${registration.lastName || ''}, ${registration.firstName || ''}`.replace(/^,\s*/, '') ||
+            formatDisplayName(student) ||
+            formatDisplayName(registration) ||
             registration.studentName ||
             registration.studentId,
           studentNumber: student?.studentId || registration.studentId || registration.studentNumber || '—',
@@ -139,7 +141,7 @@ export default function OfficerAttendancePage() {
     setQrScannerOpen(false)
     if (!decodedText || !activeEventId) return
     const undo = captureUndo()
-    const result = await checkInStudent(activeEventId, decodedText)
+    const result = await checkInStudent(activeEventId, decodedText, 'QR_SCAN')
     setFeedback({ ...result, id: Date.now() })
     if (result?.ok) {
       setRegistrationCode('')
@@ -152,11 +154,13 @@ export default function OfficerAttendancePage() {
   async function confirmCheckIn() {
     setConfirmCheckInOpen(false)
     const undo = captureUndo()
-    const result = await checkInStudent(activeEventId, registrationCode)
+    const result = await checkInStudent(activeEventId, registrationCode, 'MANUAL')
     setFeedback({ ...result, id: Date.now() })
     if (result?.ok) {
       setRegistrationCode('')
       showToast(`Attendance recorded for ${registrationCode.trim()}.`, 'success', undoAction(undo))
+    } else {
+      showToast(result?.message || 'Unable to record attendance.', 'error')
     }
   }
 
@@ -246,15 +250,7 @@ export default function OfficerAttendancePage() {
   }
 
   function getInitials(name = '') {
-    return (
-      name
-        .split(/[ ,]+/)
-        .map((part) => part[0])
-        .filter(Boolean)
-        .slice(0, 2)
-        .join('')
-        .toUpperCase() || 'S'
-    )
+    return getUserInitials(name, 'S')
   }
 
   return (
@@ -264,7 +260,7 @@ export default function OfficerAttendancePage() {
           { label: 'Officer Dashboard', to: '/officer/dashboard' },
           { label: 'Event Attendance' },
         ]}
-        description={`Manage event check-in sessions, broadcast random attendance codes to attendees, and monitor live turnout for ${organization.name}.`}
+        description={`Run QR-based one-time attendance check-in with backup one-time code fallback and live turnout monitoring for ${organization.name}.`}
         title="Event Attendance Station"
       />
 
@@ -349,23 +345,24 @@ export default function OfficerAttendancePage() {
             </div>
           </div>
 
-          {/* Card: Live Attendance Code Broadcast Station */}
+          {/* Card: Live QR-First Attendance Station + Backup One-Time Code */}
           <Card className="officer-page-card attendance-station-card">
             <div className="officer-page-card-heading">
               <div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                  <h2>Live Attendance Code Station</h2>
+                  <h2>Live QR Attendance Station</h2>
+                  <Badge tone="crimson">QR Primary · One-Time Access</Badge>
                   <span className={`attendance-live-badge ${sessionCodeData?.active ? 'is-active' : 'is-paused'}`}>
                     <span className="live-dot" />
                     {sessionCodeData?.active ? 'SESSION ACTIVE' : 'SESSION PAUSED'}
                   </span>
                 </div>
-                <p>Broadcast this randomly generated code on your event projector or announce it to students for instant self-attendance.</p>
+                <p>Display this Event Attendance QR code (or scan student QR passes) for one-time attendance verification. A backup one-time code is kept available if QR scanning fails.</p>
               </div>
             </div>
 
             <div className="attendance-code-broadcast-grid">
-              {/* Event Selector & Live Code Pill */}
+              {/* Left: Event Selector + Primary Event Attendance QR */}
               <div className="attendance-code-left">
                 <div className="form-field">
                   <label htmlFor="attendance-event">Selected Event</label>
@@ -386,8 +383,48 @@ export default function OfficerAttendancePage() {
                   />
                 </div>
 
-                <div className="attendance-code-display-box">
-                  <span className="attendance-code-label">EVENT ATTENDANCE CODE</span>
+                <div className="attendance-qr-primary-box">
+                  <div className="attendance-qr-canvas-wrap">
+                    <QrCodeCanvas
+                      alt={`Event attendance QR code for ${selectedEvent?.title || 'event'}`}
+                      size={172}
+                      value={sessionCodeData?.qr_payload || ''}
+                    />
+                  </div>
+                  <div className="attendance-qr-primary-copy">
+                    <span className="attendance-code-label">PRIMARY METHOD · EVENT ATTENDANCE QR</span>
+                    <strong>Scan on Student Device (One-Time Check-In)</strong>
+                    <p>
+                      Students open <Link to={`/events/${activeEventId}`}><strong>Event Details</strong></Link> and tap <strong>Scan Event Attendance QR</strong> to check in once. Duplicate scans and mixed-method retries are blocked automatically.
+                    </p>
+                    <div className="attendance-qr-primary-actions">
+                      {can.recordAttendance && (
+                        <Button
+                          className="attendance-qr-trigger"
+                          onClick={() => setQrScannerOpen(true)}
+                          type="button"
+                          variant="primary"
+                        >
+                          <Icon name="camera" size={16} />
+                          Scan Student QR Pass
+                        </Button>
+                      )}
+                      <button
+                        className="button button-secondary attendance-projector-btn"
+                        onClick={() => setIsProjectorOpen(true)}
+                        type="button"
+                      >
+                        <Icon name="external-link" size={14} /> Projector View (QR + Backup)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Backup One-Time Code & Session Controls */}
+              <div className="attendance-code-actions-panel">
+                <div className="attendance-code-display-box attendance-backup-code-box">
+                  <span className="attendance-code-label">BACKUP FALLBACK · ONE-TIME CODE</span>
                   <div className="attendance-code-pill">
                     <span className="attendance-code-text">
                       {sessionCodeData?.code || 'WMSU-....'}
@@ -395,7 +432,7 @@ export default function OfficerAttendancePage() {
                     <button
                       className="button button-ghost button-sm"
                       onClick={handleCopyCode}
-                      title="Copy code to clipboard"
+                      title="Copy backup code to clipboard"
                       type="button"
                     >
                       <Icon name="check-circle" size={14} />
@@ -403,14 +440,11 @@ export default function OfficerAttendancePage() {
                     </button>
                   </div>
                   <small className="attendance-code-hint">
-                    Participants can enter this code on the <Link to={`/events/${activeEventId}`}><strong>Event Details</strong></Link> page to record their attendance.
+                    Fallback only if a student cannot scan the QR code. Students who already checked in via QR cannot reuse this code.
                   </small>
                 </div>
-              </div>
 
-              {/* Code Controls & Actions */}
-              <div className="attendance-code-actions-panel">
-                <span className="form-field-label">Code Management</span>
+                <span className="form-field-label">Session Management</span>
                 <div className="attendance-code-btn-group">
                   {can.manageAttendanceSession && (
                     <>
@@ -421,7 +455,7 @@ export default function OfficerAttendancePage() {
                         type="button"
                       >
                         <Icon name="archive" size={14} />
-                        {isRegeneratingCode ? 'Generating…' : 'Generate New Code'}
+                        {isRegeneratingCode ? 'Refreshing…' : 'Refresh QR & Code'}
                       </button>
 
                       <button
@@ -441,59 +475,42 @@ export default function OfficerAttendancePage() {
                       </button>
                     </>
                   )}
-
-                  <button
-                    className="button button-primary attendance-projector-btn"
-                    onClick={() => setIsProjectorOpen(true)}
-                    type="button"
-                  >
-                    <Icon name="external-link" size={14} /> Projector View
-                  </button>
                 </div>
 
                 <div className="attendance-session-meta">
-                  <span>Created: {sessionCodeData?.created_at ? new Date(sessionCodeData.created_at).toLocaleTimeString() : 'Active'}</span>
-                  <span>{can.manageAttendanceSession ? 'Method: Self Check-In / Code' : 'Session controls managed by Secretary'}</span>
+                  <span>Session: {sessionCodeData?.created_at ? new Date(sessionCodeData.created_at).toLocaleTimeString() : 'Active'}</span>
+                  <span>{can.manageAttendanceSession ? 'Primary: QR Scan · Fallback: One-Time Code' : 'Session controls managed by Secretary'}</span>
                 </div>
               </div>
             </div>
 
-            {/* Manual Check-in Station for Desk / Scan */}
+            {/* Manual Check-in Fallback Desk */}
             {can.recordAttendance && (
               <>
                 <div className="attendance-manual-divider">
-                  <span>OR ENTER INDIVIDUAL STUDENT CODE</span>
+                  <span>MANUAL DESK FALLBACK (ENTER STUDENT ID OR PASS CODE)</span>
                 </div>
 
                 <form className="officer-attendance-checkin" onSubmit={handleCheckIn}>
                   <label className="form-field" htmlFor="registration-code" style={{ flex: 1 }}>
-                    <span>Scan QR or Enter Student Number / Registration ID</span>
+                    <span>Student Number / Registration Pass Code</span>
                     <input
                       autoComplete="off"
                       id="registration-code"
                       onChange={(event) => setRegistrationCode(event.target.value)}
-                      placeholder="e.g. 2024-00123 or REG-1"
+                      placeholder="e.g. 202400123 or UNIDOS-EVT1-STU2"
                       required
                       value={registrationCode}
                     />
                   </label>
                   <button
-                    className="button button-primary"
+                    className="button button-secondary"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                     type="submit"
                   >
                     <Icon name="check-circle" size={16} />
-                    Record Attendance
+                    Record Manual Check-In
                   </button>
-                  <Button
-                    className="attendance-qr-trigger"
-                    onClick={() => setQrScannerOpen(true)}
-                    type="button"
-                    variant="secondary"
-                  >
-                    <Icon name="camera" size={16} />
-                    Scan QR Pass
-                  </Button>
                 </form>
               </>
             )}
@@ -681,13 +698,26 @@ export default function OfficerAttendancePage() {
           </div>
 
           <div className="projector-code-hero">
-            <span className="projector-code-sub">ENTER THIS CODE ON THE EVENT DETAILS PAGE:</span>
-            <div className="projector-code-box">
-              <span className="projector-code-value">{sessionCodeData?.code || 'WMSU-....'}</span>
+            <span className="projector-code-sub">SCAN THIS QR CODE ON THE EVENT DETAILS PAGE (ONE-TIME CHECK-IN):</span>
+            <div className="projector-qr-showcase">
+              <div className="projector-qr-frame">
+                <QrCodeCanvas
+                  alt={`Projector QR code for ${selectedEvent?.title || 'event'}`}
+                  size={220}
+                  value={sessionCodeData?.qr_payload || ''}
+                />
+              </div>
+              <div className="projector-backup-panel">
+                <span className="projector-backup-label">QR NOT SCANNING? BACKUP ONE-TIME CODE:</span>
+                <div className="projector-code-box">
+                  <span className="projector-code-value">{sessionCodeData?.code || 'WMSU-....'}</span>
+                </div>
+                <small className="projector-backup-note">Each student can record attendance only once per event (QR or backup code).</small>
+              </div>
             </div>
             <div className="projector-status-pill">
               <span className="live-dot" />
-              <span>LIVE ATTENDANCE SESSION</span>
+              <span>LIVE QR ATTENDANCE SESSION</span>
               <span>•</span>
               <strong>{checkedInCount} of {attendees.length} Students Checked In</strong>
             </div>
@@ -698,21 +728,21 @@ export default function OfficerAttendancePage() {
               <span className="step-num">1</span>
               <div>
                 <strong>Open UNIDOS Events</strong>
-                <p>Open <strong>{selectedEvent?.title || 'this event'}</strong> on the UNIDOS Events directory on your mobile phone or laptop.</p>
+                <p>Open <strong>{selectedEvent?.title || 'this event'}</strong> on the UNIDOS Events page on your mobile phone or laptop.</p>
               </div>
             </div>
             <div className="projector-step">
               <span className="step-num">2</span>
               <div>
-                <strong>Find Self Check-In</strong>
-                <p>Scroll to the <strong>Event Self Check-In</strong> panel on the Event Details page.</p>
+                <strong>Scan Event QR Code</strong>
+                <p>Tap <strong>Scan Event Attendance QR</strong> in the Event Attendance panel and point your camera at this QR code.</p>
               </div>
             </div>
             <div className="projector-step">
               <span className="step-num">3</span>
               <div>
-                <strong>Enter Code</strong>
-                <p>Type <code>{sessionCodeData?.code || 'WMSU-....'}</code> and submit to confirm your presence.</p>
+                <strong>Backup Code Option</strong>
+                <p>If QR scanning fails, choose <strong>Use Backup One-Time Code</strong> and enter <code>{sessionCodeData?.code || 'WMSU-....'}</code>.</p>
               </div>
             </div>
           </div>

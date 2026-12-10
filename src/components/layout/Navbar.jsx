@@ -13,7 +13,9 @@ import Button from '../ui/Button.jsx'
 import Icon from '../ui/Icon.jsx'
 import Modal from '../ui/Modal.jsx'
 import WmsuLogo from '../ui/WmsuLogo.jsx'
-import { formatDisplayName } from '../../data/displayName.js'
+import { UserAvatar } from '../ui/UserAvatar.jsx'
+import { getUserProfileSummary } from '../../data/displayName.js'
+import { hasOfficerAccess, hasStudentAccess } from '../../data/orgWorkspace.js'
 
 function Brand({ to = '/' }) {
   return (
@@ -36,6 +38,8 @@ function NotificationPopover({
   notifications,
   onMarkAllNotificationsRead,
   onMarkNotificationRead,
+  onDeleteNotification,
+  onRefreshNotifications,
 }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -124,13 +128,38 @@ function NotificationPopover({
           </span>
           {!item.read && <i aria-label="Unread" className="notification-unread-dot" />}
         </button>
-        {item.canReview ? (
-          <button className="notification-review" onClick={() => openItem(item)} type="button">Review</button>
-        ) : (
-          <button className="notification-review" onClick={() => openItem(item)} type="button">View</button>
-        )}
+        <div className="notification-item-actions">
+          <button className="notification-review" onClick={() => openItem(item)} type="button">
+            {item.canReview ? 'Review' : 'View'}
+          </button>
+          {onDeleteNotification && (
+            <button
+              aria-label={`Dismiss notification: ${item.title}`}
+              className="notification-dismiss"
+              onClick={(event) => {
+                event.stopPropagation()
+                onDeleteNotification(item)
+              }}
+              title="Dismiss notification"
+              type="button"
+            >
+              ×
+            </button>
+          )}
+        </div>
       </article>
     )
+  }
+
+  function togglePopover() {
+    if (open) {
+      setOpenAtPath(null)
+      setMoreOpen(false)
+    } else {
+      setOpenAtPath(location.pathname)
+      setMoreOpen(false)
+      onRefreshNotifications?.()
+    }
   }
 
   return (
@@ -140,7 +169,7 @@ function NotificationPopover({
         aria-expanded={open}
         aria-haspopup="dialog"
         className="icon-button notification-button"
-        onClick={() => setOpenAtPath(open ? null : location.pathname)}
+        onClick={togglePopover}
         ref={triggerRef}
         type="button"
       >
@@ -159,12 +188,35 @@ function NotificationPopover({
               <div aria-hidden="true" className="notification-sheet-handle" />
               <header className="notification-popover-header">
                 <h2>{title}</h2>
-                <div>
-                  <Link aria-label={`Open full ${title.toLowerCase()} page`} className="icon-button notification-open-page" onClick={() => setOpenAtPath(null)} to={notificationLink}>
+                <div className="notification-popover-header-actions">
+                  {notificationCount > 0 && (
+                    <button
+                      className="notification-inline-mark-all"
+                      onClick={() => {
+                        onMarkAllNotificationsRead()
+                        setMoreOpen(false)
+                      }}
+                      type="button"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                  <Link aria-label={`Open full ${title.toLowerCase()} destination`} className="icon-button notification-open-page" onClick={() => setOpenAtPath(null)} to={notificationLink}>
                     <Icon name="arrow-right" size={17} />
                   </Link>
                   <button aria-expanded={moreOpen} aria-label="More notification options" className="icon-button notification-more" onClick={() => setMoreOpen((current) => !current)} type="button">•••</button>
-                  {moreOpen && <button className="notification-mark-all" onClick={() => { onMarkAllNotificationsRead(); setMoreOpen(false) }} type="button">Mark all as read</button>}
+                  {moreOpen && (
+                    <button
+                      className="notification-mark-all"
+                      onClick={() => {
+                        onMarkAllNotificationsRead()
+                        setMoreOpen(false)
+                      }}
+                      type="button"
+                    >
+                      Mark all as read
+                    </button>
+                  )}
                 </div>
               </header>
               <div aria-label="Notifications filter" className="notification-tabs" role="group">
@@ -224,6 +276,8 @@ export default function Navbar({
   notifications = [],
   onMarkAllNotificationsRead = () => {},
   onMarkNotificationRead = () => {},
+  onDeleteNotification,
+  onRefreshNotifications,
   profileLink,
   onMenuClick,
   isMenuOpen,
@@ -255,6 +309,12 @@ export default function Navbar({
 
   const isGlobalAdmin = Boolean(currentUser?.isGlobalAdmin || currentUser?.role === 'ADMIN')
   const isCoordinator = Boolean(currentUser?.isCoordinator)
+  const canOpenOfficerPortal = hasOfficerAccess(currentUser)
+  const canOpenStudentPortal = hasStudentAccess(currentUser)
+  const userProfile = getUserProfileSummary(currentUser, {
+    activePortalRole: role,
+    officerPositionLabel,
+  })
 
   function closeLogoutDialog() {
     setLogoutOpen(false)
@@ -302,20 +362,7 @@ export default function Navbar({
         <span className="topbar-role">{roleLabel}</span>
       </div>
       <div className="topbar-actions">
-        <span className="topbar-user-name">{formatDisplayName(currentUser)}</span>
         <div className="topbar-switchers">
-          {isGlobalAdmin && role !== 'Student Affairs Admin' && (
-            <button
-              className="portal-switcher"
-              onClick={() => {
-                setActiveRole('ADMIN')
-                navigate('/admin/dashboard')
-              }}
-              type="button"
-            >
-              Admin Portal
-            </button>
-          )}
           {isGlobalAdmin && role !== 'Organization Adviser' && (
             <button
               className="portal-switcher"
@@ -326,6 +373,42 @@ export default function Navbar({
               type="button"
             >
               Adviser View
+            </button>
+          )}
+          {isGlobalAdmin && role !== 'Student Affairs Admin' && (
+            <button
+              className="portal-switcher"
+              onClick={() => {
+                setActiveRole('ADMIN')
+                navigate('/admin/dashboard')
+              }}
+              type="button"
+            >
+              Back to Admin
+            </button>
+          )}
+          {!isGlobalAdmin && role === 'Student' && canOpenOfficerPortal && (
+            <button
+              className="portal-switcher"
+              onClick={() => {
+                setActiveRole('OFFICER')
+                navigate('/officer/dashboard')
+              }}
+              type="button"
+            >
+              Officer Portal
+            </button>
+          )}
+          {!isGlobalAdmin && role === 'Organization Officer' && canOpenStudentPortal && (
+            <button
+              className="portal-switcher"
+              onClick={() => {
+                setActiveRole('STUDENT')
+                navigate('/student/dashboard')
+              }}
+              type="button"
+            >
+              Student Portal
             </button>
           )}
           {role === 'Organization Officer' && (() => {
@@ -354,18 +437,6 @@ export default function Navbar({
               </select>
             )
           })()}
-          {isGlobalAdmin && role !== 'Organization Officer' && (
-            <button
-              className="portal-switcher"
-              onClick={() => {
-                setActiveRole('OFFICER')
-                navigate('/officer/dashboard')
-              }}
-              type="button"
-            >
-              Officer View
-            </button>
-          )}
           {isCoordinator && !isGlobalAdmin && role === 'Organization Adviser' && (
             <button
               className="portal-switcher"
@@ -390,12 +461,23 @@ export default function Navbar({
             notificationCount={notificationCount}
             notificationLink={notificationLink}
             notifications={notifications}
+            onDeleteNotification={onDeleteNotification}
             onMarkAllNotificationsRead={onMarkAllNotificationsRead}
             onMarkNotificationRead={onMarkNotificationRead}
+            onRefreshNotifications={onRefreshNotifications}
             role={role}
           />
-          <Link aria-label="Open profile or settings" className="icon-button profile-link" to={profileLink} title="Profile">
-            <Icon className="topbar-icon" name="user" size={20} />
+          <Link
+            aria-label={`Open profile for ${userProfile.fullName}`}
+            className="topbar-profile-chip"
+            title={`${userProfile.fullName} · ${userProfile.roleLabel}`}
+            to={profileLink}
+          >
+            <UserAvatar person={currentUser} size="sm" />
+            <span className="topbar-profile-copy">
+              <strong>{userProfile.fullName}</strong>
+              <small>{userProfile.roleLabel}</small>
+            </span>
           </Link>
           <Button className="topbar-logout" onClick={() => setLogoutOpen(true)} variant="secondary">Logout</Button>
         </div>

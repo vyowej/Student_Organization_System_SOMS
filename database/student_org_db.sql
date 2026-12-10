@@ -124,12 +124,16 @@ CREATE TABLE organizations (
     created_by        INTEGER REFERENCES users(id) ON DELETE SET NULL,
     approved_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
     approved_at       TIMESTAMPTZ,
-    eligible_level    education_level DEFAULT 'UNDERGRADUATE',
-    min_year_level    INTEGER,
-    max_year_level    INTEGER,
-    eligibility_notes TEXT,
-    created_at        TIMESTAMPTZ     NOT NULL DEFAULT now(),
-    updated_at        TIMESTAMPTZ     NOT NULL DEFAULT now(),
+    eligible_level       education_level DEFAULT 'UNDERGRADUATE',
+    min_year_level       INTEGER,
+    max_year_level       INTEGER,
+    eligibility_notes    TEXT,
+    membership_type      VARCHAR(30)     NOT NULL DEFAULT 'WIDE',
+    private_access_mode  VARCHAR(30)     NOT NULL DEFAULT 'INVITE_ONLY',
+    private_access_code  VARCHAR(64),
+    private_access_notes TEXT,
+    created_at           TIMESTAMPTZ     NOT NULL DEFAULT now(),
+    updated_at           TIMESTAMPTZ     NOT NULL DEFAULT now(),
 
     -- Ensures department_id belongs to the specified college_id
     CONSTRAINT fk_org_department_college
@@ -147,6 +151,14 @@ CREATE TABLE organizations (
         (min_year_level IS NULL OR min_year_level BETWEEN 1 AND 6) AND
         (max_year_level IS NULL OR max_year_level BETWEEN 1 AND 6) AND
         (min_year_level IS NULL OR max_year_level IS NULL OR min_year_level <= max_year_level)
+    ),
+
+    -- Enforces valid organization membership & access configuration
+    CONSTRAINT chk_org_membership_type CHECK (
+        membership_type IN ('WIDE', 'PRIVATE', 'OFFICER_ONLY')
+    ),
+    CONSTRAINT chk_org_private_access_mode CHECK (
+        private_access_mode IN ('INVITE_ONLY', 'ACCESS_CODE', 'ELIGIBLE_ONLY')
     )
 );
 
@@ -238,17 +250,38 @@ CREATE TABLE organization_members (
 );
 
 CREATE TABLE organization_applications (
-    id              INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    organization_id INTEGER NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-    applicant_id    INTEGER NOT NULL REFERENCES students(id)      ON DELETE CASCADE,
-    message         TEXT,
-    cor_file_name   VARCHAR(255),
-    cor_file_data   TEXT,
-    status          application_status NOT NULL DEFAULT 'PENDING',
-    reviewed_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    reviewed_at     TIMESTAMPTZ,
-    review_remarks  TEXT,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    organization_id   INTEGER NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    applicant_id      INTEGER NOT NULL REFERENCES students(id)      ON DELETE CASCADE,
+    application_type  VARCHAR(20) NOT NULL DEFAULT 'MEMBER' CHECK (application_type IN ('MEMBER', 'OFFICER')),
+    desired_position  member_position DEFAULT 'MEMBER',
+    desired_committee VARCHAR(120),
+    message           TEXT,
+    cor_file_name     VARCHAR(255),
+    cor_file_data     TEXT,
+    status            application_status NOT NULL DEFAULT 'PENDING',
+    reviewed_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at       TIMESTAMPTZ,
+    review_remarks    TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Per-organization Role-Based Access Control (RBAC) overrides & presidential delegation
+CREATE TABLE organization_role_permissions (
+    id                 INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    organization_id    INTEGER     NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    role_code          VARCHAR(30) NOT NULL CHECK (
+                           role_code IN (
+                               'ADVISER', 'PRESIDENT', 'VICE_PRESIDENT', 'SECRETARY',
+                               'TREASURER', 'AUDITOR', 'PRO', 'OTHER_OFFICER'
+                           )
+                       ),
+    permissions        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    presidential_grant BOOLEAN     NOT NULL DEFAULT false,
+    updated_by         INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (organization_id, role_code)
 );
 
 CREATE UNIQUE INDEX uq_one_pending_application
@@ -272,6 +305,8 @@ CREATE TABLE events (
     -- Insert Google Drive API shared folder URL / file ID here for event documents.
     -- ============================================================
     drive_folder_id      TEXT,                              -- Google Drive Folder ID
+    image_name           VARCHAR(255),
+    image_data           TEXT,
     compliance_file_name VARCHAR(255),
     compliance_file_data TEXT,
     supporting_documents JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -309,6 +344,15 @@ CREATE TABLE attendance (
     verified_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
     recorded_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
     UNIQUE (event_id, student_id)
+);
+
+CREATE TABLE attendance_session_codes (
+    event_id   INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+    code       VARCHAR(32) NOT NULL,
+    qr_token   VARCHAR(64),
+    active     BOOLEAN     NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- ============================================================
@@ -429,6 +473,10 @@ CREATE TRIGGER trg_events_updated_at
     BEFORE UPDATE ON events
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+CREATE TRIGGER trg_org_role_permissions_updated_at
+    BEFORE UPDATE ON organization_role_permissions
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
 -- Enforce at most ONE active president per organization
 CREATE OR REPLACE FUNCTION trg_enforce_single_active_president()
 RETURNS trigger AS $$
@@ -524,6 +572,8 @@ CREATE INDEX idx_students_program            ON students (program_id);
 CREATE INDEX idx_orgs_college                ON organizations (college_id);
 CREATE INDEX idx_orgs_department             ON organizations (department_id);
 CREATE INDEX idx_orgs_status                 ON organizations (status);
+CREATE INDEX idx_orgs_membership_type        ON organizations (membership_type);
+CREATE INDEX idx_org_role_permissions_org    ON organization_role_permissions (organization_id);
 CREATE INDEX idx_org_members_student         ON organization_members (student_id);
 CREATE INDEX idx_org_members_status          ON organization_members (organization_id, status);
 CREATE INDEX idx_org_applications_applicant ON organization_applications (applicant_id);

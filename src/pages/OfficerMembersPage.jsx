@@ -6,13 +6,16 @@ import 'datatables.net-dt/css/dataTables.dataTables.min.css'
 import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
+import CorDocumentPreview from '../components/ui/CorDocumentPreview.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
+import RbacPermissionsManager from '../components/officer/RbacPermissionsManager.jsx'
 import { useToast } from '../components/ui/useToast.js'
 import {
+  ADVISER_HIERARCHY_ENTRY,
   OFFICER_HIERARCHY,
   ORGANIZATION_COMMITTEES,
   YEAR_LEVEL_OPTIONS,
@@ -24,8 +27,8 @@ import {
 } from '../data/officerHierarchy.js'
 import { canModifyTargetOfficer, getOfficerPermissions } from '../data/officerPermissions.js'
 import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
-import { formatDisplayName, isValidEmail } from '../data/displayName.js'
-import { downloadFileFromEndpoint, validateUploadFile } from '../data/fileDownload.js'
+import { formatDisplayName, getUserInitials, isValidEmail } from '../data/displayName.js'
+import { validateUploadFile } from '../data/fileDownload.js'
 
 const statusTones = { ACTIVE: 'success', SUSPENDED: 'warning', INACTIVE: 'neutral' }
 const statusFilters = ['All', 'Active', 'Suspended', 'Inactive']
@@ -57,19 +60,24 @@ export default function OfficerMembersPage() {
     assignOfficerPosition,
     currentUser,
     demoteOfficerMember,
-    officerMemberCount,
     officerMembers = [],
     officerPermissions: contextPermissions,
+    rbacByOrganization = {},
     removeOfficerMember,
+    updateOrganizationRolePermissions,
   } = useOutletContext()
   const { showToast } = useToast()
 
   const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
-  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
+  const officerPermissions =
+    contextPermissions ||
+    getOfficerPermissions(currentUser, organization.id, officerMembers, rbacByOrganization)
   const { can, assignableRoles } = officerPermissions
+  const orgRbacMatrix = organization?.id ? rbacByOrganization[String(organization.id)] || null : null
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
+  const [roleGroupFilter, setRoleGroupFilter] = useState('All')
   const [positionFilter, setPositionFilter] = useState('All Roles')
   const [viewingMember, setViewingMember] = useState(null)
 
@@ -114,22 +122,36 @@ export default function OfficerMembersPage() {
     [officerMembers, organization.id]
   )
 
+  const activeOfficersCount = useMemo(
+    () => orgMembers.filter((m) => m.status === 'ACTIVE' && m.rawPosition !== 'MEMBER').length,
+    [orgMembers]
+  )
+  const regularMembersCount = useMemo(
+    () => orgMembers.filter((m) => m.status === 'ACTIVE' && m.rawPosition === 'MEMBER').length,
+    [orgMembers]
+  )
+
   const filteredMembers = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase()
     return orgMembers.filter((member) => {
       const entry = getHierarchyEntry(member.rawPosition || member.position)
+      const isRegularMember = entry.code === 'MEMBER'
       const matchesSearch =
         !normalizedSearch ||
         [formatDisplayName(member), member.studentId, member.program, member.committee, entry.title]
           .some((value) => String(value || '').toLowerCase().includes(normalizedSearch))
       const matchesStatus = statusFilter === 'All' || member.status === statusFilter.toUpperCase()
+      const matchesRoleGroup =
+        roleGroupFilter === 'All' ||
+        (roleGroupFilter === 'Officers' && !isRegularMember) ||
+        (roleGroupFilter === 'Regular Members' && isRegularMember)
       const matchesPosition =
         positionFilter === 'All Roles' ||
         entry.code === positionFilter ||
         entry.title === positionFilter
-      return matchesSearch && matchesStatus && matchesPosition
+      return matchesSearch && matchesStatus && matchesRoleGroup && matchesPosition
     })
-  }, [orgMembers, positionFilter, search, statusFilter])
+  }, [orgMembers, positionFilter, roleGroupFilter, search, statusFilter])
 
   useStickyOffset(tableRef, [filteredMembers])
 
@@ -274,6 +296,14 @@ export default function OfficerMembersPage() {
       event.target.value = ''
       return
     }
+    const lowerName = String(file.name || '').toLowerCase()
+    const validExt = /\.(jpe?g|png|webp)$/.test(lowerName)
+    const validMime = !file.type || /^image\/(jpeg|jpg|png|webp)$/i.test(file.type)
+    if (!validExt || !validMime) {
+      setEnrollError('COR must be a clear image file (JPG, PNG, or WEBP).')
+      event.target.value = ''
+      return
+    }
     try {
       const dataUrl = await readFileAsDataUrl(file)
       setEnrollForm((prev) => ({ ...prev, corFileName: file.name, corFileData: dataUrl }))
@@ -342,15 +372,7 @@ export default function OfficerMembersPage() {
   )
 
   function getMemberInitials(member) {
-    return (
-      formatDisplayName(member)
-        .split(/[ ,]+/)
-        .map((part) => part[0])
-        .filter(Boolean)
-        .slice(0, 2)
-        .join('')
-        .toUpperCase() || 'OF'
-    )
+    return getUserInitials(member, 'OF')
   }
 
   return (
@@ -359,49 +381,46 @@ export default function OfficerMembersPage() {
         actions={
           can.enrollOfficers ? (
             <Button onClick={() => { setEnrollError(''); setEnrollOpen(true) }} variant="primary">
-              <Icon name="plus" size={16} /> Enroll Officer
+              <Icon name="plus" size={16} /> Enroll Member / Officer
             </Button>
           ) : null
         }
         breadcrumbs={[
           { label: 'Officer Dashboard', to: '/officer/dashboard' },
-          { label: 'Officers & Committees' },
+          { label: 'Officers & RBAC' },
         ]}
-        description={`Manage the officer hierarchy, assigned committees, demotions, and roster of ${organization.name}.`}
-        title="Organization Officers & Committees"
+        description={`Manage the Faculty Adviser & Officer hierarchy, regular member roster, and RBAC permissions for ${organization.name}.`}
+        title="Officers, Members & RBAC"
       />
 
-      {!can.manageOfficerHierarchy && !can.enrollOfficers && (
+      {!can.manageOfficerHierarchy && !can.enrollOfficers && !can.manageRolePermissions && (
         <PositionAccessNotice
-          actionSummary="Hierarchy seat reassignments, role updates, demotions, and removals are managed by the President; enrolling new officers is handled by the Vice President."
+          actionSummary="Hierarchy seat reassignments, role updates, demotions, removals, and RBAC configuration require authorized hierarchy permissions."
           officerPermissions={officerPermissions}
-          requiredRole="President (hierarchy) and Vice President (enrollment)"
-        />
-      )}
-      {can.manageOfficerHierarchy && !can.enrollOfficers && (
-        <PositionAccessNotice
-          actionSummary="As President, you control executive seat assignments, role updates, demotions, and officer removals. Direct enrollment of new officers is delegated to the Vice President."
-          officerPermissions={officerPermissions}
-          tone="info"
-        />
-      )}
-      {!can.manageOfficerHierarchy && can.enrollOfficers && (
-        <PositionAccessNotice
-          actionSummary="As Vice President, you can directly enroll new officers into Ranks 3–8. Reassigning executive seats, changing roles, demoting, or removing existing officers is reserved for the President."
-          officerPermissions={officerPermissions}
-          tone="info"
+          requiredRole="President or an authorized officer via RBAC"
         />
       )}
 
       <Card className="officer-page-card officer-officers-card">
         <div className="officer-page-card-heading">
           <div>
-            <h2>Executive Officer Hierarchy</h2>
-            <p>Defined rank structure paired with standing committees for {organization.name}.</p>
+            <h2>Organization Hierarchy (Adviser &amp; Executive Council)</h2>
+            <p>Faculty Adviser oversight (Tier 0) paired with Executive Officers (Ranks 1–6) for {organization.name}.</p>
           </div>
-          <Badge tone="crimson">Rank 1 – Rank 8 Hierarchy</Badge>
+          <Badge tone="crimson">Tier 0 Adviser · Ranks 1–8</Badge>
         </div>
         <div className="officer-position-grid">
+          <article className="officer-position-card" key="ADVISER">
+            <span className="officer-position-tag">
+              Tier 0 · {ADVISER_HIERARCHY_ENTRY.title}
+            </span>
+            <strong>{organization.adviser && organization.adviser !== 'Unassigned' ? organization.adviser : 'Adviser Unassigned'}</strong>
+            <small>{ADVISER_HIERARCHY_ENTRY.defaultCommittee}</small>
+            {organization.adviserEmail && <small>{organization.adviserEmail}</small>}
+            <Badge tone={organization.adviser && organization.adviser !== 'Unassigned' ? 'warning' : 'neutral'}>
+              {organization.adviser && organization.adviser !== 'Unassigned' ? 'RBAC Configured' : 'Unassigned'}
+            </Badge>
+          </article>
           {hierarchySlots.map(({ tier, member }) => (
             <article className="officer-position-card" key={tier.code}>
               <span className="officer-position-tag">
@@ -410,7 +429,7 @@ export default function OfficerMembersPage() {
               <strong>{member ? formatDisplayName(member) : 'Seat Vacant'}</strong>
               <small>{member ? (member.committee || tier.defaultCommittee) : tier.defaultCommittee}</small>
               {member && <small>ID: {member.studentId}</small>}
-              {can.manageOfficerHierarchy ? (
+              {can.manageOfficerHierarchy && (tier.code !== 'PRESIDENT' || officerPermissions.positionCode === 'PRESIDENT' || officerPermissions.isAdminOverride) ? (
                 <Button
                   disabled={orgMembers.filter((m) => m.status === 'ACTIVE').length === 0}
                   onClick={() => {
@@ -433,16 +452,26 @@ export default function OfficerMembersPage() {
         </div>
       </Card>
 
+      {organization?.id && (
+        <RbacPermissionsManager
+          canManageRbac={Boolean(can.manageRolePermissions)}
+          onSaveRolePermissions={updateOrganizationRolePermissions}
+          organizationId={organization.id}
+          organizationName={organization.name}
+          rbacMatrix={orgRbacMatrix}
+        />
+      )}
+
       <Card className="officer-member-management">
         <div className="officer-member-toolbar">
           <div>
-            <h2>{organization.name} Officer Roster</h2>
+            <h2>{organization.name} Roster (Officers &amp; Regular Members)</h2>
             <p>
-              {officerMemberCount} active officers <span aria-hidden="true">·</span> Update hierarchy rank, committee, demote, or remove officers
+              {activeOfficersCount} active officers <span aria-hidden="true">·</span> {regularMembersCount} regular members <span aria-hidden="true">·</span> Update hierarchy rank, promote regular members, or manage seats
             </p>
           </div>
           <label className="officer-member-search">
-            <span className="sr-only">Search officers by name, numeric ID, program, or committee</span>
+            <span className="sr-only">Search officers and members by name, numeric ID, program, or committee</span>
             <Icon name="search" size={16} />
             <input
               onChange={(event) => setSearch(event.target.value)}
@@ -454,6 +483,19 @@ export default function OfficerMembersPage() {
         </div>
 
         <div aria-label="Filter officer status and hierarchy role" className="officer-filter-row">
+          <div className="officer-member-status-filters" role="group">
+            {['All', 'Officers', 'Regular Members'].map((group) => (
+              <button
+                aria-pressed={roleGroupFilter === group}
+                className={`officer-filter-button${roleGroupFilter === group ? ' is-selected' : ''}`}
+                key={group}
+                onClick={() => setRoleGroupFilter(group)}
+                type="button"
+              >
+                {group}
+              </button>
+            ))}
+          </div>
           <div className="officer-member-status-filters" role="group">
             {statusFilters.map((filter) => (
               <button
@@ -473,7 +515,7 @@ export default function OfficerMembersPage() {
               <option value="All Roles">All Roles</option>
               {OFFICER_HIERARCHY.map((role) => (
                 <option key={role.code} value={role.code}>
-                  Rank {role.rank}: {role.title}
+                  {role.code === 'MEMBER' ? role.title : `Rank ${role.rank}: ${role.title}`}
                 </option>
               ))}
             </select>
@@ -523,8 +565,8 @@ export default function OfficerMembersPage() {
                       {member.studentId}
                     </td>
                     <td data-label="Hierarchy Role">
-                      <Badge tone={tier.rank <= 2 ? 'crimson' : tier.rank <= 6 ? 'info' : 'neutral'}>
-                        Rank {tier.rank} · {displayRole}
+                      <Badge tone={tier.code === 'MEMBER' ? 'neutral' : tier.rank <= 2 ? 'crimson' : tier.rank <= 6 ? 'info' : 'neutral'}>
+                        {tier.code === 'MEMBER' ? 'Regular Member' : `Rank ${tier.rank} · ${displayRole}`}
                       </Badge>
                     </td>
                     <td data-label="Assigned Committee">{member.committee || tier.defaultCommittee}</td>
@@ -601,33 +643,19 @@ export default function OfficerMembersPage() {
                 <dd>{viewingMember.committee || getHierarchyEntry(viewingMember.rawPosition || viewingMember.position).defaultCommittee}</dd>
               </div>
               <div>
-                <dt>COR</dt>
-                <dd style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span>{viewingMember.corFileName || 'Verified on institutional record'}</span>
-                  {viewingMember.hasCor && (
-                    <Button
-                      onClick={async () => {
-                        const res = await downloadFileFromEndpoint({
-                          endpoint: `/api/members/${viewingMember.id}/cor`,
-                          dataField: 'cor_file_data',
-                          nameField: 'cor_file_name',
-                          fallbackName: viewingMember.corFileName || 'COR-document',
-                        })
-                        if (!res.ok) showToast(res.error || 'Unable to download COR file.', 'error')
-                      }}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      Download COR
-                    </Button>
-                  )}
-                </dd>
-              </div>
-              <div>
                 <dt>Status</dt>
                 <dd><Badge tone={statusTones[viewingMember.status]}>{formatStatus(viewingMember.status)}</Badge></dd>
               </div>
             </dl>
+            <div style={{ marginTop: '14px' }}>
+              <CorDocumentPreview
+                endpoint={`/api/members/${viewingMember.id}/cor`}
+                fileName={viewingMember.corFileName || 'COR-document'}
+                hasCor={Boolean(viewingMember.hasCor)}
+                onDownloadError={(msg) => showToast(msg, 'error')}
+                studentName={formatDisplayName(viewingMember)}
+              />
+            </div>
           </div>
         )}
       </Modal>
@@ -655,9 +683,9 @@ export default function OfficerMembersPage() {
             }}
             value={editPosition}
           >
-            {OFFICER_HIERARCHY.map((role) => (
+            {assignableRoles.map((role) => (
               <option key={role.code} value={role.code}>
-                Rank {role.rank}: {role.title}
+                {role.code === 'MEMBER' ? role.title : `Rank ${role.rank}: ${role.title}`}
                 {role.code === 'PRESIDENT' && existingPresidentForEdit
                   ? ` (Currently: ${formatDisplayName(existingPresidentForEdit)})`
                   : ''}
@@ -691,7 +719,7 @@ export default function OfficerMembersPage() {
         {editPosition === 'PRESIDENT' && existingPresidentForEdit && (
           <div className="status-callout status-callout--warning">
             <strong>President Reassignment Notice:</strong> Assigning this officer as President will automatically transition{' '}
-            <b>{formatDisplayName(existingPresidentForEdit)}</b> to Committee Member.
+            <b>{formatDisplayName(existingPresidentForEdit)}</b> to Regular Member.
           </div>
         )}
 
@@ -809,7 +837,7 @@ export default function OfficerMembersPage() {
         </p>
         {assignedPositionCode === 'PRESIDENT' && existingPresidentForTarget && (
           <div className="status-callout status-callout--warning">
-            <strong>Notice:</strong> Current President <b>{formatDisplayName(existingPresidentForTarget)}</b> will be transitioned to Committee Member.
+            <strong>Notice:</strong> Current President <b>{formatDisplayName(existingPresidentForTarget)}</b> will be transitioned to Regular Member.
           </div>
         )}
         <div className="officer-modal-actions">
@@ -818,12 +846,12 @@ export default function OfficerMembersPage() {
         </div>
       </Modal>
 
-      {/* Enroll Officer Modal */}
+      {/* Enroll Member / Officer Modal */}
       <Modal
         onClose={() => setEnrollOpen(false)}
         open={enrollOpen}
         size="md"
-        title={`Enroll Officer — ${organization.name}`}
+        title={`Enroll Member / Officer — ${organization.name}`}
       >
         <form className="admin-settings-form" onSubmit={handleEnrollOfficer}>
           <div className="modal-form-grid">
@@ -973,12 +1001,28 @@ export default function OfficerMembersPage() {
             </div>
           </div>
 
+          {enrollForm.position === 'OTHER_OFFICER' && (
+            <div className="modal-field-compact">
+              <label className="admin-field-label" htmlFor="enroll-custom-title">
+                Specific Officer / Chairperson Title
+              </label>
+              <input
+                className="input"
+                id="enroll-custom-title"
+                onChange={(e) => setEnrollForm((prev) => ({ ...prev, customTitle: e.target.value }))}
+                placeholder="e.g. Programs & Events Chairperson"
+                type="text"
+                value={enrollForm.customTitle || ''}
+              />
+            </div>
+          )}
+
           <div className="modal-field-compact">
             <label className="admin-field-label" htmlFor="enroll-cor-file">
-              COR <span aria-hidden="true" className="required-asterisk">*</span>
+              COR Image (JPG, PNG, or WEBP) <span aria-hidden="true" className="required-asterisk">*</span>
             </label>
             <input
-              accept=".pdf,.jpg,.jpeg,.png"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
               className="input"
               id="enroll-cor-file"
               onChange={handleEnrollCorChange}

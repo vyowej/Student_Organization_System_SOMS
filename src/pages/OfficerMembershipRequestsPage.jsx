@@ -3,19 +3,21 @@ import { useOutletContext } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
+import CorDocumentPreview from '../components/ui/CorDocumentPreview.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import Modal from '../components/ui/Modal.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import PositionAccessNotice from '../components/officer/PositionAccessNotice.jsx'
 import { useToast } from '../components/ui/useToast.js'
-import { formatDisplayName } from '../data/displayName.js'
-import { downloadFileFromEndpoint } from '../data/fileDownload.js'
+import { formatDisplayName, getUserInitials } from '../data/displayName.js'
 import {
+  OFFICER_ROLES_ONLY,
   ORGANIZATION_COMMITTEES,
   getHierarchyEntry,
 } from '../data/officerHierarchy.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
+import { getMembershipTypeMeta } from '../data/organizationTypes.js'
 import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
 
 const statusTones = { PENDING: 'warning', APPROVED: 'success', REJECTED: 'danger' }
@@ -29,11 +31,14 @@ export default function OfficerMembershipRequestsPage() {
     officerMembers = [],
     officerMembershipRequests = [],
     officerPermissions: contextPermissions,
+    rbacByOrganization,
     rejectOfficerMembershipRequest,
   } = useOutletContext()
   const { showToast } = useToast()
   const organization = resolveActiveOrganization(adminOrganizations, currentUser, FALLBACK_ORGANIZATION)
-  const officerPermissions = contextPermissions || getOfficerPermissions(currentUser, organization.id, officerMembers)
+  const officerPermissions =
+    contextPermissions ||
+    getOfficerPermissions(currentUser, organization.id, officerMembers, rbacByOrganization)
   const { can, assignableRoles } = officerPermissions
 
   const [activeFilter, setActiveFilter] = useState('PENDING')
@@ -77,8 +82,45 @@ export default function OfficerMembershipRequestsPage() {
       })
   }, [activeFilter, orgRequests, search, nameOf])
 
+  const officerAssignableRoles = assignableRoles.filter((role) => role.code !== 'MEMBER')
+  const orgTypeMeta = getMembershipTypeMeta(organization.membershipType)
+
+  function openApproveModal(request) {
+    setApproveTarget(request)
+    if (request.applicationType === 'OFFICER') {
+      const preferred = officerAssignableRoles.find((r) => r.code === request.desiredPosition)?.code
+        || officerAssignableRoles[0]?.code
+        || OFFICER_ROLES_ONLY[OFFICER_ROLES_ONLY.length - 1].code
+      setApprovePosition(preferred)
+      setApproveCommittee(request.desiredCommittee || getHierarchyEntry(preferred).defaultCommittee)
+    } else {
+      setApprovePosition('MEMBER')
+      setApproveCommittee('General Membership')
+    }
+    setApproveCustomTitle('')
+  }
+
   async function approve() {
     if (!approveTarget) return
+    const isMemberApplication = approveTarget.applicationType !== 'OFFICER'
+
+    if (isMemberApplication) {
+      const result = await approveOfficerMembershipRequest(approveTarget.id, 'MEMBER')
+      if (result && result.ok !== false) {
+        showToast(
+          `${nameOf(approveTarget)} approved as a Regular Member of ${approveTarget.organizationName || organization.name}.`,
+          'success'
+        )
+        setApproveTarget(null)
+        setApprovePosition('OTHER_OFFICER')
+        setApproveCommittee('Programs & Events Committee')
+        setApproveCustomTitle('')
+      } else {
+        showToast(result?.error || 'Unable to approve membership application.', 'error')
+      }
+      return
+    }
+
     const isPresident = approvePosition === 'PRESIDENT'
     if (isPresident && existingPresident) {
       showToast(
@@ -104,7 +146,7 @@ export default function OfficerMembershipRequestsPage() {
       setApproveCommittee('Programs & Events Committee')
       setApproveCustomTitle('')
     } else {
-      showToast(result?.error || 'Unable to approve officer onboarding request.', 'error')
+      showToast(result?.error || 'Unable to approve officer application.', 'error')
     }
   }
 
@@ -144,16 +186,17 @@ export default function OfficerMembershipRequestsPage() {
         {requests.map((request) => (
           <article className="officer-request-history-card" key={request.id}>
             <div aria-hidden="true" className="officer-request-history-avatar">
-              {nameOf(request)
-                .split(/[ ,]+/)
-                .map((part) => part[0])
-                .filter(Boolean)
-                .slice(0, 2)
-                .join('')
-                .toUpperCase()}
+              {getUserInitials(request, 'S')}
             </div>
             <div className="officer-request-history-info">
-              <strong>{nameOf(request)}</strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                <strong>{nameOf(request)}</strong>
+                <Badge tone={request.applicationType === 'OFFICER' ? 'crimson' : 'info'}>
+                  {request.applicationType === 'OFFICER'
+                    ? `Officer Application · ${request.desiredRole}`
+                    : 'Regular Member Application'}
+                </Badge>
+              </div>
               <span>
                 {request.studentId} <i aria-hidden="true">·</i> {request.program}
                 {request.corFileName && (
@@ -182,11 +225,7 @@ export default function OfficerMembershipRequestsPage() {
               {can.reviewApplications && request.status === 'PENDING' && String(request.studentId) !== String(currentUser?.studentId) && (
                 <>
                   <Button
-                    onClick={() => {
-                      setApproveTarget(request)
-                      setApprovePosition('OTHER_OFFICER')
-                      setApproveCommittee('Programs & Events Committee')
-                    }}
+                    onClick={() => openApproveModal(request)}
                     variant="primary"
                   >
                     Approve
@@ -206,7 +245,7 @@ export default function OfficerMembershipRequestsPage() {
                 <span className="officer-readonly-label">Cannot process your own application</span>
               )}
               {!can.reviewApplications && request.status === 'PENDING' && String(request.studentId) !== String(currentUser?.studentId) && (
-                <span className="officer-readonly-label">VP review required</span>
+                <span className="officer-readonly-label">Authorized reviewer required</span>
               )}
             </div>
           </article>
@@ -218,18 +257,19 @@ export default function OfficerMembershipRequestsPage() {
   return (
     <div className="officer-page">
       <PageHeader
+        actions={<Badge tone={orgTypeMeta.tone}>{orgTypeMeta.label}</Badge>}
         breadcrumbs={[
           { label: 'Officer Dashboard', to: '/officer/dashboard' },
-          { label: 'Officer Applications' },
+          { label: 'Applications' },
         ]}
-        description={`Review officer & committee applications for ${organization.name}. Verify uploaded COR files and assign hierarchy roles.`}
-        title="Officer Onboarding Requests"
+        description={`Review incoming student membership and officer applications for ${organization.name}. Approved regular members stay non-officers unless promoted in hierarchy management.`}
+        title="Membership & Officer Applications"
       />
       {!can.reviewApplications && (
         <PositionAccessNotice
-          actionSummary="Approving or rejecting officer onboarding applications is handled exclusively under internal operations."
+          actionSummary="Viewing, approving, or rejecting membership and officer applications requires the Review Applications RBAC permission."
           officerPermissions={officerPermissions}
-          requiredRole="the Vice President (or Faculty Adviser)"
+          requiredRole="President, Vice President, Faculty Adviser, or an officer granted permission via RBAC"
         />
       )}
       <Card className="officer-page-card officer-membership-requests-card">
@@ -296,35 +336,29 @@ export default function OfficerMembershipRequestsPage() {
               <div><dt>Applicant</dt><dd>{nameOf(selectedRequest)}</dd></div>
               <div><dt>Student ID</dt><dd>{selectedRequest.studentId}</dd></div>
               <div><dt>Course / Program</dt><dd>{selectedRequest.program}</dd></div>
-              <div><dt>Organization</dt><dd>{selectedRequest.organizationName || organization.name}</dd></div>
               <div>
-                <dt>COR</dt>
-                <dd style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span>{selectedRequest.corFileName || 'On institutional file'}</span>
-                  {selectedRequest.hasCor && (
-                    <Button
-                      onClick={async () => {
-                        const res = await downloadFileFromEndpoint({
-                          endpoint: `/api/members/applications/${selectedRequest.id}/cor`,
-                          dataField: 'cor_file_data',
-                          nameField: 'cor_file_name',
-                          fallbackName: selectedRequest.corFileName || 'COR-document',
-                        })
-                        if (!res.ok) showToast(res.error || 'Unable to download COR file.', 'error')
-                      }}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      Download COR
-                    </Button>
-                  )}
+                <dt>Application Type</dt>
+                <dd>
+                  <Badge tone={selectedRequest.applicationType === 'OFFICER' ? 'crimson' : 'info'}>
+                    {selectedRequest.applicationType === 'OFFICER'
+                      ? `Officer Position (${selectedRequest.desiredRole})`
+                      : 'Regular Member'}
+                  </Badge>
                 </dd>
               </div>
+              <div><dt>Organization</dt><dd>{selectedRequest.organizationName || organization.name}</dd></div>
               <div><dt>Applied</dt><dd>{selectedRequest.applicationDate}</dd></div>
               <div><dt>Status</dt><dd><Badge tone={statusTones[selectedRequest.status]}>{selectedRequest.status}</Badge></dd></div>
               {selectedRequest.decisionDate && <div><dt>Decision Date</dt><dd>{selectedRequest.decisionDate}</dd></div>}
               {selectedRequest.processedBy && <div><dt>Processed By</dt><dd>{selectedRequest.processedBy}</dd></div>}
             </dl>
+            <CorDocumentPreview
+              endpoint={`/api/members/applications/${selectedRequest.id}/cor`}
+              fileName={selectedRequest.corFileName || 'COR-document'}
+              hasCor={Boolean(selectedRequest.hasCor)}
+              onDownloadError={(msg) => showToast(msg, 'error')}
+              studentName={nameOf(selectedRequest)}
+            />
             <h3>Application Message</h3>
             <p className="officer-application-message">{selectedRequest.message || 'No application message provided.'}</p>
             {selectedRequest.decisionReason && <p className="officer-permission-note">Decision comment: {selectedRequest.decisionReason}</p>}
@@ -338,7 +372,7 @@ export default function OfficerMembershipRequestsPage() {
                 onClick={() => {
                   const target = selectedRequest
                   setSelectedRequest(null)
-                  setApproveTarget(target)
+                  openApproveModal(target)
                 }}
                 variant="primary"
               >
@@ -369,87 +403,114 @@ export default function OfficerMembershipRequestsPage() {
         }}
         open={Boolean(approveTarget)}
         size="md"
-        title="Approve Officer & Assign Committee"
+        title={
+          approveTarget?.applicationType === 'OFFICER'
+            ? 'Approve Officer Application & Assign Position'
+            : 'Approve Regular Member Application'
+        }
         tone="success"
       >
-        <p>
-          <strong>{approveTarget && nameOf(approveTarget)}</strong> will become an active officer of{' '}
-          <b>{approveTarget?.organizationName || organization.name}</b>.
-        </p>
-        <div style={{ marginTop: '14px', marginBottom: '16px', display: 'grid', gap: '10px' }}>
-          <label style={{ display: 'grid', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
-            <span>Officer Hierarchy Position <span className="required-asterisk">*</span></span>
-            <select
-              className="input"
-              onChange={(e) => {
-                const code = e.target.value
-                setApprovePosition(code)
-                setApproveCommittee(getHierarchyEntry(code).defaultCommittee)
-              }}
-              style={{ minHeight: '38px', padding: '7px 11px', borderRadius: '8px' }}
-              value={approvePosition}
-            >
-              {assignableRoles.map((role) => (
-                <option
-                  disabled={role.code === 'PRESIDENT' && Boolean(existingPresident)}
-                  key={role.code}
-                  value={role.code}
+        {approveTarget?.applicationType !== 'OFFICER' ? (
+          <>
+            <p>
+              <strong>{approveTarget && nameOf(approveTarget)}</strong> will be registered as an active{' '}
+              <b>Regular Member</b> of <b>{approveTarget?.organizationName || organization.name}</b>.
+            </p>
+            <div className="status-callout status-callout--info" style={{ marginTop: '12px', marginBottom: '16px' }}>
+              <strong>Regular Member Rule:</strong> Approved membership applicants join as regular non-officer members (student portal access only) and do not automatically receive officer privileges.
+            </div>
+            <div className="officer-modal-actions">
+              <Button
+                onClick={() => setApproveTarget(null)}
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+              <Button onClick={approve} variant="primary">
+                Approve as Regular Member
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p>
+              <strong>{approveTarget && nameOf(approveTarget)}</strong> applied for{' '}
+              <b>{approveTarget?.desiredRole || 'Officer Position'}</b> in{' '}
+              <b>{approveTarget?.organizationName || organization.name}</b>.
+            </p>
+            <div style={{ marginTop: '14px', marginBottom: '16px', display: 'grid', gap: '10px' }}>
+              <label style={{ display: 'grid', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
+                <span>Officer Hierarchy Position (Ranks 1–7) <span className="required-asterisk">*</span></span>
+                <select
+                  className="input"
+                  onChange={(e) => {
+                    const code = e.target.value
+                    setApprovePosition(code)
+                    setApproveCommittee(getHierarchyEntry(code).defaultCommittee)
+                  }}
+                  value={approvePosition}
                 >
-                  Rank {role.rank}: {role.title}
-                  {role.code === 'PRESIDENT' && existingPresident ? ` (Occupied: ${existingPresident.name})` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+                  {officerAssignableRoles.map((role) => (
+                    <option
+                      disabled={role.code === 'PRESIDENT' && Boolean(existingPresident)}
+                      key={role.code}
+                      value={role.code}
+                    >
+                      Rank {role.rank}: {role.title}
+                      {role.code === 'PRESIDENT' && existingPresident ? ` (Occupied: ${existingPresident.name})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-          <label style={{ display: 'grid', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
-            <span>Assigned Standing Committee <span className="required-asterisk">*</span></span>
-            <select
-              className="input"
-              onChange={(e) => setApproveCommittee(e.target.value)}
-              style={{ minHeight: '38px', padding: '7px 11px', borderRadius: '8px' }}
-              value={approveCommittee}
-            >
-              {ORGANIZATION_COMMITTEES.map((committee) => (
-                <option key={committee} value={committee}>{committee}</option>
-              ))}
-            </select>
-          </label>
+              <label style={{ display: 'grid', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
+                <span>Assigned Standing Committee <span className="required-asterisk">*</span></span>
+                <select
+                  className="input"
+                  onChange={(e) => setApproveCommittee(e.target.value)}
+                  value={approveCommittee}
+                >
+                  {ORGANIZATION_COMMITTEES.map((committee) => (
+                    <option key={committee} value={committee}>{committee}</option>
+                  ))}
+                </select>
+              </label>
 
-          {approvePosition === 'OTHER_OFFICER' && (
-            <label style={{ display: 'grid', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
-              <span>Specific Chairperson Title (optional)</span>
-              <input
-                className="input"
-                onChange={(e) => setApproveCustomTitle(e.target.value)}
-                placeholder="e.g., Programs & Events Chairperson"
-                style={{ minHeight: '38px', padding: '7px 11px', borderRadius: '8px' }}
-                type="text"
-                value={approveCustomTitle}
-              />
-            </label>
-          )}
-        </div>
-        <div className="officer-modal-actions">
-          <Button
-            onClick={() => {
-              setApproveTarget(null)
-              setApprovePosition('OTHER_OFFICER')
-              setApproveCommittee('Programs & Events Committee')
-              setApproveCustomTitle('')
-            }}
-            variant="secondary"
-          >
-            Cancel
-          </Button>
-          <Button
-            disabled={approvePosition === 'PRESIDENT' && Boolean(existingPresident)}
-            onClick={approve}
-            variant="primary"
-          >
-            Approve &amp; Assign Role
-          </Button>
-        </div>
+              {approvePosition === 'OTHER_OFFICER' && (
+                <label style={{ display: 'grid', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
+                  <span>Specific Chairperson Title (optional)</span>
+                  <input
+                    className="input"
+                    onChange={(e) => setApproveCustomTitle(e.target.value)}
+                    placeholder="e.g., Programs & Events Chairperson"
+                    type="text"
+                    value={approveCustomTitle}
+                  />
+                </label>
+              )}
+            </div>
+            <div className="officer-modal-actions">
+              <Button
+                onClick={() => {
+                  setApproveTarget(null)
+                  setApprovePosition('OTHER_OFFICER')
+                  setApproveCommittee('Programs & Events Committee')
+                  setApproveCustomTitle('')
+                }}
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={approvePosition === 'PRESIDENT' && Boolean(existingPresident)}
+                onClick={approve}
+                variant="primary"
+              >
+                Approve &amp; Assign Officer Role
+              </Button>
+            </div>
+          </>
+        )}
       </Modal>
 
       <Modal

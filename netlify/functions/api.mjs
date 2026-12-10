@@ -22,6 +22,8 @@ function syncNetlifyEnv() {
         'NETLIFY_DB_URL',
         'DATABASE_URL',
         'DB_SSL',
+        'AUTH_SECRET',
+        'SESSION_SECRET',
         'CORS_ORIGIN',
         'GMAIL_USER',
         'GMAIL_APP_PASSWORD',

@@ -10,18 +10,20 @@ import PageHeader from '../components/layout/PageHeader.jsx'
 import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import SearchBar from '../components/ui/SearchBar.jsx'
 import { matchesQuery } from '../components/ui/searchUtils.js'
-import { formatDisplayName, isValidEmail } from '../data/displayName.js'
+import { formatDisplayName, getUserInitials, isValidEmail } from '../data/displayName.js'
 import {
   OFFICER_HIERARCHY,
   ORGANIZATION_COMMITTEES,
   getDemotionOptions,
   getHierarchyEntry,
 } from '../data/officerHierarchy.js'
+import { getAdviserPermissions } from '../data/officerPermissions.js'
+import { getMembershipTypeMeta } from '../data/organizationTypes.js'
+import RbacPermissionsManager from '../components/officer/RbacPermissionsManager.jsx'
 import { useToast } from '../components/ui/useToast.js'
 
 function adviserInitials(name = '') {
-  const words = name.replace(/^(dr|prof|engr|mr|ms|mrs|atty|asso)\.?\s+/gi, '').split(/\s+/).filter(Boolean)
-  return words.slice(0, 2).map((word) => word[0]).join('').toUpperCase() || 'FA'
+  return getUserInitials(name, 'FA')
 }
 
 const weekDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -508,7 +510,7 @@ export function AdviserOrganizationsPage() {
       <PageHeader
         actions={
           canManageAdvisers ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <>
               <Button
                 onClick={() => setShowAllCampus((prev) => !prev)}
                 variant="secondary"
@@ -525,7 +527,7 @@ export function AdviserOrganizationsPage() {
               <Button onClick={() => { setPrepareError(''); setPrepareOpen(true) }} variant="primary">
                 <Icon name="plus" size={16} /> Prepare Adviser Account
               </Button>
-            </div>
+            </>
           ) : null
         }
         breadcrumbs={[
@@ -555,8 +557,23 @@ export function AdviserOrganizationsPage() {
           return (
             <Card className="adviser-organization-card" key={organization.id}>
               <div className="adviser-org-card-top">
-                <span className="adviser-org-logo">{organization.acronym}</span>
-                <Badge tone="success">{organization.status}</Badge>
+                <span className="adviser-org-logo">
+                  {organization.logo ? (
+                    <img
+                      alt={`${organization.acronym || organization.name} logo`}
+                      className="adviser-org-logo-img"
+                      src={organization.logo}
+                    />
+                  ) : (
+                    organization.acronym
+                  )}
+                </span>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <Badge tone={getMembershipTypeMeta(organization.membershipType).tone}>
+                    {getMembershipTypeMeta(organization.membershipType).shortLabel}
+                  </Badge>
+                  <Badge tone="success">{organization.status}</Badge>
+                </div>
               </div>
               <span className="adviser-muted-label">{organization.category}</span>
               <h2>{organization.name}</h2>
@@ -726,10 +743,13 @@ export function AdviserOrganizationDetailsPage() {
     adviserActivity = [],
     adviserDocuments = [],
     assignOfficerPosition,
+    currentUser,
     demoteOfficerMember,
     officerEvents = [],
     officerMembers = [],
+    rbacByOrganization = {},
     removeOfficerMember,
+    updateOrganizationRolePermissions,
   } = useOutletContext()
   const { showToast } = useToast()
 
@@ -768,6 +788,11 @@ export function AdviserOrganizationDetailsPage() {
     .sort((a, b) => getHierarchyEntry(a.rawPosition || a.position).rank - getHierarchyEntry(b.rawPosition || b.position).rank)
   const events = officerEvents.filter((event) => String(event.organizationId) === String(id))
   const documents = adviserDocuments.filter((document) => String(document.organizationId) === String(id))
+  const adviserPerms = getAdviserPermissions(currentUser, organization.id, rbacByOrganization)
+  const orgRbacMatrix = rbacByOrganization[String(organization.id)] || null
+  const orgTypeMeta = getMembershipTypeMeta(organization.membershipType)
+  const activeOfficersCount = members.filter((m) => m.rawPosition !== 'MEMBER').length
+  const regularMembersCount = members.filter((m) => m.rawPosition === 'MEMBER').length
 
   const existingPresident = members.find(
     (m) =>
@@ -789,19 +814,63 @@ export function AdviserOrganizationDetailsPage() {
         title={organization.name}
       />
       <Card className="adviser-profile-card">
-        <span className="adviser-org-logo">{organization.acronym}</span>
+        <span className="adviser-org-logo">
+          {organization.logo ? (
+            <img
+              alt={`${organization.acronym || organization.name} logo`}
+              className="adviser-org-logo-img"
+              src={organization.logo}
+            />
+          ) : (
+            organization.acronym
+          )}
+        </span>
         <div>
-          <Badge tone="success">{organization.status}</Badge>
-          <p>{organization.name} is under faculty guidance, officer hierarchy oversight, and compliance review.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+            <Badge tone="success">{organization.status}</Badge>
+            <Badge tone={orgTypeMeta.tone}>{orgTypeMeta.label}</Badge>
+          </div>
+          <p>{organization.name} is under faculty guidance, RBAC hierarchy oversight, and compliance review.</p>
         </div>
         <div className="adviser-profile-meta">
-          <span className="adviser-profile-count"><strong>{members.length}</strong> active officers</span>
+          <span className="adviser-profile-count">
+            <strong>{activeOfficersCount}</strong> officers · <strong>{regularMembersCount}</strong> regular members
+          </span>
           <div className="adviser-org-adviser">
             <span aria-hidden="true">{adviserInitials(organization.adviser)}</span>
-            <div><small>Faculty adviser</small><strong>{organization.adviser}</strong></div>
+            <div><small>Faculty adviser (Tier 0)</small><strong>{organization.adviser}</strong></div>
           </div>
         </div>
       </Card>
+
+      <Card className="adviser-panel">
+        <div className="section-heading" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Your Configured Adviser RBAC Permissions</h2>
+            <p className="muted-copy" style={{ margin: '4px 0 0' }}>
+              Permissions active for Tier 0 · Faculty Adviser in {organization.name}.
+            </p>
+          </div>
+          <Badge tone={adviserPerms.presidentialGrant ? 'warning' : 'crimson'}>
+            {adviserPerms.presidentialGrant ? 'Delegated Authority Active' : adviserPerms.tierLabel}
+          </Badge>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {adviserPerms.grantedLabels.map((label) => (
+            <Badge key={label} tone="success">{label}</Badge>
+          ))}
+        </div>
+      </Card>
+
+      {adviserPerms.can.manageRolePermissions && (
+        <RbacPermissionsManager
+          canManageRbac
+          onSaveRolePermissions={updateOrganizationRolePermissions}
+          organizationId={organization.id}
+          organizationName={organization.name}
+          rbacMatrix={orgRbacMatrix}
+        />
+      )}
 
       <section aria-label="Mission and vision" className="adviser-purpose-grid">
         <Card className="adviser-purpose-card"><h2>Mission</h2><p>{organization.mission}</p></Card>
@@ -832,43 +901,47 @@ export function AdviserOrganizationDetailsPage() {
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <strong>{formatDisplayName(member)}</strong>
-                        <Badge tone={entry.rank <= 2 ? 'crimson' : 'info'}>
-                          Rank {entry.rank} · {member.customTitle || entry.title}
+                        <Badge tone={entry.code === 'MEMBER' ? 'neutral' : entry.rank <= 2 ? 'crimson' : 'info'}>
+                          {entry.code === 'MEMBER' ? 'Regular Member' : `Rank ${entry.rank} · ${member.customTitle || entry.title}`}
                         </Badge>
                       </div>
                       <small style={{ color: '#6d6570' }}>
                         ID: {member.studentId} · Committee: <strong>{member.committee || entry.defaultCommittee}</strong>
                       </small>
                     </div>
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      <Button
-                        onClick={() => {
-                          setPositionModalMember(member)
-                          setSelectedPosition(entry.code)
-                          setSelectedCommittee(member.committee || entry.defaultCommittee)
-                          setCustomTitle(member.customTitle || '')
-                        }}
-                        variant="secondary"
-                      >
-                        Role &amp; Committee
-                      </Button>
-                      <Button
-                        disabled={isLowestRank}
-                        onClick={() => {
-                          const opts = getDemotionOptions(entry.code)
-                          const next = opts[0]
-                          setDemoteTarget(member)
-                          setDemotePosition(next.code)
-                          setDemoteCommittee(next.defaultCommittee)
-                        }}
-                        variant="outline"
-                      >
-                        Demote
-                      </Button>
-                      <Button onClick={() => setRemoveTarget(member)} variant="danger">
-                        Remove
-                      </Button>
-                    </div>
+                    {adviserPerms.can.manageOfficerHierarchy ? (
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <Button
+                          onClick={() => {
+                            setPositionModalMember(member)
+                            setSelectedPosition(entry.code)
+                            setSelectedCommittee(member.committee || entry.defaultCommittee)
+                            setCustomTitle(member.customTitle || '')
+                          }}
+                          variant="secondary"
+                        >
+                          Role &amp; Committee
+                        </Button>
+                        <Button
+                          disabled={isLowestRank}
+                          onClick={() => {
+                            const opts = getDemotionOptions(entry.code)
+                            const next = opts[0]
+                            setDemoteTarget(member)
+                            setDemotePosition(next.code)
+                            setDemoteCommittee(next.defaultCommittee)
+                          }}
+                          variant="outline"
+                        >
+                          Demote
+                        </Button>
+                        <Button onClick={() => setRemoveTarget(member)} variant="danger">
+                          Remove
+                        </Button>
+                      </div>
+                    ) : (
+                      <Badge tone="neutral">View Only (RBAC)</Badge>
+                    )}
                   </div>
                 )
               })}
@@ -880,17 +953,20 @@ export function AdviserOrganizationDetailsPage() {
 
         <Card className="adviser-panel">
           <h2>Official Documents</h2>
-          <ul className="adviser-simple-list">
-            {(organization.documents ?? []).map((name) => <li key={name}>{name} <Badge tone="success">On file</Badge></li>)}
-            {documents.map((document) => (
-              <li key={document.id}>
-                {document.title}{' '}
-                <Badge tone={document.status === 'APPROVED' ? 'success' : document.status === 'PENDING' ? 'warning' : 'neutral'}>
-                  {document.status}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+          {documents.length ? (
+            <ul className="adviser-simple-list">
+              {documents.map((document) => (
+                <li key={document.id}>
+                  {document.title}{' '}
+                  <Badge tone={document.status === 'APPROVED' ? 'success' : document.status === 'PENDING' ? 'warning' : 'neutral'}>
+                    {document.status}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted-copy">No official documents uploaded yet.</p>
+          )}
         </Card>
 
         <Card className="adviser-panel adviser-detail-wide">

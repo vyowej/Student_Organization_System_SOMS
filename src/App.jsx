@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import RequireRole, { PublicOnly } from './components/auth/RequireRole.jsx'
+import RequireRole, { PublicOnly, RequireOfficerPermission } from './components/auth/RequireRole.jsx'
 import PublicLayout from './components/layout/PublicLayout.jsx'
 import PublicPage from './pages/PublicPage.jsx'
 import AccessDeniedPage from './pages/AccessDeniedPage.jsx'
@@ -29,6 +29,7 @@ const StudentLayout = lazy(() =>
   import('./components/layout/PortalLayout.jsx').then((m) => ({ default: m.StudentLayout })),
 )
 const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage.jsx'))
+const StudentProfilePage = lazy(() => import('./pages/StudentProfilePage.jsx'))
 const EventDetailsPage = lazy(() => import('./pages/EventDetailsPage.jsx'))
 const StudentOrganizationDetailsPage = lazy(() => import('./pages/StudentOrganizationDetailsPage.jsx'))
 const AdminPortalPage = lazy(() => import('./pages/AdminPortalPages.jsx'))
@@ -42,6 +43,7 @@ const AdviserOrganizationDetailsPage = lazy(() =>
   import('./pages/AdviserOrganizationsPages.jsx').then((m) => ({ default: m.AdviserOrganizationDetailsPage })),
 )
 const AdviserReportsPage = lazy(() => import('./pages/AdviserReportsPage.jsx'))
+const AdviserProfilePage = lazy(() => import('./pages/AdviserProfilePage.jsx'))
 const OfficerDashboardPage = lazy(() => import('./pages/OfficerDashboardPage.jsx'))
 const OfficerAnnouncementsPage = lazy(() => import('./pages/OfficerAnnouncementsPage.jsx'))
 const OfficerAttendancePage = lazy(() => import('./pages/OfficerAttendancePage.jsx'))
@@ -59,6 +61,7 @@ const pageTitles = {
   '/student/dashboard': 'Student Dashboard',
   '/student/organizations': 'Organizations Directory',
   '/student/events': 'Campus Events',
+  '/student/profile': 'My Student Profile',
   '/organizations': 'Organizations Directory',
   '/events': 'Campus Events',
   '/login': 'Sign In',
@@ -69,8 +72,8 @@ const pageTitles = {
   '/access-denied': 'Access Denied',
   '/officer/dashboard': 'Officer Dashboard',
   '/officer/organization': 'Organization Profile',
-  '/officer/members': 'Officers & Committees',
-  '/officer/membership-requests': 'Officer Applications',
+  '/officer/members': 'Officers & RBAC',
+  '/officer/membership-requests': 'Membership & Officer Applications',
   '/officer/events': 'Organization Events',
   '/officer/events/create': 'Create Event Proposal',
   '/officer/attendance': 'Event Attendance',
@@ -83,6 +86,7 @@ const pageTitles = {
   '/adviser/approvals': 'Adviser Approvals',
   '/adviser/events': 'Organization Events',
   '/adviser/reports': 'Activity & Accomplishment Reports',
+  '/adviser/profile': 'My Adviser Profile',
   ...Object.fromEntries(adminPages.map((page) => [`/admin/${page.path}`, page.title])),
 }
 
@@ -95,7 +99,7 @@ function RouteFallback() {
       role="status"
       style={{
         padding: 'clamp(16px, 3vw, 32px)',
-        maxWidth: '1220px',
+        maxWidth: 'var(--content-max, 1280px)',
         margin: '0 auto',
         display: 'grid',
         gap: '16px',
@@ -112,8 +116,8 @@ function DocumentTitle() {
   const { pathname } = useLocation()
   let pageTitle = pageTitles[pathname]
 
-  if (!pageTitle && /^\/events\/[^/]+$/.test(pathname)) pageTitle = 'Event Details'
-  if (!pageTitle && /^\/organizations\/[^/]+$/.test(pathname)) pageTitle = 'Organization Profile'
+  if (!pageTitle && /^(\/student)?\/events\/[^/]+$/.test(pathname)) pageTitle = 'Event Details'
+  if (!pageTitle && /^(\/student)?\/organizations\/[^/]+$/.test(pathname)) pageTitle = 'Organization Profile'
   if (!pageTitle && /^\/adviser\/organizations\/[^/]+$/.test(pathname)) pageTitle = 'Organization Details'
   if (!pageTitle) pageTitle = 'Page Not Found'
 
@@ -138,9 +142,9 @@ function RoleRedirect({ target = 'dashboard' }) {
       ADMIN: '/admin/approvals',
     },
     profile: {
-      STUDENT: '/student/dashboard',
+      STUDENT: '/student/profile',
       OFFICER: '/officer/organization',
-      ADVISER: '/adviser/organizations',
+      ADVISER: '/adviser/profile',
       ADMIN: '/admin/settings',
     },
   }
@@ -180,7 +184,6 @@ function App() {
                 <Route path="student/registrations" element={<Navigate to="/student/events" replace />} />
                 <Route path="student/registrations/*" element={<Navigate to="/student/events" replace />} />
                 <Route path="student/notifications" element={<RoleRedirect target="notifications" />} />
-                <Route path="student/profile" element={<RoleRedirect target="profile" />} />
                 <Route path="student/my-organizations" element={<Navigate to="/student/organizations" replace />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>
@@ -194,6 +197,7 @@ function App() {
                   <Route path="organizations/:id" element={<StudentOrganizationDetailsPage />} />
                   <Route path="events" element={<StudentEventsPage />} />
                   <Route path="events/:id" element={<EventDetailsPage />} />
+                  <Route path="profile" element={<StudentProfilePage />} />
                   <Route path="*" element={<PortalNotFoundPage home="/student/dashboard" portalLabel="Student Dashboard" />} />
                 </Route>
               </Route>
@@ -206,18 +210,81 @@ function App() {
                   <Route path="organization" element={<OfficerOrganizationProfilePage />} />
                   <Route path="organizations" element={<Navigate to="/officer/organization" replace />} />
                   <Route path="profile" element={<Navigate to="/officer/organization" replace />} />
-                  <Route path="members" element={<OfficerMembersPage />} />
-                  <Route path="membership-requests" element={<OfficerMembershipRequestsPage />} />
-                  <Route path="events" element={<OfficerEventsPage />} />
-                  <Route path="events/create" element={<OfficerEventFormPage />} />
+                  <Route
+                    path="members"
+                    element={
+                      <RequireOfficerPermission routePath="members">
+                        <OfficerMembersPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
+                  <Route
+                    path="membership-requests"
+                    element={
+                      <RequireOfficerPermission routePath="membership-requests">
+                        <OfficerMembershipRequestsPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
+                  <Route
+                    path="events"
+                    element={
+                      <RequireOfficerPermission routePath="events">
+                        <OfficerEventsPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
+                  <Route
+                    path="events/create"
+                    element={
+                      <RequireOfficerPermission routePath="events/create">
+                        <OfficerEventFormPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
                   <Route path="events/:id" element={<Navigate to="/officer/events" replace />} />
                   <Route path="approvals" element={<Navigate to="/officer/events" replace />} />
-                  <Route path="attendance" element={<OfficerAttendancePage />} />
-                  <Route path="announcements" element={<OfficerAnnouncementsPage />} />
+                  <Route
+                    path="attendance"
+                    element={
+                      <RequireOfficerPermission routePath="attendance">
+                        <OfficerAttendancePage />
+                      </RequireOfficerPermission>
+                    }
+                  />
+                  <Route
+                    path="announcements"
+                    element={
+                      <RequireOfficerPermission routePath="announcements">
+                        <OfficerAnnouncementsPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
                   <Route path="notifications" element={<Navigate to="/officer/announcements" replace />} />
-                  <Route path="settings" element={<OfficerSettingsPage />} />
-                  <Route path="documents" element={<OfficerDocumentsPage />} />
-                  <Route path="reports" element={<OfficerReportsPage />} />
+                  <Route
+                    path="settings"
+                    element={
+                      <RequireOfficerPermission routePath="settings">
+                        <OfficerSettingsPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
+                  <Route
+                    path="documents"
+                    element={
+                      <RequireOfficerPermission routePath="documents">
+                        <OfficerDocumentsPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
+                  <Route
+                    path="reports"
+                    element={
+                      <RequireOfficerPermission routePath="reports">
+                        <OfficerReportsPage />
+                      </RequireOfficerPermission>
+                    }
+                  />
                   <Route path="*" element={<PortalNotFoundPage home="/officer/dashboard" portalLabel="Officer Dashboard" />} />
                 </Route>
               </Route>
@@ -229,8 +296,8 @@ function App() {
                   <Route path="dashboard" element={<AdviserDashboardPage />} />
                   <Route path="organizations" element={<AdviserOrganizationsPage />} />
                   <Route path="organizations/:id" element={<AdviserOrganizationDetailsPage />} />
-                  <Route path="profile" element={<Navigate to="/adviser/organizations" replace />} />
-                  <Route path="settings" element={<Navigate to="/adviser/organizations" replace />} />
+                  <Route path="profile" element={<AdviserProfilePage />} />
+                  <Route path="settings" element={<Navigate to="/adviser/profile" replace />} />
                   <Route path="approvals" element={<AdviserApprovalsPage />} />
                   <Route path="notifications" element={<Navigate to="/adviser/approvals" replace />} />
                   <Route path="events" element={<AdviserEventsPage />} />

@@ -20,6 +20,28 @@ export function hasOrganizationWorkspace(user) {
   )
 }
 
+export function hasOfficerAccess(user) {
+  if (!user) return false
+  if (isGlobalAdminUser(user)) return true
+  const roles = user.roles ?? [user.role]
+  const hasOfficerRole = user.role === 'OFFICER' || roles.includes('OFFICER')
+  return Boolean(hasOfficerRole && hasOrganizationWorkspace(user))
+}
+
+export function hasStudentAccess(user) {
+  if (!user) return false
+  if (isGlobalAdminUser(user)) return true
+  const roles = user.roles ?? [user.role]
+  return Boolean(
+    user.role === 'STUDENT' ||
+    user.role === 'OFFICER' ||
+    roles.includes('STUDENT') ||
+    roles.includes('OFFICER') ||
+    user.studentRecordId ||
+    user.studentDbId,
+  )
+}
+
 export function resolveUserLandingPath(user, dashboardByRole) {
   if (!user) return '/login'
   if (user.role === 'OFFICER' && !hasOrganizationWorkspace(user)) {

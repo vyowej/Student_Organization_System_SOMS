@@ -8,10 +8,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { roleNavigation } from '../../data/navigation.js'
-import { getOfficerPermissions } from '../../data/officerPermissions.js'
+import {
+  canAccessOfficerRoute,
+  getAdviserPermissions,
+  getAuthorizedOfficerPages,
+  getOfficerPermissions,
+} from '../../data/officerPermissions.js'
 import { usePortalData } from '../../context/usePortalData.js'
 import { useAuth } from '../../context/useAuth.js'
 import Navbar from './Navbar.jsx'
+import OfficerNavBar from './OfficerNavBar.jsx'
 import Sidebar from './Sidebar.jsx'
 import ErrorBoundary from '../ui/ErrorBoundary.jsx'
 
@@ -100,9 +106,51 @@ export default function PortalLayout({ role }) {
 
   const activeOrganizationId = currentUser?.organizationId || sharedPortalData.adminOrganizations?.[0]?.id || ''
 
+  const activeOrganization = useMemo(
+    () =>
+      (sharedPortalData.adminOrganizations || []).find(
+        (org) => String(org.id) === String(activeOrganizationId),
+      ) || sharedPortalData.adminOrganizations?.[0] || null,
+    [sharedPortalData.adminOrganizations, activeOrganizationId],
+  )
+
   const officerPermissions = useMemo(
-    () => getOfficerPermissions(currentUser, activeOrganizationId, sharedPortalData.officerMembers),
-    [currentUser, activeOrganizationId, sharedPortalData.officerMembers],
+    () =>
+      getOfficerPermissions(
+        currentUser,
+        activeOrganizationId,
+        sharedPortalData.officerMembers,
+        sharedPortalData.rbacByOrganization,
+      ),
+    [
+      currentUser,
+      activeOrganizationId,
+      sharedPortalData.officerMembers,
+      sharedPortalData.rbacByOrganization,
+    ],
+  )
+
+  const authorizedPages = useMemo(
+    () =>
+      role === 'Organization Officer'
+        ? getAuthorizedOfficerPages(officerPermissions, navigation.pages)
+        : navigation.pages,
+    [role, officerPermissions, navigation.pages],
+  )
+
+  const pendingApplicationsCount = useMemo(() => {
+    if (role !== 'Organization Officer' || !officerPermissions.can?.reviewApplications) return 0
+    return (sharedPortalData.officerMembershipRequests || []).filter(
+      (req) =>
+        req.status === 'PENDING' &&
+        (!activeOrganizationId || String(req.organizationId) === String(activeOrganizationId)),
+    ).length
+  }, [role, officerPermissions.can?.reviewApplications, sharedPortalData.officerMembershipRequests, activeOrganizationId])
+
+  const getAdviserPermissionsForOrg = useMemo(
+    () => (organizationId) =>
+      getAdviserPermissions(currentUser, organizationId, sharedPortalData.rbacByOrganization),
+    [currentUser, sharedPortalData.rbacByOrganization],
   )
 
   const outletContext = {
@@ -118,30 +166,53 @@ export default function PortalLayout({ role }) {
     studentRegistrations: sharedPortalData.studentRegistrations,
     currentUser,
     officerPermissions,
+    getAdviserPermissionsForOrg,
   }
 
-  const currentNotifications = role === 'Student'
-    ? (sharedPortalData.notifications || []).filter((n) => !n.role || String(n.role).toUpperCase() === 'STUDENT')
-    : role === 'Organization Officer'
-      ? sharedPortalData.officerNotifications
-      : role === 'Organization Adviser'
-        ? sharedPortalData.adviserNotifications
-        : sharedPortalData.adminNotifications
+  const safeNotificationLink =
+    role === 'Organization Officer' && !canAccessOfficerRoute(officerPermissions, navigation.notifications)
+      ? '/officer/dashboard'
+      : navigation.notifications
+
+  const currentNotifications = useMemo(
+    () =>
+      role === 'Student'
+        ? (sharedPortalData.studentNotifications || sharedPortalData.notifications || [])
+        : role === 'Organization Officer'
+          ? (sharedPortalData.officerNotifications || [])
+          : role === 'Organization Adviser'
+            ? (sharedPortalData.adviserNotifications || [])
+            : (sharedPortalData.adminNotifications || []),
+    [
+      role,
+      sharedPortalData.studentNotifications,
+      sharedPortalData.notifications,
+      sharedPortalData.officerNotifications,
+      sharedPortalData.adviserNotifications,
+      sharedPortalData.adminNotifications,
+    ],
+  )
 
   const roleNotifications = useMemo(() => {
     return (currentNotifications || []).map((n) => {
       const rawType = String(n.rawType || n.type || '').toUpperCase()
+      const lowerTitle = String(n.title || '').toLowerCase()
       const isApprovalItem = ['APPROVAL', 'APPLICATION', 'PROPOSAL', 'ACCREDITATION', 'CHANGE_REQUEST'].some((t) => rawType.includes(t))
+      const isStudentCorReview =
+        rawType.includes('STUDENT') ||
+        rawType.includes('COR') ||
+        lowerTitle.includes('student cor') ||
+        lowerTitle.includes('cor review')
 
-      let destination = navigation.notifications
+      let destination = safeNotificationLink
       let canReview = false
 
-      if (rawType.includes('STUDENT') || rawType.includes('COR')) {
+      if (isStudentCorReview) {
         destination = role === 'Student Affairs Admin'
           ? '/admin/users'
           : role === 'Student'
             ? '/student/dashboard'
-            : navigation.notifications
+            : safeNotificationLink
         if (role === 'Student Affairs Admin') {
           canReview = true
         }
@@ -195,7 +266,7 @@ export default function PortalLayout({ role }) {
       } else if (rawType.includes('CONFIRMATION')) {
         destination = role === 'Organization Officer'
           ? (rawType.includes('DOC') ? '/officer/documents' : '/officer/events')
-          : navigation.notifications
+          : safeNotificationLink
       } else if (isApprovalItem) {
         if (role === 'Student Affairs Admin') {
           destination = '/admin/approvals'
@@ -208,6 +279,11 @@ export default function PortalLayout({ role }) {
         }
       }
 
+      const safeDestination =
+        role === 'Organization Officer' && !canAccessOfficerRoute(officerPermissions, destination)
+          ? '/officer/dashboard'
+          : destination
+
       return {
         id: n.id,
         source: 'db',
@@ -219,12 +295,23 @@ export default function PortalLayout({ role }) {
         type: n.type,
         rawType,
         canReview,
-        to: destination,
+        to: safeDestination,
       }
     })
-  }, [currentNotifications, navigation.notifications, readNotificationIds, role])
+  }, [currentNotifications, officerPermissions, readNotificationIds, role, safeNotificationLink])
 
   const unreadNotificationCount = roleNotifications.filter((n) => !n.read).length
+
+  function markAllNotificationsRead() {
+    setReadNotificationIds((currentIds) => {
+      const merged = new Set(currentIds)
+      for (const item of roleNotifications) {
+        if (item?.id !== undefined && item?.id !== null) merged.add(item.id)
+      }
+      return [...merged]
+    })
+    sharedPortalData.markAllNotificationsRead?.()
+  }
 
   return (
     <div className={`app-shell portal-layout${menuOpen ? ' sidebar-open' : ''}`}>
@@ -235,12 +322,14 @@ export default function PortalLayout({ role }) {
         activeOrganizationId={activeOrganizationId}
         isMenuOpen={menuOpen}
         notificationCount={unreadNotificationCount}
-        notificationLink={navigation.notifications}
+        notificationLink={safeNotificationLink}
         notifications={roleNotifications}
         officerPositionLabel={role === 'Organization Officer' ? officerPermissions.shortLabel : ''}
-        onMarkAllNotificationsRead={() => sharedPortalData.markAllNotificationsRead?.()}
+        onDeleteNotification={(item) => sharedPortalData.deleteNotification?.(item.id)}
+        onMarkAllNotificationsRead={markAllNotificationsRead}
         onMarkNotificationRead={(item) => markNotificationRead(item.id)}
         onMenuClick={() => setMenuOpen((open) => !open)}
+        onRefreshNotifications={() => sharedPortalData.refreshNotifications?.()}
         onSelectOrganization={(orgId) => setActiveRole('OFFICER', orgId)}
         organizations={sharedPortalData.adminOrganizations || []}
         profileLink={navigation.profile}
@@ -262,10 +351,18 @@ export default function PortalLayout({ role }) {
           onNavigate={() => setMenuOpen(false)}
           onSelectOrganization={(orgId) => setActiveRole('OFFICER', orgId)}
           organizations={sharedPortalData.adminOrganizations || []}
-          pages={navigation.pages}
+          pages={authorizedPages}
           role={role}
         />
         <main className="portal-main" id="main-content" tabIndex={-1}>
+          {role === 'Organization Officer' && (
+            <OfficerNavBar
+              activeOrganization={activeOrganization}
+              officerPermissions={officerPermissions}
+              pages={authorizedPages}
+              pendingApplicationsCount={pendingApplicationsCount}
+            />
+          )}
           <ErrorBoundary>
             <Outlet context={outletContext} />
           </ErrorBoundary>

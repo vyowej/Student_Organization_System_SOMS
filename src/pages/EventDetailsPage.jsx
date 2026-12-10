@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import EventPassCard from '../components/attendance/EventPassCard.jsx'
+import QrScannerModal from '../components/attendance/QrScannerModal.jsx'
 import Badge from '../components/ui/Badge.jsx'
 import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
@@ -84,10 +85,13 @@ export default function EventDetailsPage() {
     Object.fromEntries(officerEvents.map((ev) => [ev.id, ev.registeredCount ?? ev.registrations ?? 0]))
   const registerParticipantForEvent = outletCtx.registerParticipantForEvent || portalData?.registerParticipantForEvent
   const cancelEventRegistration = outletCtx.cancelEventRegistration || portalData?.cancelEventRegistration
+  const attendWithEventQr = outletCtx.attendWithEventQr || portalData?.attendWithEventQr
   const attendWithEventCode = outletCtx.attendWithEventCode || portalData?.attendWithEventCode
 
   const [registrationDialogOpen, setRegistrationDialogOpen] = useState(false)
   const [passModalOpen, setPassModalOpen] = useState(false)
+  const [qrCheckInOpen, setQrCheckInOpen] = useState(false)
+  const [showCodeFallback, setShowCodeFallback] = useState(false)
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [checkInCode, setCheckInCode] = useState('')
@@ -95,6 +99,7 @@ export default function EventDetailsPage() {
   const [checkingIn, setCheckingIn] = useState(false)
   const [checkInResult, setCheckInResult] = useState(null)
   const [guestRegRef, setGuestRegRef] = useState(() => readStoredGuestRegistration(id))
+  const [guestLookupReg, setGuestLookupReg] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [participantForm, setParticipantForm] = useState({
     firstName: currentUser?.firstName || '',
@@ -121,7 +126,45 @@ export default function EventDetailsPage() {
     guestRegRef && String(guestRegRef.eventId) === String(id)
       ? guestRegRef
       : readStoredGuestRegistration(id)
-  const guestRegistration = storedGuest
+
+  useEffect(() => {
+    if (currentUser?.studentRecordId || !storedGuest?.eventId) return undefined
+    const hasLookupKey = Boolean(storedGuest.qrCodeValue || (storedGuest.registrationId && storedGuest.studentNumber))
+    if (!hasLookupKey) return undefined
+    let active = true
+    const params = new URLSearchParams({ event_id: String(storedGuest.eventId) })
+    if (storedGuest.qrCodeValue) {
+      params.set('qr_code', String(storedGuest.qrCodeValue))
+    } else {
+      params.set('registration_id', String(storedGuest.registrationId))
+      params.set('student_number', String(storedGuest.studentNumber))
+    }
+    fetch(`/api/attendance/registrations/lookup?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((row) => {
+        if (!active || !row) return
+        setGuestLookupReg({
+          id: `REG-${row.id}`,
+          registrationId: row.id,
+          qrCodeValue: row.qr_code_value || row.qr_code || `REG-${row.id}`,
+          eventId: row.event_id,
+          studentRecordId: row.student_id,
+          studentId: row.student_number || storedGuest.studentNumber || '',
+          studentName: row.student_name || storedGuest.studentName || '',
+          firstName: row.first_name || '',
+          lastName: row.last_name || '',
+          program: row.program_name || row.program_acronym || storedGuest.program || '',
+          status: row.status || 'REGISTERED',
+          attendanceStatus: row.attendance_id || row.status === 'ATTENDED' ? 'ATTENDED' : 'PENDING',
+        })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [currentUser?.studentRecordId, storedGuest?.eventId, storedGuest?.qrCodeValue, storedGuest?.registrationId, storedGuest?.studentNumber, storedGuest?.studentName, storedGuest?.program])
+
+  const matchedGuestFromList = storedGuest
     ? studentRegistrations.find(
         (item) =>
           String(item.eventId) === String(id) &&
@@ -132,6 +175,23 @@ export default function EventDetailsPage() {
            (storedGuest.studentNumber && String(item.studentId) === String(storedGuest.studentNumber)))
       ) || null
     : null
+  const activeGuestLookup =
+    guestLookupReg && String(guestLookupReg.eventId) === String(id) ? guestLookupReg : null
+  const fallbackStoredGuestReg = storedGuest && storedGuest.registrationId
+    ? {
+        id: `REG-${storedGuest.registrationId}`,
+        registrationId: storedGuest.registrationId,
+        qrCodeValue: storedGuest.qrCodeValue || `REG-${storedGuest.registrationId}`,
+        eventId: Number(storedGuest.eventId) || storedGuest.eventId,
+        studentRecordId: storedGuest.studentRecordId ?? null,
+        studentId: storedGuest.studentNumber || '',
+        studentName: storedGuest.studentName || '',
+        program: storedGuest.program || '',
+        status: storedGuest.status || 'REGISTERED',
+        attendanceStatus: storedGuest.status === 'ATTENDED' ? 'ATTENDED' : 'PENDING',
+      }
+    : null
+  const guestRegistration = matchedGuestFromList || activeGuestLookup || fallbackStoredGuestReg
   const registration = findUserEventRegistration(studentRegistrations, id, currentUser) || guestRegistration
 
   if (!event && portalData?.loading) {
@@ -252,10 +312,21 @@ export default function EventDetailsPage() {
       return
     }
     if (result.registration) {
+      const regRow = result.registration
+      const guestName =
+        regRow.student_name ||
+        [participantForm.lastName, participantForm.firstName].filter(Boolean).join(', ') ||
+        currentUser?.name ||
+        ''
       const nextRef = {
         eventId: String(event.id),
-        registrationId: result.registration.id ?? null,
-        studentNumber: cleanId || result.registration.student_number || currentUser?.studentNumber || '',
+        registrationId: regRow.id ?? null,
+        qrCodeValue: regRow.qr_code_value || regRow.qr_code || (regRow.id ? `REG-${regRow.id}` : ''),
+        studentRecordId: regRow.student_id ?? null,
+        studentNumber: cleanId || regRow.student_number || currentUser?.studentNumber || '',
+        studentName: guestName,
+        program: regRow.program_name || regRow.program_acronym || participantForm.program || '',
+        status: regRow.status || 'REGISTERED',
       }
       writeStoredGuestRegistration(event.id, nextRef)
       setGuestRegRef(nextRef)
@@ -273,10 +344,52 @@ export default function EventDetailsPage() {
     if (ok) {
       writeStoredGuestRegistration(event.id, null)
       setGuestRegRef(null)
+      setGuestLookupReg(null)
       setCheckInResult(null)
       showToast('Your event registration has been cancelled.', 'success')
     } else {
       showToast('Unable to cancel registration. Please try again.', 'error')
+    }
+  }
+
+  async function handleQrSelfCheckIn(decodedText) {
+    setQrCheckInOpen(false)
+    if (!attendWithEventQr || !decodedText) return
+    const targetStudentNumber = registration?.studentId || sanitizeNumericStudentId(checkInStudentId)
+    if (!registration && !currentUser?.studentRecordId && !targetStudentNumber) {
+      setCheckInResult({ ok: false, message: 'Enter your registered Student ID before scanning the Event Attendance QR.' })
+      return
+    }
+    setCheckingIn(true)
+    const result = await attendWithEventQr({
+      eventId: event.id,
+      qrPayload: decodedText,
+      studentId: registration?.studentRecordId || currentUser?.studentRecordId,
+      studentNumber: targetStudentNumber,
+      registrationCode: registration?.qrCodeValue || registration?.id,
+    })
+    setCheckingIn(false)
+    setCheckInResult(result)
+    if (result?.ok) {
+      const regRow = result.data?.registration
+      if (!currentUser?.studentRecordId && (regRow || targetStudentNumber)) {
+        const nextRef = {
+          ...(storedGuest || {}),
+          eventId: String(event.id),
+          registrationId: regRow?.id ?? storedGuest?.registrationId ?? null,
+          qrCodeValue: regRow?.qr_code_value || regRow?.qr_code || storedGuest?.qrCodeValue || '',
+          studentNumber: targetStudentNumber || regRow?.student_number || storedGuest?.studentNumber || '',
+          studentName: regRow?.student_name || storedGuest?.studentName || '',
+          program: regRow?.program_name || regRow?.program_acronym || storedGuest?.program || '',
+          status: 'ATTENDED',
+        }
+        writeStoredGuestRegistration(event.id, nextRef)
+        setGuestRegRef(nextRef)
+        setGuestLookupReg((prev) => (prev ? { ...prev, status: 'ATTENDED', attendanceStatus: 'ATTENDED' } : prev))
+      }
+      showToast(result.message || 'QR attendance recorded successfully!', 'success')
+    } else {
+      showToast(result?.message || 'Unable to verify Event Attendance QR code.', 'error')
     }
   }
 
@@ -299,14 +412,21 @@ export default function EventDetailsPage() {
     setCheckingIn(false)
     setCheckInResult(result)
     if (result?.ok) {
-      if (!registration && targetStudentNumber) {
+      const regRow = result.data?.registration
+      if (!currentUser?.studentRecordId && (regRow || targetStudentNumber)) {
         const nextRef = {
+          ...(storedGuest || {}),
           eventId: String(event.id),
-          registrationId: result.data?.registration?.id ?? null,
-          studentNumber: targetStudentNumber,
+          registrationId: regRow?.id ?? storedGuest?.registrationId ?? null,
+          qrCodeValue: regRow?.qr_code_value || regRow?.qr_code || storedGuest?.qrCodeValue || '',
+          studentNumber: targetStudentNumber || regRow?.student_number || storedGuest?.studentNumber || '',
+          studentName: regRow?.student_name || storedGuest?.studentName || '',
+          program: regRow?.program_name || regRow?.program_acronym || storedGuest?.program || '',
+          status: 'ATTENDED',
         }
         writeStoredGuestRegistration(event.id, nextRef)
         setGuestRegRef(nextRef)
+        setGuestLookupReg((prev) => (prev ? { ...prev, status: 'ATTENDED', attendanceStatus: 'ATTENDED' } : prev))
       }
       setCheckInCode('')
       showToast(result.message || 'Attendance recorded successfully!', 'success')
@@ -337,7 +457,17 @@ export default function EventDetailsPage() {
       />
 
       <Card className="event-details-card event-module-details">
-        <div aria-hidden="true" className={`event-details-banner event-${event.color || 'crimson'}`}>
+        <div
+          aria-hidden={!event.imageData}
+          className={`event-details-banner event-${event.color || 'crimson'}${event.imageData ? ' has-event-image' : ''}`}
+        >
+          {event.imageData && (
+            <img
+              alt={`${event.title} cover`}
+              className="event-details-banner-img"
+              src={event.imageData}
+            />
+          )}
           <span className="event-banner-date">{event.date}</span>
           <strong>{event.category}</strong>
         </div>
@@ -395,18 +525,22 @@ export default function EventDetailsPage() {
             <div className={`event-checkin-box${isAttended ? ' is-attended' : ''}`}>
               <div className="event-checkin-header">
                 <div>
-                  <h3>Event Self Check-In</h3>
+                  <h3>Event Attendance Check-In</h3>
                   <p>
                     {isAttended
-                      ? 'Your attendance is verified for this event.'
-                      : 'Enter the attendance code announced by the organizer (e.g. WMSU-1234) to confirm your attendance.'}
+                      ? `Your one-time attendance has been verified for this event${registration?.checkInMethod ? ` (${registration.checkInMethod === 'QR_SCAN' ? 'QR Scan' : registration.checkInMethod === 'SELF_CHECKIN' ? 'Backup Code' : registration.checkInMethod})` : ''}. Duplicate check-ins are locked.`
+                      : 'Scan the Event Attendance QR displayed at the venue to record your one-time attendance. If QR scanning fails, use the backup one-time code below.'}
                   </p>
                 </div>
-                {isAttended && <Badge tone="success">Attended ✓</Badge>}
+                {isAttended ? (
+                  <Badge tone="success">One-Time Attendance Verified ✓</Badge>
+                ) : (
+                  <Badge tone="crimson">QR Primary · One-Time</Badge>
+                )}
               </div>
 
               {!isAttended && (
-                <form className="event-checkin-form" onSubmit={handleSelfCheckIn}>
+                <div className="event-checkin-methods">
                   {!registration && !currentUser?.studentRecordId && (
                     <label className="event-checkin-field">
                       <span>Student ID Number</span>
@@ -423,22 +557,59 @@ export default function EventDetailsPage() {
                       />
                     </label>
                   )}
-                  <label className="event-checkin-field">
-                    <span>Attendance Code</span>
-                    <input
-                      autoComplete="off"
-                      className="input"
-                      onChange={(e) => setCheckInCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. WMSU-1234"
-                      required
-                      type="text"
-                      value={checkInCode}
-                    />
-                  </label>
-                  <Button disabled={checkingIn} type="submit" variant="primary">
-                    {checkingIn ? 'Verifying…' : 'Self Check-In'}
-                  </Button>
-                </form>
+
+                  <div className="event-checkin-qr-primary">
+                    <Button
+                      disabled={checkingIn}
+                      onClick={() => {
+                        const targetStudentNumber = registration?.studentId || sanitizeNumericStudentId(checkInStudentId)
+                        if (!registration && !currentUser?.studentRecordId && !targetStudentNumber) {
+                          setCheckInResult({ ok: false, message: 'Enter your Student ID Number first before scanning the Event Attendance QR.' })
+                          return
+                        }
+                        setCheckInResult(null)
+                        setQrCheckInOpen(true)
+                      }}
+                      type="button"
+                      variant="primary"
+                    >
+                      <Icon name="camera" size={16} />
+                      {checkingIn ? 'Verifying QR…' : 'Scan Event Attendance QR'}
+                    </Button>
+                    {registration && registration.status !== 'CANCELLED' && (
+                      <Button onClick={() => setPassModalOpen(true)} type="button" variant="secondary">
+                        Show My QR Pass
+                      </Button>
+                    )}
+                    <button
+                      className="event-checkin-fallback-toggle"
+                      onClick={() => setShowCodeFallback((prev) => !prev)}
+                      type="button"
+                    >
+                      {showCodeFallback ? 'Hide Backup Code Form' : 'QR not working? Use Backup One-Time Code'}
+                    </button>
+                  </div>
+
+                  {showCodeFallback && (
+                    <form className="event-checkin-form event-checkin-fallback-form" onSubmit={handleSelfCheckIn}>
+                      <label className="event-checkin-field">
+                        <span>Backup One-Time Attendance Code</span>
+                        <input
+                          autoComplete="off"
+                          className="input"
+                          onChange={(e) => setCheckInCode(e.target.value.toUpperCase())}
+                          placeholder="e.g. WMSU-1234"
+                          required
+                          type="text"
+                          value={checkInCode}
+                        />
+                      </label>
+                      <Button disabled={checkingIn} type="submit" variant="secondary">
+                        {checkingIn ? 'Verifying…' : 'Check In with Backup Code'}
+                      </Button>
+                    </form>
+                  )}
+                </div>
               )}
 
               {checkInResult && (
@@ -624,6 +795,17 @@ export default function EventDetailsPage() {
           />
         )}
       </Modal>
+
+      <QrScannerModal
+        cameraErrorHint="Camera access is unavailable. Upload a screenshot/photo of the Event Attendance QR below, or close this dialog and use the Backup One-Time Code."
+        eventTitle={event.title}
+        fileButtonLabel="Upload Event QR Image"
+        onClose={() => setQrCheckInOpen(false)}
+        onScan={handleQrSelfCheckIn}
+        open={qrCheckInOpen}
+        subtitle={<>Scan the official Event Attendance QR code for <strong>{event.title}</strong> (one-time access per student).</>}
+        title="Scan Event Attendance QR"
+      />
 
       <ConfirmDialog
         confirmLabel={cancelling ? 'Cancelling…' : 'Cancel Registration'}

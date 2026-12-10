@@ -227,7 +227,14 @@ export function EventCard({ event }) {
 
   return (
     <article className="event-card">
-      <div aria-hidden="true" className={`event-date-art event-${event.color || 'crimson'}`}>
+      <div aria-hidden={!event.imageData} className={`event-date-art event-${event.color || 'crimson'}${event.imageData ? ' has-event-image' : ''}`}>
+        {event.imageData && (
+          <img
+            alt={`${event.title} cover`}
+            className="event-card-cover-img"
+            src={event.imageData}
+          />
+        )}
         <span>{month}</span>
         <strong>{day}</strong>
         <i aria-hidden="true" />

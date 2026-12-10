@@ -7,7 +7,7 @@
  * Compliance Documents, Reports, 1-Month Interval Analytics + Data Export,
  * Audit Logs, and System Settings.
  */
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import Badge from '../components/ui/Badge.jsx'
@@ -15,14 +15,22 @@ import Button from '../components/ui/Button.jsx'
 import Card from '../components/ui/Card.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
 import Modal from '../components/ui/Modal.jsx'
+import CorDocumentPreview from '../components/ui/CorDocumentPreview.jsx'
 import { resolveModalTone } from '../components/ui/modalUtils.js'
 import Table from '../components/ui/Table.jsx'
 import ConfirmDialog from '../components/ui/ConfirmDialog.jsx'
+import { UserProfileBanner } from '../components/ui/UserAvatar.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import { useToast } from '../components/ui/useToast.js'
 import { adminDefaultSettings } from '../data/navigation.js'
 import { formatDisplayName, isValidEmail } from '../data/displayName.js'
 import { downloadFileFromEndpoint } from '../data/fileDownload.js'
+import {
+  ORGANIZATION_MEMBERSHIP_TYPES,
+  PRIVATE_ACCESS_MODES,
+  getMembershipTypeMeta,
+  getPrivateAccessModeMeta,
+} from '../data/organizationTypes.js'
 import AcademicStructureCard from '../components/admin/AcademicStructureCard.jsx'
 import AuditLogTracker from '../components/admin/AuditLogTracker.jsx'
 import ChangePasswordModal from '../components/auth/ChangePasswordModal.jsx'
@@ -48,23 +56,32 @@ function Status({ value }) {
 }
 
 function FilterSelect({ label, onChange, options, value }) {
-  if (Array.isArray(options) && options.length > 8) {
-    const items = options.map((option) => ({
+  const normalizedOptions = (Array.isArray(options) ? options : []).map((option) => {
+    if (option && typeof option === 'object') {
+      const optValue = option.value ?? ''
+      const optLabel = option.label ?? (optValue === 'All' ? 'All' : humanize(optValue))
+      return { value: optValue, label: optLabel }
+    }
+    return {
       value: option,
       label: option === 'All' ? 'All' : humanize(option),
-    }))
-    const hasAll = options[0] === 'All'
+    }
+  })
+
+  if (normalizedOptions.length > 8) {
+    const hasAll = normalizedOptions[0]?.value === 'All'
     return (
       <div className="admin-filter-field">
         <span>{label}</span>
         <SearchableSelect
           allowClear={hasAll}
           ariaLabel={label}
-          emptyOptionLabel={hasAll ? 'All' : ''}
+          emptyOptionLabel={hasAll ? normalizedOptions[0].label : ''}
           emptyOptionValue={hasAll ? 'All' : ''}
           onChange={onChange}
-          options={items}
+          options={normalizedOptions}
           placeholder={`Search ${String(label || '').toLowerCase()}…`}
+          showSearchIcon={false}
           value={value}
         />
       </div>
@@ -74,9 +91,9 @@ function FilterSelect({ label, onChange, options, value }) {
     <label className="admin-filter-field">
       <span>{label}</span>
       <select onChange={(event) => onChange(event.target.value)} value={value}>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option === 'All' ? 'All' : humanize(option)}
+        {normalizedOptions.map((option) => (
+          <option key={String(option.value)} value={option.value}>
+            {option.label}
           </option>
         ))}
       </select>
@@ -84,14 +101,27 @@ function FilterSelect({ label, onChange, options, value }) {
   )
 }
 
-function Metric({ label, value, detail }) {
-  return (
-    <Card className="admin-metric-card">
+function Metric({ label, value, detail, to }) {
+  const card = (
+    <Card className={`admin-metric-card${to ? ' is-clickable' : ''}`}>
       <span className="stat-label">{label}</span>
-      <strong className="stat-value">{value}</strong>
-      {detail && <small className="stat-note">{detail}</small>}
+      <strong className="stat-value tabular-nums">{value}</strong>
+      {(detail || to) && (
+        <small className="stat-note">
+          <span>{detail || 'View details'}</span>
+          {to && <Icon name="arrow-right" size={13} />}
+        </small>
+      )}
     </Card>
   )
+  if (to) {
+    return (
+      <Link className="admin-metric-link" to={to}>
+        {card}
+      </Link>
+    )
+  }
+  return card
 }
 
 function FilterBar({ search, setSearch, className = '', children }) {
@@ -218,6 +248,8 @@ const RECORD_MODAL_EXCLUDED_KEYS = new Set([
   'reviewedAt',
   'complianceFileData',
   'corFileData',
+  'imageData',
+  'hasImage',
   'logo',
   '__event',
   '__application',
@@ -269,6 +301,7 @@ const RECORD_MODAL_LABELS = {
   email: 'Email',
   corFileName: 'COR Document',
   complianceFileName: 'Compliance Document',
+  imageName: 'Event Cover Image',
   decisionReason: 'Decision Notes',
   revisionNote: 'Revision Feedback',
   reviewRemarks: 'Review Remarks',
@@ -319,6 +352,13 @@ function RecordModalContent({ item, onClose, onDecision, canDecide = false, deci
   const complianceFile = item.complianceFileName || item.supportingDocuments?.[0] || item.fileName || null
   const fields = buildRecordModalFields(item)
 
+  const corEndpoint =
+    item.hasCor && (item.userId || item.dbUserId || item.applicationId || item.id)
+      ? item.applicationId
+        ? `/api/members/applications/${item.applicationId}/cor`
+        : `/api/users/${item.dbUserId || item.id}/cor`
+      : ''
+
   const fileEndpointConfig = item.hasComplianceFile && (item.eventId || item.id)
     ? {
         endpoint: `/api/events/${item.eventId || item.id}/compliance-file`,
@@ -336,17 +376,7 @@ function RecordModalContent({ item, onClose, onDecision, canDecide = false, deci
           fallbackName: item.fileName || item.title || 'document',
           label: 'Download Attachment',
         }
-      : item.hasCor && (item.userId || item.dbUserId || item.applicationId || item.id)
-        ? {
-            endpoint: item.applicationId
-              ? `/api/members/applications/${item.applicationId}/cor`
-              : `/api/users/${item.dbUserId || item.id}/cor`,
-            dataField: 'cor_file_data',
-            nameField: 'cor_file_name',
-            fallbackName: item.corFileName || 'COR-document',
-            label: 'Download COR',
-          }
-        : null
+      : null
 
   function submit() {
     if (!decision) {
@@ -412,8 +442,7 @@ function RecordModalContent({ item, onClose, onDecision, canDecide = false, deci
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Icon name="file" size={16} />
               <span>
-                {item.hasCor && !complianceFile ? 'Student COR on File:' : 'Attached Document:'}{' '}
-                <strong>{complianceFile || item.corFileName || 'Stored file'}</strong>
+                Attached Document: <strong>{complianceFile || 'Stored file'}</strong>
               </span>
             </div>
             {fileEndpointConfig && (
@@ -428,6 +457,27 @@ function RecordModalContent({ item, onClose, onDecision, canDecide = false, deci
                 {fileEndpointConfig.label}
               </Button>
             )}
+          </div>
+        )}
+        {corEndpoint && (
+          <div style={{ marginBottom: '14px' }}>
+            <CorDocumentPreview
+              endpoint={corEndpoint}
+              fileName={item.corFileName || 'COR-document'}
+              hasCor={Boolean(item.hasCor)}
+              onDownloadError={(msg) => setError(msg)}
+              studentName={item.name || item.title || 'Student'}
+            />
+          </div>
+        )}
+        {item.imageData && (
+          <div className="event-image-review-card" style={{ marginBottom: '14px' }}>
+            <img
+              alt={`${item.title || item.name || 'Event'} cover`}
+              className="event-image-review-img"
+              src={item.imageData}
+            />
+            {item.imageName && <small>Event Cover Image: {item.imageName}</small>}
           </div>
         )}
         <dl className="admin-detail-list">
@@ -517,6 +567,10 @@ function OrganizationEditModalContent({
     name: organization.name ?? '',
     acronym: organization.acronym ?? '',
     category: organization.category ?? categoryOptions[0] ?? 'Academic',
+    membershipType: organization.membershipType ?? 'WIDE',
+    privateAccessMode: organization.privateAccessMode ?? 'INVITE_ONLY',
+    privateAccessCode: organization.privateAccessCode ?? '',
+    privateAccessNotes: organization.privateAccessNotes ?? '',
     adviserId: organization.adviserId ? String(organization.adviserId) : '',
     scope: organization.scope ?? 'UNIVERSITY',
     collegeId: organization.collegeId ? String(organization.collegeId) : '',
@@ -527,6 +581,7 @@ function OrganizationEditModalContent({
     eligibilityNotes: organization.eligibilityNotes ?? '',
     description: organization.description ?? '',
   }
+  const selectedTypeMeta = getMembershipTypeMeta(values.membershipType)
   const editCategories = [...new Set([...categoryOptions, values.category].filter(Boolean))]
   const filteredDepartments = values.collegeId
     ? departments.filter((dept) => String(dept.college_id) === String(values.collegeId))
@@ -568,6 +623,61 @@ function OrganizationEditModalContent({
             ))}
           </select>
         </label>
+        <label>
+          <span>Organization Membership Type</span>
+          <select
+            onChange={(event) =>
+              setForm((current) => ({ ...values, ...current, membershipType: event.target.value }))
+            }
+            value={values.membershipType}
+          >
+            {ORGANIZATION_MEMBERSHIP_TYPES.map((typeItem) => (
+              <option key={typeItem.code} value={typeItem.code}>{typeItem.label}</option>
+            ))}
+          </select>
+          <small className="muted-copy">{selectedTypeMeta.description}</small>
+        </label>
+        {values.membershipType === 'PRIVATE' && (
+          <div style={{ display: 'grid', gap: '10px', padding: '12px', border: '1px solid var(--border)', borderRadius: '10px', background: '#fffaf7' }}>
+            <label>
+              <span>Private Access Restriction Mode</span>
+              <select
+                onChange={(event) =>
+                  setForm((current) => ({ ...values, ...current, privateAccessMode: event.target.value }))
+                }
+                value={values.privateAccessMode}
+              >
+                {PRIVATE_ACCESS_MODES.map((mode) => (
+                  <option key={mode.code} value={mode.code}>{mode.label}</option>
+                ))}
+              </select>
+            </label>
+            {values.privateAccessMode === 'ACCESS_CODE' && (
+              <label>
+                <span>Private Access Code (4–64 chars)</span>
+                <input
+                  onChange={(event) =>
+                    setForm((current) => ({ ...values, ...current, privateAccessCode: event.target.value }))
+                  }
+                  placeholder="e.g. WMSU-INVITE-2026"
+                  type="text"
+                  value={values.privateAccessCode}
+                />
+              </label>
+            )}
+            <label>
+              <span>Private Access Instructions (Optional)</span>
+              <input
+                onChange={(event) =>
+                  setForm((current) => ({ ...values, ...current, privateAccessNotes: event.target.value }))
+                }
+                placeholder="Displayed to students explaining admission requirements"
+                type="text"
+                value={values.privateAccessNotes}
+              />
+            </label>
+          </div>
+        )}
         <label>
           <span>Scope</span>
           <select
@@ -734,6 +844,10 @@ function OrganizationCreateModal({
   const [name, setName] = useState('')
   const [acronym, setAcronym] = useState('')
   const [category, setCategory] = useState('')
+  const [membershipType, setMembershipType] = useState('WIDE')
+  const [privateAccessMode, setPrivateAccessMode] = useState('INVITE_ONLY')
+  const [privateAccessCode, setPrivateAccessCode] = useState('')
+  const [privateAccessNotes, setPrivateAccessNotes] = useState('')
   const [scope, setScope] = useState('UNIVERSITY')
   const [collegeId, setCollegeId] = useState('')
   const [departmentId, setDepartmentId] = useState('')
@@ -789,12 +903,21 @@ function OrganizationCreateModal({
       }
     }
 
+    if (membershipType === 'PRIVATE' && privateAccessMode === 'ACCESS_CODE' && privateAccessCode.trim().length < 4) {
+      setError('Private organizations using Access Code mode require a code of at least 4 characters.')
+      return
+    }
+
     setError('')
     setSubmitting(true)
     const result = await onCreate({
       name: name.trim(),
       acronym: acronym.trim(),
       category: activeCategory,
+      membership_type: membershipType,
+      private_access_mode: membershipType === 'PRIVATE' ? privateAccessMode : 'INVITE_ONLY',
+      private_access_code: membershipType === 'PRIVATE' && privateAccessMode === 'ACCESS_CODE' ? privateAccessCode.trim() : null,
+      private_access_notes: membershipType === 'PRIVATE' ? (privateAccessNotes.trim() || null) : null,
       scope,
       college_id: collegeId || null,
       department_id: departmentId || null,
@@ -811,6 +934,10 @@ function OrganizationCreateModal({
       setDepartmentId('')
       setAdviserId('')
       setCategory('')
+      setMembershipType('WIDE')
+      setPrivateAccessMode('INVITE_ONLY')
+      setPrivateAccessCode('')
+      setPrivateAccessNotes('')
       setError('')
       onClose()
     } else {
@@ -893,6 +1020,70 @@ function OrganizationCreateModal({
             </select>
           </div>
         </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label className="admin-field-label" htmlFor="create-org-membership-type">
+            <span>Organization Type</span>
+            <span aria-hidden="true" className="required-asterisk">*</span>
+          </label>
+          <select
+            id="create-org-membership-type"
+            onChange={(e) => setMembershipType(e.target.value)}
+            value={membershipType}
+          >
+            {ORGANIZATION_MEMBERSHIP_TYPES.map((typeItem) => (
+              <option key={typeItem.code} value={typeItem.code}>{typeItem.label}</option>
+            ))}
+          </select>
+          <small className="muted-copy">{getMembershipTypeMeta(membershipType).description}</small>
+        </div>
+
+        {membershipType === 'PRIVATE' && (
+          <div style={{ display: 'grid', gap: '10px', padding: '12px', border: '1px solid var(--border)', borderRadius: '10px', background: '#fffaf7' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label className="admin-field-label" htmlFor="create-org-private-mode">
+                <span>Private Access Policy</span>
+              </label>
+              <select
+                id="create-org-private-mode"
+                onChange={(e) => setPrivateAccessMode(e.target.value)}
+                value={privateAccessMode}
+              >
+                {PRIVATE_ACCESS_MODES.map((mode) => (
+                  <option key={mode.code} value={mode.code}>{mode.label}</option>
+                ))}
+              </select>
+            </div>
+            {privateAccessMode === 'ACCESS_CODE' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label className="admin-field-label" htmlFor="create-org-private-code">
+                  <span>Access Code (4–64 chars)</span>
+                  <span aria-hidden="true" className="required-asterisk">*</span>
+                </label>
+                <input
+                  id="create-org-private-code"
+                  onChange={(e) => setPrivateAccessCode(e.target.value)}
+                  placeholder="e.g. WMSU-INVITE-2026"
+                  required
+                  type="text"
+                  value={privateAccessCode}
+                />
+              </div>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label className="admin-field-label" htmlFor="create-org-private-notes">
+                <span>Private Access Instructions (Optional)</span>
+              </label>
+              <input
+                id="create-org-private-notes"
+                onChange={(e) => setPrivateAccessNotes(e.target.value)}
+                placeholder="Explain how students request an invite or obtain an access code"
+                type="text"
+                value={privateAccessNotes}
+              />
+            </div>
+          </div>
+        )}
 
         {(scope === 'COLLEGE' || scope === 'DEPARTMENT') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1331,6 +1522,13 @@ function getMondayOfWeek(refDate) {
 }
 
 function formatShortDateRange(startDate, endDate) {
+  const sameDay =
+    startDate.getFullYear() === endDate.getFullYear() &&
+    startDate.getMonth() === endDate.getMonth() &&
+    startDate.getDate() === endDate.getDate()
+  if (sameDay) {
+    return startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  }
   const sameYear = startDate.getFullYear() === endDate.getFullYear()
   const s = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
   const e = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -1374,7 +1572,7 @@ function buildTimeframeModel(mode, targetMonth, customRange, now = new Date()) {
     const slots = Array.from({ length: days }, (_, i) => {
       const dayNum = i + 1
       const d = new Date(year, month, dayNum)
-      const showTick = dayNum === 1 || dayNum % 5 === 0 || dayNum === days
+      const showTick = dayNum === 1 || dayNum === days || (dayNum % 5 === 0 && days - dayNum >= 2)
       return {
         key: `${year}-${month + 1}-${dayNum}`,
         label: String(dayNum),
@@ -1405,13 +1603,17 @@ function buildTimeframeModel(mode, targetMonth, customRange, now = new Date()) {
     }
     start.setHours(0, 0, 0, 0)
     end.setHours(23, 59, 59, 999)
-    const daySpan = Math.max(1, Math.round((end - start) / 86400000) + 1)
+    const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())
+    const endUtc = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate())
+    const daySpan = Math.max(1, Math.round((endUtc - startUtc) / 86400000) + 1)
 
     if (daySpan <= 45) {
       const dense = daySpan > 14
+      const tickStep = daySpan > 30 ? 7 : 5
+      const minEndGap = Math.ceil(tickStep / 2)
       const slots = Array.from({ length: daySpan }, (_, i) => {
         const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
-        const showTick = !dense || i === 0 || i === daySpan - 1 || (i + 1) % 5 === 0
+        const showTick = !dense || i === 0 || i === daySpan - 1 || ((i + 1) % tickStep === 0 && daySpan - 1 - i >= minEndGap)
         return {
           key: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`,
           label: dense ? `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}` : SHORT_DAYS[d.getDay()],
@@ -1554,7 +1756,7 @@ function TimeframedAnalyticsChart({
     day: now.getDate(),
   })
   const [appliedCustomRange, setAppliedCustomRange] = useState(() => ({
-    startDate: new Date(now.getFullYear(), 0, 1),
+    startDate: new Date(defaultWeekStart.getFullYear(), defaultWeekStart.getMonth(), defaultWeekStart.getDate()),
     endDate: new Date(now.getFullYear(), now.getMonth(), now.getDate()),
   }))
 
@@ -1611,12 +1813,13 @@ function TimeframedAnalyticsChart({
   const totalCount = periodRecords.length
   const maxVal = Math.max(...slotRows.map((r) => r.value), 0)
 
-  const width = fullWidth ? 760 : 440
-  const height = fullWidth ? 214 : 204
-  const left = 36
+  const hasSubLabels = slotRows.some((r) => r.showTick && r.subLabel)
+  const width = fullWidth ? 820 : 480
+  const height = (fullWidth ? 236 : 216) + (hasSubLabels ? 12 : 0)
+  const left = 40
   const right = width - 16
-  const top = 30
-  const bottom = height - 20
+  const top = 26
+  const bottom = height - (hasSubLabels ? 44 : 30)
 
   let ticks = [0, 1, 2, 3, 4]
   if (maxVal === 0) {
@@ -1661,16 +1864,23 @@ function TimeframedAnalyticsChart({
   }
 
   const handleApplyRange = () => {
-    const startDate = new Date(
+    let startDate = new Date(
       draftFrom.year,
       draftFrom.month,
       Math.min(draftFrom.day, getDaysInMonth(draftFrom.year, draftFrom.month))
     )
-    const endDate = new Date(
+    let endDate = new Date(
       draftTo.year,
       draftTo.month,
       Math.min(draftTo.day, getDaysInMonth(draftTo.year, draftTo.month))
     )
+    if (startDate > endDate) {
+      const tmp = startDate
+      startDate = endDate
+      endDate = tmp
+    }
+    setDraftFrom({ year: startDate.getFullYear(), month: startDate.getMonth(), day: startDate.getDate() })
+    setDraftTo({ year: endDate.getFullYear(), month: endDate.getMonth(), day: endDate.getDate() })
     setAppliedCustomRange({ startDate, endDate })
     setMode('CUSTOM')
     setHoveredIndex(null)
@@ -1835,11 +2045,12 @@ function TimeframedAnalyticsChart({
         )}
       </div>
 
+      <div className="admin-tf-stage-shell">
       <div className="analytics-chart-scroll">
       <div
         className="admin-analytics-chart admin-tf-chart-stage"
         onMouseLeave={() => setHoveredIndex(null)}
-        style={slotRows.length > 8 ? { minWidth: `${Math.max(slotRows.length * 42, 480)}px` } : undefined}
+        style={slotRows.length > 14 ? { minWidth: '520px' } : undefined}
       >
         <svg
           aria-label={`${title} (${model.subtitle})`}
@@ -1899,7 +2110,7 @@ function TimeframedAnalyticsChart({
                   strokeWidth={totalCount > 0 ? '2.4' : '1.8'}
                 />
               )}
-              {hoveredIndex !== null && activePoint && (
+              {totalCount > 0 && hoveredIndex !== null && activePoint && (
                 <line
                   className="admin-chart-cursor-line"
                   opacity="0.55"
@@ -1913,9 +2124,9 @@ function TimeframedAnalyticsChart({
                 />
               )}
               {points.map((point, index) => {
-                const isHovered = hoveredIndex === index
+                const isHovered = totalCount > 0 && hoveredIndex === index
                 const val = slotRows[index].value
-                const r = isHovered ? 5.2 : val > 0 ? 4.2 : 2.1
+                const r = isHovered ? 5.2 : val > 0 ? 4.2 : 2.4
                 return (
                   <g key={slotRows[index].key}>
                     {(val > 0 || isHovered) && (
@@ -1952,8 +2163,8 @@ function TimeframedAnalyticsChart({
                 ? Math.max(6, Math.min(14, slotWidth * 0.62))
                 : Math.min(34, Math.max(14, slotWidth * 0.44))
               const barHeight = chartMax ? (row.value / chartMax) * (bottom - top) : 0
-              const isHovered = hoveredIndex === index
-              const opacity = hoveredIndex !== null ? (isHovered ? 1 : 0.5) : 1
+              const isHovered = totalCount > 0 && hoveredIndex === index
+              const opacity = totalCount > 0 && hoveredIndex !== null ? (isHovered ? 1 : 0.5) : 1
               return (
                 <g key={row.key} style={{ opacity, transition: 'opacity 140ms ease' }}>
                   {barHeight > 0 ? (
@@ -1980,7 +2191,7 @@ function TimeframedAnalyticsChart({
                   ) : (
                     <rect
                       className="admin-analytics-chart-bar"
-                      fill={isHovered ? lineColor : '#e2d8dc'}
+                      fill={isHovered ? lineColor : '#e6dce0'}
                       height="3"
                       rx="1.5"
                       ry="1.5"
@@ -1994,7 +2205,37 @@ function TimeframedAnalyticsChart({
             })
           )}
 
-          {slotRows.map((row, index) => (
+          {slotRows.map((row, index) => {
+            if (!row.showTick) return null
+            const isHovered = totalCount > 0 && hoveredIndex === index
+            return (
+              <g
+                className={`admin-tf-svg-xlabel${isHovered ? ' is-hovered' : ''}`}
+                key={`lbl-${row.key}`}
+              >
+                <text
+                  className="admin-tf-svg-label-main"
+                  textAnchor="middle"
+                  x={points[index].x}
+                  y={bottom + 18}
+                >
+                  {row.label}
+                </text>
+                {row.subLabel && (
+                  <text
+                    className="admin-tf-svg-label-sub"
+                    textAnchor="middle"
+                    x={points[index].x}
+                    y={bottom + 31}
+                  >
+                    {row.subLabel}
+                  </text>
+                )}
+              </g>
+            )
+          })}
+
+          {totalCount > 0 && slotRows.map((row, index) => (
             <rect
               className="admin-chart-hover-zone"
               fill="transparent"
@@ -2008,27 +2249,6 @@ function TimeframedAnalyticsChart({
             />
           ))}
         </svg>
-
-        {totalCount === 0 && (
-          <div className="admin-tf-empty-overlay" role="status">
-            <strong>No {emptyNoun} recorded in {model.periodNoun} yet.</strong>
-            {latestDate ? (
-              <>
-                <div className="admin-tf-empty-meta">
-                  <span>Latest record: <strong>{latestDateFormatted}</strong></span>
-                  <button className="admin-tf-empty-secondary" onClick={handleViewThisYear} type="button">
-                    View This Year ({now.getFullYear()})
-                  </button>
-                </div>
-                <button className="admin-tf-empty-primary" onClick={handleJumpToLatestMonth} type="button">
-                  Jump to {latestMonthLabel}
-                </button>
-              </>
-            ) : (
-              <p className="admin-tf-empty-none">Records will appear here automatically once logged.</p>
-            )}
-          </div>
-        )}
 
         {totalCount > 0 && hoveredIndex !== null && activeRow && activePoint && (
           <div
@@ -2048,33 +2268,38 @@ function TimeframedAnalyticsChart({
             </div>
           </div>
         )}
+      </div>
+      </div>
 
+      {totalCount === 0 && (
         <div
-          className={`admin-analytics-chart-labels admin-tf-axis-labels${model.bucketType === 'day-dense' ? ' is-dense' : ''}`}
+          className="admin-tf-empty-overlay"
+          role="status"
           style={{
-            gridTemplateColumns: `repeat(${Math.max(slotRows.length, 1)}, minmax(0, 1fr))`,
-            paddingLeft: `${(left / width) * 100}%`,
-            paddingRight: `${((width - right) / width) * 100}%`,
+            '--tf-overlay-top': `${((top - 6) / height) * 100}%`,
+            '--tf-overlay-left': `${((left + 6) / width) * 100}%`,
+            '--tf-overlay-right': `${((width - right) / width) * 100}%`,
+            '--tf-overlay-bottom': `${((height - (bottom - 12)) / height) * 100}%`,
           }}
         >
-          {slotRows.map((row, index) => (
-            <div
-              className={`admin-analytics-chart-label${hoveredIndex === index ? ' is-hovered' : ''}`}
-              key={row.key}
-              onMouseEnter={() => setHoveredIndex(index)}
-            >
-              {row.showTick ? (
-                <span className="admin-chart-label-text" title={row.fullLabel}>
-                  <span className="admin-chart-label-main">{row.label}</span>
-                  {row.subLabel && <span className="admin-chart-label-sub">{row.subLabel}</span>}
-                </span>
-              ) : (
-                <span aria-hidden="true" className="admin-chart-label-text">&nbsp;</span>
-              )}
-            </div>
-          ))}
+          <strong>No {emptyNoun} recorded in {model.periodNoun} yet.</strong>
+          {latestDate ? (
+            <>
+              <div className="admin-tf-empty-meta">
+                <span>Latest record: <strong>{latestDateFormatted}</strong></span>
+                <button className="admin-tf-empty-secondary" onClick={handleViewThisYear} type="button">
+                  View This Year ({now.getFullYear()})
+                </button>
+              </div>
+              <button className="admin-tf-empty-primary" onClick={handleJumpToLatestMonth} type="button">
+                Jump to {latestMonthLabel}
+              </button>
+            </>
+          ) : (
+            <p className="admin-tf-empty-none">Records will appear here automatically once logged.</p>
+          )}
         </div>
-      </div>
+      )}
       </div>
     </Card>
   )
@@ -2083,12 +2308,13 @@ function TimeframedAnalyticsChart({
 function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f1538', filter, fullWidth = false }) {
   const [hoveredIndex, setHoveredIndex] = useState(null)
 
-  const width = fullWidth ? 760 : 420
-  const height = fullWidth ? 200 : 180
-  const left = 36
+  const hasTwoLineLabels = rows.some((row) => /^([A-Za-z]{3})\s+(\d{2})$/.test(String(row.label || '')))
+  const width = fullWidth ? 820 : 480
+  const height = (fullWidth ? 228 : 206) + (hasTwoLineLabels ? 12 : 0)
+  const left = 40
   const right = width - 16
-  const top = 16
-  const bottom = height - 24
+  const top = 22
+  const bottom = height - (hasTwoLineLabels ? 44 : 30)
 
   const barPalette = [
     { start: '#8f1538', end: '#b8294e' },
@@ -2202,7 +2428,7 @@ function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f
       <div
         className="admin-analytics-chart"
         onMouseLeave={() => setHoveredIndex(null)}
-        style={rows.length > 8 ? { minWidth: `${Math.max(rows.length * 42, 480)}px` } : undefined}
+        style={rows.length > 14 ? { minWidth: '520px' } : undefined}
       >
         <svg
           aria-label={`${title}. ${chartDescription}`}
@@ -2354,7 +2580,37 @@ function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f
             })
           )}
 
-          {rows.map((_, index) => {
+          {rows.map((row, index) => {
+            const monthMatch = String(row.label || '').match(/^([A-Za-z]{3})\s+(\d{2})$/)
+            const isHovered = totalVal > 0 && hoveredIndex === index
+            return (
+              <g
+                className={`admin-tf-svg-xlabel${isHovered ? ' is-hovered' : ''}`}
+                key={`lbl-${row.label}-${index}`}
+              >
+                <text
+                  className="admin-tf-svg-label-main"
+                  textAnchor="middle"
+                  x={points[index].x}
+                  y={bottom + 18}
+                >
+                  {monthMatch ? monthMatch[1] : row.label}
+                </text>
+                {monthMatch && (
+                  <text
+                    className="admin-tf-svg-label-sub"
+                    textAnchor="middle"
+                    x={points[index].x}
+                    y={bottom + 31}
+                  >
+                    {monthMatch[2]}
+                  </text>
+                )}
+              </g>
+            )
+          })}
+
+          {totalVal > 0 && rows.map((_, index) => {
             const slotX = left + index * slotWidth
             return (
               <rect
@@ -2372,7 +2628,7 @@ function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f
           })}
         </svg>
 
-        {hoveredIndex !== null && activeRow && activePoint && (
+        {totalVal > 0 && hoveredIndex !== null && activeRow && activePoint && (
           <div
             className={`admin-chart-tooltip ${activePoint.y < 55 ? 'is-flipped' : ''}`}
             style={{
@@ -2395,51 +2651,6 @@ function AnalyticsChart({ title, subtitle, summary, rows, type, lineColor = '#8f
             )}
           </div>
         )}
-
-        <div
-          className="admin-analytics-chart-labels"
-          style={{
-            gridTemplateColumns: `repeat(${Math.max(rows.length, 1)}, minmax(0, 1fr))`,
-            paddingLeft: `${(left / width) * 100}%`,
-            paddingRight: `${((width - right) / width) * 100}%`,
-          }}
-        >
-          {rows.map((row, index) => {
-            const monthMatch = String(row.label || '').match(/^([A-Za-z]{3})\s+(\d{2})$/)
-            return (
-              <div
-                className={`admin-analytics-chart-label ${hoveredIndex === index ? 'is-hovered' : ''}`}
-                key={row.label}
-                onMouseEnter={() => setHoveredIndex(index)}
-              >
-                <span
-                  className="admin-chart-label-text"
-                  style={{ fontSize: rows.length > 10 ? '10px' : '10.5px' }}
-                  title={row.label}
-                >
-                  {monthMatch ? (
-                    <>
-                      <span className="admin-chart-label-main">{monthMatch[1]}</span>
-                      <span className="admin-chart-label-sub">{monthMatch[2]}</span>
-                    </>
-                  ) : (
-                    row.label
-                  )}
-                </span>
-                <span
-                  className={`admin-chart-value-pill ${row.value > 0 ? 'has-value' : ''}`}
-                  style={{
-                    minWidth: rows.length > 10 ? '18px' : '22px',
-                    height: rows.length > 10 ? '18px' : '20px',
-                    fontSize: rows.length > 10 ? '10px' : '11px',
-                  }}
-                >
-                  {row.value}
-                </span>
-              </div>
-            )
-          })}
-        </div>
       </div>
       </div>
     </Card>
@@ -2765,21 +2976,25 @@ function AdminDashboard({ data }) {
           <Metric
             detail={`of ${data.adminOrganizations.length} total organizations`}
             label="Active Organizations"
+            to="/admin/organizations"
             value={data.adminOrganizations.filter((item) => item.status === 'ACTIVE').length}
           />
           <Metric
             detail={`${(data.advisers || []).length} prepared faculty advisers`}
             label="Active Portal Accounts"
+            to="/admin/users"
             value={activeAccounts.toLocaleString()}
           />
           <Metric
             detail={pendingApplications ? 'Awaiting accreditation review' : 'All applications reviewed'}
             label="Pending Organization Applications"
+            to="/admin/organization-applications"
             value={pendingApplications}
           />
           <Metric
             detail={pendingEvents ? 'Pending admin approval' : 'All events reviewed'}
             label="Events Awaiting Review"
+            to="/admin/events"
             value={pendingEvents}
           />
         </div>
@@ -2884,6 +3099,7 @@ export default function AdminPortalPage() {
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
+  const [membershipTypeFilter, setMembershipTypeFilter] = useState('All')
   const [roleFilter, setRoleFilter] = useState('All')
   const [selected, setSelected] = useState(null)
   const [reason, setReason] = useState('')
@@ -2900,53 +3116,8 @@ export default function AdminPortalPage() {
   const [saveSettingsOpen, setSaveSettingsOpen] = useState(false)
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [corReviewTarget, setCorReviewTarget] = useState(null)
-  const [corPreviewState, setCorPreviewState] = useState({ targetId: null, loading: false, dataUrl: '', fileName: '', error: '' })
   const [corRejectionReason, setCorRejectionReason] = useState('')
   const [corSubmitting, setCorSubmitting] = useState(false)
-
-  const corPreview = !corReviewTarget?.id
-    ? { loading: false, dataUrl: '', fileName: '', error: '' }
-    : corPreviewState.targetId === corReviewTarget.id
-      ? corPreviewState
-      : { loading: true, dataUrl: '', fileName: corReviewTarget.corFileName || '', error: '' }
-
-  useEffect(() => {
-    let active = true
-    const targetId = corReviewTarget?.id
-    if (!targetId) {
-      return undefined
-    }
-    fetch(`/api/users/${targetId}/cor`)
-      .then(async (res) => {
-        const payload = await res.json().catch(() => ({}))
-        if (!active) return
-        if (!res.ok || !payload?.cor_file_data) {
-          setCorPreviewState({
-            targetId,
-            loading: false,
-            dataUrl: '',
-            fileName: payload?.cor_file_name || corReviewTarget.corFileName || '',
-            error: payload?.error || 'COR image is unavailable.',
-          })
-          return
-        }
-        setCorPreviewState({
-          targetId,
-          loading: false,
-          dataUrl: payload.cor_file_data,
-          fileName: payload.cor_file_name || corReviewTarget.corFileName || 'COR',
-          error: '',
-        })
-      })
-      .catch(() => {
-        if (active) {
-          setCorPreviewState({ targetId, loading: false, dataUrl: '', fileName: '', error: 'Network error loading COR preview.' })
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [corReviewTarget])
 
   // Clean 1-month interval dropdown states for Analytics
   const [analyticsMonthInterval, setAnalyticsMonthInterval] = useState('ALL_12M')
@@ -3177,14 +3348,14 @@ export default function AdminPortalPage() {
       <div className="admin-page">
         <PageHeader
           actions={
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <>
               <Button disabled={preparingMissing} onClick={handleEnsureAllAdvisers} variant="secondary">
                 {preparingMissing ? 'Checking…' : 'Ensure All Org Advisers'}
               </Button>
               <Button onClick={() => setShowPrepareAdviserModal(true)} variant="primary">
                 <Icon name="plus" size={14} /> Prepare Adviser Account
               </Button>
-            </div>
+            </>
           }
           breadcrumbs={[
             { label: 'Admin Dashboard', to: '/admin/dashboard' },
@@ -3211,13 +3382,13 @@ export default function AdminPortalPage() {
           />
         </FilterBar>
         {pendingStudents.length > 0 && (
-          <Card className="admin-section-card" style={{ marginBottom: '16px' }}>
+          <Card className="admin-section-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '16px' }}>
                   Pending Student COR Verifications ({pendingStudents.filter((s) => s.status === 'PENDING').length})
                 </h2>
-                <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
+                <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--muted)' }}>
                   Review uploaded Certificates of Registration (COR) before activating student accounts.
                 </p>
               </div>
@@ -3244,7 +3415,7 @@ export default function AdminPortalPage() {
                     <Badge tone={student.status === 'PENDING' ? 'warning' : 'danger'}>
                       {student.status}
                     </Badge>
-                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: '13px', color: 'var(--muted)' }}>
                       {student.email} · ID: {student.studentId || student.userId} · {[student.program, student.yearLevel].filter(Boolean).join(' · ')}
                     </div>
                     {student.corRejectionReason && (
@@ -3271,11 +3442,11 @@ export default function AdminPortalPage() {
           </Card>
         )}
         {pendingResetRequests.length > 0 && (
-          <Card className="admin-section-card" style={{ marginBottom: '16px' }}>
+          <Card className="admin-section-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '16px' }}>Pending Password Reset Requests ({pendingResetRequests.length})</h2>
-                <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>
+                <p style={{ margin: '2px 0 0', fontSize: '13px', color: 'var(--muted)' }}>
                   Tickets submitted from the Forgot Password page awaiting administrator reset.
                 </p>
               </div>
@@ -3299,7 +3470,7 @@ export default function AdminPortalPage() {
                 >
                   <div>
                     <strong>#PRR-{ticket.id} · {ticket.user_name || ticket.email}</strong>
-                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: '13px', color: 'var(--muted)' }}>
                       {ticket.email} ({ticket.role || 'USER'}) · Submitted {new Date(ticket.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                     </div>
                   </div>
@@ -3358,36 +3529,52 @@ export default function AdminPortalPage() {
                   {
                     key: 'role',
                     label: 'Role',
-                    render: (value, row) => (
-                      <select
-                        aria-label={`Role for ${formatDisplayName(row)}`}
-                        className="admin-table-role-select"
-                        disabled={row.id === 'admin-root'}
-                        onChange={(event) => setUserChange({ user: row, changes: { role: event.target.value } })}
-                        value={roleOptions.includes(value) ? value : 'Organization Officer'}
-                      >
-                        {roleOptions.map((role) => (
-                          <option key={role}>{role}</option>
-                        ))}
-                      </select>
-                    ),
+                    render: (value, row) => {
+                      const isProtectedAdmin =
+                        row.id === 'admin-root' ||
+                        String(row.id) === String(data.currentUser?.dbUserId ?? data.currentUser?.id) ||
+                        String(row.email || '').toLowerCase() === 'admin@wmsu.edu.ph'
+                      return (
+                        <select
+                          aria-label={`Role for ${formatDisplayName(row)}`}
+                          className="admin-table-role-select"
+                          disabled={isProtectedAdmin}
+                          onChange={(event) => setUserChange({ user: row, changes: { role: event.target.value } })}
+                          value={roleOptions.includes(value) ? value : 'Organization Officer'}
+                        >
+                          {roleOptions.map((role) => (
+                            <option key={role}>{role}</option>
+                          ))}
+                        </select>
+                      )
+                    },
                   },
                   {
                     key: 'status',
                     label: 'Status',
-                    render: (value, row) => (
-                      <select
-                        aria-label={`Status for ${formatDisplayName(row)}`}
-                        className="admin-table-status-select"
-                        disabled={row.id === 'admin-root'}
-                        onChange={(event) => setUserChange({ user: row, changes: { status: event.target.value } })}
-                        value={value}
-                      >
-                        {['ACTIVE', 'INACTIVE', 'SUSPENDED'].map((status) => (
-                          <option key={status} value={status}>{humanize(status)}</option>
-                        ))}
-                      </select>
-                    ),
+                    render: (value, row) => {
+                      const upperStatus = String(value || 'ACTIVE').toUpperCase()
+                      if (upperStatus === 'PENDING' || upperStatus === 'REJECTED') {
+                        return <Status value={upperStatus} />
+                      }
+                      const isProtectedAdmin =
+                        row.id === 'admin-root' ||
+                        String(row.id) === String(data.currentUser?.dbUserId ?? data.currentUser?.id) ||
+                        String(row.email || '').toLowerCase() === 'admin@wmsu.edu.ph'
+                      return (
+                        <select
+                          aria-label={`Status for ${formatDisplayName(row)}`}
+                          className="admin-table-status-select"
+                          disabled={isProtectedAdmin}
+                          onChange={(event) => setUserChange({ user: row, changes: { status: event.target.value } })}
+                          value={upperStatus}
+                        >
+                          {['ACTIVE', 'INACTIVE', 'SUSPENDED'].map((status) => (
+                            <option key={status} value={status}>{humanize(status)}</option>
+                          ))}
+                        </select>
+                      )
+                    },
                   },
                   {
                     key: 'organization',
@@ -3484,34 +3671,17 @@ export default function AdminPortalPage() {
                 </div>
                 <div>
                   <dt>COR File</dt>
-                  <dd className="text-wrap-anywhere">{corPreview.fileName || corReviewTarget.corFileName || '—'}</dd>
+                  <dd className="text-wrap-anywhere">{corReviewTarget.corFileName || '—'}</dd>
                 </div>
               </dl>
 
-              <div
-                style={{
-                  border: '1px solid var(--border)',
-                  borderRadius: '12px',
-                  padding: '12px',
-                  background: '#faf8f9',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  minHeight: '220px',
-                }}
-              >
-                {corPreview.loading ? (
-                  <div aria-busy="true" className="skeleton-card" style={{ width: '100%', minHeight: '220px' }} />
-                ) : corPreview.dataUrl ? (
-                  <img
-                    alt={`COR for ${formatDisplayName(corReviewTarget)}`}
-                    src={corPreview.dataUrl}
-                    style={{ maxWidth: '100%', maxHeight: '420px', objectFit: 'contain', borderRadius: '8px' }}
-                  />
-                ) : (
-                  <p style={{ margin: 0, color: 'var(--danger)' }}>{corPreview.error || 'No COR image available.'}</p>
-                )}
-              </div>
+              <CorDocumentPreview
+                endpoint={`/api/users/${corReviewTarget.id}/cor`}
+                fileName={corReviewTarget.corFileName || 'COR-document'}
+                hasCor={Boolean(corReviewTarget.hasCor ?? true)}
+                onDownloadError={(msg) => showToast(msg, 'error')}
+                studentName={formatDisplayName(corReviewTarget)}
+              />
 
               <label className="form-field" htmlFor="admin-cor-rejection-reason">
                 <span>Rejection Reason (required if rejecting)</span>
@@ -3682,6 +3852,12 @@ export default function AdminPortalPage() {
   }
 
   if (pathname.endsWith('/organizations')) {
+    const filteredAdminOrgs = data.adminOrganizations.filter((item) => {
+      if (membershipTypeFilter !== 'All' && (item.membershipType || 'WIDE') !== membershipTypeFilter) {
+        return false
+      }
+      return matches(item, ['name', 'acronym', 'category', 'adviser', 'status', 'membershipType'])
+    })
     return (
       <div className="admin-page">
         <PageHeader
@@ -3689,7 +3865,7 @@ export default function AdminPortalPage() {
             { label: 'Admin Dashboard', to: '/admin/dashboard' },
             { label: 'Organizations' },
           ]}
-          description="Global oversight of accreditation, prepared advisers, and institutional standing for all campus organizations."
+          description="Global oversight of accreditation, organization membership types (Wide, Private, Officer-Only), prepared advisers, and institutional standing."
           title="Organizations"
         />
         <FilterBar search={search} setSearch={setSearch}>
@@ -3698,6 +3874,15 @@ export default function AdminPortalPage() {
             onChange={setStatusFilter}
             options={['All', 'ACTIVE', 'PENDING', 'INACTIVE', 'SUSPENDED']}
             value={statusFilter}
+          />
+          <FilterSelect
+            label="Org Type"
+            onChange={setMembershipTypeFilter}
+            options={[
+              { value: 'All', label: 'All Types' },
+              ...ORGANIZATION_MEMBERSHIP_TYPES.map((t) => ({ value: t.code, label: t.label })),
+            ]}
+            value={membershipTypeFilter}
           />
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <Button onClick={() => setShowPrepareAdviserModal(true)} variant="secondary">
@@ -3709,14 +3894,40 @@ export default function AdminPortalPage() {
           </div>
         </FilterBar>
         <Card className="admin-section-card">
-          {data.adminOrganizations.filter((item) => matches(item, ['name', 'acronym', 'category', 'adviser', 'status'])).length ? (
+          {filteredAdminOrgs.length ? (
             <Table
               columns={[
                 { key: 'name', label: 'Organization' },
                 { key: 'acronym', label: 'Acronym' },
                 { key: 'category', label: 'Category' },
+                {
+                  key: 'membershipType',
+                  label: 'Org Type',
+                  render: (value, item) => {
+                    const meta = getMembershipTypeMeta(value)
+                    return (
+                      <div style={{ display: 'grid', gap: '2px' }}>
+                        <Badge tone={meta.tone}>{meta.shortLabel}</Badge>
+                        {meta.code === 'PRIVATE' && (
+                          <small style={{ fontSize: '11px', color: '#6b5f66' }}>
+                            {getPrivateAccessModeMeta(item.privateAccessMode).shortLabel}
+                          </small>
+                        )}
+                      </div>
+                    )
+                  },
+                },
                 { key: 'adviser', label: 'Prepared Adviser' },
-                { key: 'memberCount', label: 'Officers' },
+                {
+                  key: 'memberCount',
+                  label: 'Members',
+                  render: (_, item) => (
+                    <span>
+                      <strong>{item.memberCount ?? 0}</strong>{' '}
+                      <small style={{ color: '#6b5f66' }}>({item.activeOfficersCount ?? item.officers?.length ?? 0} officers)</small>
+                    </span>
+                  ),
+                },
                 { key: 'status', label: 'Status', render: (value) => <Status value={value} /> },
                 { key: 'accreditationStatus', label: 'Accreditation', render: (value) => <Status value={value} /> },
                 {
@@ -3739,9 +3950,7 @@ export default function AdminPortalPage() {
                   ),
                 },
               ]}
-              rows={data.adminOrganizations.filter((item) =>
-                matches(item, ['name', 'acronym', 'category', 'adviser', 'status'])
-              )}
+              rows={filteredAdminOrgs}
               useDataTable
             />
           ) : (
@@ -3798,6 +4007,14 @@ export default function AdminPortalPage() {
           onSave={async (changes) => {
             if (!changes?.name?.trim()) {
               showToast('Organization name is required before saving.', 'error')
+              return
+            }
+            if (
+              changes.membershipType === 'PRIVATE' &&
+              changes.privateAccessMode === 'ACCESS_CODE' &&
+              String(changes.privateAccessCode || '').trim().length < 4
+            ) {
+              showToast('Private organizations using Access Code mode require a code of at least 4 characters.', 'error')
               return
             }
             const ok = organizationEdit && (await data.updateAdminOrganization(organizationEdit.id, changes))
@@ -4863,17 +5080,17 @@ export default function AdminPortalPage() {
           </div>
         </Card>
         <Card className="admin-section-card admin-settings-card-gap">
-          <div className="officer-settings-danger-row">
-            <div>
-              <h2>Account Security</h2>
-              <p style={{ margin: '4px 0 0', color: 'var(--ink-secondary)' }}>
-                Signed in as <strong>{data.currentUser?.email || 'Student Affairs Admin'}</strong>. Update your administrator password regularly.
-              </p>
-            </div>
-            <Button onClick={() => setChangePasswordOpen(true)} type="button" variant="secondary">
-              Change Password
-            </Button>
-          </div>
+          <h2 style={{ marginTop: 0, marginBottom: '12px' }}>Administrator Profile &amp; Security</h2>
+          <UserProfileBanner
+            actions={(
+              <Button onClick={() => setChangePasswordOpen(true)} type="button" variant="secondary">
+                Change Password
+              </Button>
+            )}
+            activePortalRole="Student Affairs Admin"
+            extraBadges={<Badge tone="success">ACTIVE</Badge>}
+            user={data.currentUser}
+          />
         </Card>
 
         <AcademicStructureCard
