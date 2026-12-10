@@ -147,6 +147,12 @@ async function applyIncrementalMigrations(client, { verbose = true } = {}) {
 
   log('[MIGRATE] Ensuring education_level, user_status, and student COR verification columns...');
   await client.query("ALTER TYPE user_status ADD VALUE IF NOT EXISTS 'REJECTED'").catch(() => null);
+  await client.query("ALTER TYPE user_status ADD VALUE IF NOT EXISTS 'INACTIVE'").catch(() => null);
+  await client.query(`
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS created_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  `).catch(() => null);
   await client.query(`
     ALTER TABLE students
       ADD COLUMN IF NOT EXISTS cor_rejection_reason TEXT,

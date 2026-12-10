@@ -30,6 +30,7 @@ const StudentLayout = lazy(() =>
 )
 const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage.jsx'))
 const StudentProfilePage = lazy(() => import('./pages/StudentProfilePage.jsx'))
+const StudentOnboardingPage = lazy(() => import('./pages/StudentOnboardingPage.jsx'))
 const EventDetailsPage = lazy(() => import('./pages/EventDetailsPage.jsx'))
 const StudentOrganizationDetailsPage = lazy(() => import('./pages/StudentOrganizationDetailsPage.jsx'))
 const AdminPortalPage = lazy(() => import('./pages/AdminPortalPages.jsx'))
@@ -174,6 +175,7 @@ function App() {
                 <Route path="register/student" element={<PublicPage page="register" />} />
                 <Route path="register/teacher" element={<PublicPage page="register" />} />
                 <Route path="forgot-password" element={<PublicPage page="forgot-password" />} />
+                <Route path="activate-account" element={<StudentOnboardingPage />} />
                 <Route path="access-denied" element={<AccessDeniedPage />} />
                 <Route path="dashboard" element={<RoleRedirect target="dashboard" />} />
                 <Route path="notifications" element={<RoleRedirect target="notifications" />} />

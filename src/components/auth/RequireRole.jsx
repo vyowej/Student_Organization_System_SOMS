@@ -30,6 +30,9 @@ export default function RequireRole({ role }) {
   }
 
   if (!currentUser) return <Navigate replace state={{ from: location.pathname }} to="/login" />
+  if (currentUser.status === 'INACTIVE' || currentUser.onboardingRequired) {
+    return <Navigate replace to="/activate-account" />
+  }
   if (currentUser.status && currentUser.status !== 'ACTIVE' && !isGlobalAdminUser(currentUser)) {
     return <Navigate replace to="/login" />
   }

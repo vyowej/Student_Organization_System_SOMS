@@ -25,6 +25,7 @@ const {
   setSessionCookie,
   clearSessionCookie,
   requireAuth,
+  requireAuthAllowInactive,
   requireAdmin,
 } = require('../auth');
 
@@ -167,7 +168,9 @@ async function buildUserProfile(target) {
   const isNumeric = /^\d+$/.test(raw);
 
   const userRes = await db.query(
-    `SELECT u.id, u.email, u.first_name, u.middle_name, u.last_name, u.suffix, u.role, u.status, u.created_at, u.updated_at,
+    `SELECT u.id, u.email, u.first_name, u.middle_name, u.last_name, u.suffix, u.role, u.status,
+            COALESCE(u.must_change_password, false) AS must_change_password,
+            u.created_at, u.updated_at,
             s.id AS student_db_id, s.student_number, s.program_id, s.year_level,
             s.cor_file_name, (s.cor_file_data IS NOT NULL) AS has_cor,
             s.cor_rejection_reason, s.cor_reviewed_at,
@@ -370,13 +373,15 @@ async function buildUserProfile(target) {
     memberships: allMemberships,
     advisedOrganizations,
     advised_organizations: advisedOrganizations,
+    mustChangePassword: Boolean(row.must_change_password),
+    onboardingRequired: row.status === 'INACTIVE',
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
 }
 
-// GET /api/users/me — Return the currently authenticated user profile
-router.get('/me', requireAuth, async (req, res) => {
+// GET /api/users/me — Return the currently authenticated user profile (including INACTIVE onboarding accounts)
+router.get('/me', requireAuthAllowInactive, async (req, res) => {
   try {
     const profile = await buildUserProfile(req.actor.id);
     if (!profile) {
@@ -524,7 +529,7 @@ router.get('/pending-students', requireAdmin, async (req, res) => {
     LEFT JOIN programs p ON p.id = s.program_id
     LEFT JOIN departments d ON d.id = p.department_id
     LEFT JOIN colleges c ON c.id = d.college_id
-        WHERE u.role = 'STUDENT' AND u.status IN ('PENDING', 'REJECTED')
+        WHERE u.role IN ('STUDENT', 'OFFICER') AND u.status IN ('PENDING', 'REJECTED')
         ORDER BY CASE WHEN u.status = 'PENDING' THEN 0 ELSE 1 END, u.created_at DESC`
     );
     res.json(result.rows);
@@ -1037,7 +1042,10 @@ router.put('/:id/password', requireAuth, async (req, res) => {
     const hashed = await bcrypt.hash(passwordValue, 10);
 
     await client.query('BEGIN');
-    await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [id, hashed]);
+    await client.query(
+      'UPDATE users SET password_hash = $2, must_change_password = CASE WHEN $3 THEN false ELSE must_change_password END, updated_at = now() WHERE id = $1',
+      [id, hashed, isSelfService]
+    );
     if (!isSelfService) {
       if (safeRequestId) {
         await client.query(
@@ -1134,7 +1142,7 @@ router.put('/:id/verify-student', requireAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Student registration not found.' });
     }
     const target = userRes.rows[0];
-    if (target.role !== 'STUDENT') {
+    if (!['STUDENT', 'OFFICER'].includes(target.role)) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Only student registrations can be verified here.' });
     }
@@ -1143,7 +1151,6 @@ router.put('/:id/verify-student', requireAdmin, async (req, res) => {
       await client.query(
         `UPDATE users
             SET status = 'ACTIVE'::user_status,
-                role = 'STUDENT'::user_role,
                 updated_at = now()
           WHERE id = $1`,
         [id]
@@ -1346,11 +1353,12 @@ router.post('/register', async (req, res) => {
     }
 
     const isPublicStudentRegistration = userRole === 'STUDENT' && !isDirectEnroll;
+    const isPublicAdviserRegistration = userRole === 'ADVISER' && !(actor && !actor.inactive && actor.isAdmin);
     const requestedStatus = String(status || '').toUpperCase();
     const userStatus =
-      actor && !actor.inactive && actor.isAdmin && ['ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED'].includes(requestedStatus)
+      actor && !actor.inactive && actor.isAdmin && ['ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED', 'INACTIVE'].includes(requestedStatus)
         ? requestedStatus
-        : isPublicStudentRegistration
+        : (isPublicStudentRegistration || isPublicAdviserRegistration)
           ? 'PENDING'
           : 'ACTIVE';
 
@@ -1536,7 +1544,7 @@ router.post('/register', async (req, res) => {
       );
       const createdAdviserId = advInsert.rows[0]?.id;
 
-      // if teacher picked an org, link directly only when vacant; otherwise open a pending change request
+      // Only admins may directly assign an adviser during registration; self-registered teachers always create a pending request
       if (preTargetOrgId > 0 && createdAdviserId) {
         const orgRes = await client.query('SELECT id, name FROM organizations WHERE id = $1', [preTargetOrgId]);
         if (orgRes.rows.length > 0) {
@@ -1545,11 +1553,11 @@ router.post('/register', async (req, res) => {
             'SELECT adviser_id FROM organization_advisers WHERE organization_id = $1 AND ended_at IS NULL LIMIT 1',
             [preTargetOrgId]
           );
-          if (activeAdvRes.rows.length === 0) {
+          if (actor && !actor.inactive && actor.isAdmin && activeAdvRes.rows.length === 0) {
             await client.query(
               `INSERT INTO organization_advisers (organization_id, adviser_id, assigned_by, assigned_at)
                VALUES ($1, $2, $3, now())`,
-              [preTargetOrgId, createdAdviserId, createdUserId]
+              [preTargetOrgId, createdAdviserId, actor.user.id]
             );
           } else {
             const existingPendingReq = await client.query(
@@ -1564,7 +1572,7 @@ router.post('/register', async (req, res) => {
                  VALUES ($1, $2, $3, $4, $5, 'PENDING')`,
                 [
                   preTargetOrgId,
-                  activeAdvRes.rows[0].adviser_id,
+                  activeAdvRes.rows[0]?.adviser_id || null,
                   createdAdviserId,
                   createdUserId,
                   'Self-registered teacher requested faculty adviser assignment.',
@@ -1611,9 +1619,9 @@ router.post('/register', async (req, res) => {
       req,
     });
 
-    const isPendingStudent = userRole === 'STUDENT' && userStatus === 'PENDING';
+    const isPendingAccount = userStatus !== 'ACTIVE';
     let sessionToken = null;
-    if (!isDirectEnroll && !isPendingStudent && fullProfile?.id) {
+    if (!isDirectEnroll && !isPendingAccount && fullProfile?.id) {
       sessionToken = signSessionToken({ userId: fullProfile.id, role: fullProfile.role }, DEFAULT_TTL_SECONDS);
       setSessionCookie(res, req, sessionToken, false);
     }
@@ -1621,7 +1629,7 @@ router.post('/register', async (req, res) => {
     return res.status(201).json({
       ...fullProfile,
       ...(sessionToken ? { token: sessionToken } : {}),
-      pendingApproval: isPendingStudent,
+      pendingApproval: isPendingAccount,
       adviserRequestPending,
     });
   } catch (err) {
@@ -1858,7 +1866,7 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Incorrect password. Please verify and try again.' });
     }
 
-    if (user.status !== 'ACTIVE') {
+    if (user.status !== 'ACTIVE' && user.status !== 'INACTIVE') {
       await recordAuditLog({
         userId: user.id,
         action: 'LOGIN_BLOCKED',
@@ -1895,18 +1903,23 @@ router.post('/login', async (req, res) => {
       return res.status(500).json({ error: 'Failed to construct user profile.' });
     }
 
+    const onboardingRequired = user.status === 'INACTIVE';
+
     // Record successful login in audit logs
     const actorDisplayName = `${user.last_name}, ${user.first_name}${user.suffix ? ` ${user.suffix}` : ''}`;
     await recordAuditLog({
       userId: user.id,
-      action: 'USER_LOGIN',
+      action: onboardingRequired ? 'USER_ONBOARDING_LOGIN' : 'USER_LOGIN',
       entity: 'users',
       entityId: user.id,
       metadata: {
         name: actorDisplayName,
         email: user.email,
         role: user.role,
-        description: `Signed in to the UNIDOS ${user.role} portal (${user.email}).`,
+        onboardingRequired,
+        description: onboardingRequired
+          ? `Signed in to complete first-login account activation & COR upload (${user.email}).`
+          : `Signed in to the UNIDOS ${user.role} portal (${user.email}).`,
       },
       req,
     });
@@ -1918,10 +1931,120 @@ router.post('/login', async (req, res) => {
     );
     setSessionCookie(res, req, token, rememberMe);
 
-    res.json({ ...fullProfile, token });
+    res.json({ ...fullProfile, onboardingRequired, token });
   } catch (err) {
     console.error('[LOGIN ERROR]', err);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// POST /api/users/onboarding/complete — First-login activation for adviser-created INACTIVE student accounts
+// Student sets a new personal password and uploads their COR, transitioning INACTIVE -> PENDING admin approval.
+router.post('/onboarding/complete', requireAuthAllowInactive, async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    if (req.actor.status !== 'INACTIVE') {
+      return res.status(400).json({ error: 'This account does not require first-login onboarding.' });
+    }
+    const body = req.body || {};
+    const newPassword = String(body.new_password ?? body.newPassword ?? '');
+    const corFileName = body.cor_file_name ?? body.corFileName;
+    const corFileData = body.cor_file_data ?? body.corFileData;
+    const corConfirmed = Boolean(body.cor_confirmed ?? body.corConfirmed);
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+
+    const corCheck = validateCorImagePayload(corFileName, corFileData);
+    if (!corCheck.ok) {
+      return res.status(400).json({ error: corCheck.error });
+    }
+    if (!corConfirmed) {
+      return res.status(400).json({
+        error: 'Please review your uploaded COR image preview and confirm it before submitting.',
+      });
+    }
+
+    await client.query('BEGIN');
+    const userRes = await client.query(
+      `SELECT u.id, u.email, u.first_name, u.last_name, u.password_hash, u.status, u.role, s.id AS student_db_id
+         FROM users u
+         JOIN students s ON s.user_id = u.id
+        WHERE u.id = $1
+        LIMIT 1
+        FOR UPDATE`,
+      [req.actor.id]
+    );
+    if (userRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Student profile not found.' });
+    }
+    const target = userRes.rows[0];
+    if (target.status !== 'INACTIVE') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'This account has already completed onboarding.' });
+    }
+
+    const sameAsTemp = target.password_hash ? await bcrypt.compare(newPassword, target.password_hash) : false;
+    if (sameAsTemp) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Please choose a new password different from your temporary password.' });
+    }
+
+    const nextHash = await bcrypt.hash(newPassword, 10);
+    await client.query(
+      `UPDATE users
+          SET password_hash = $2,
+              must_change_password = false,
+              status = 'PENDING'::user_status,
+              updated_at = now()
+        WHERE id = $1`,
+      [target.id, nextHash]
+    );
+    await client.query(
+      `UPDATE students
+          SET cor_file_name = $2,
+              cor_file_data = $3,
+              cor_rejection_reason = NULL,
+              cor_reviewed_by = NULL,
+              cor_reviewed_at = NULL
+        WHERE user_id = $1`,
+      [target.id, corCheck.cleanName, corCheck.cleanData]
+    );
+    await client.query('COMMIT');
+
+    await notifyAdmins({
+      type: 'STUDENT_COR_REGISTRATION',
+      title: `Pending Student COR Review: ${target.last_name}, ${target.first_name}`,
+      message: `${target.first_name} ${target.last_name} (${target.email}) activated their adviser-created account and uploaded their COR for administrator verification.`,
+    });
+
+    await recordAuditLog({
+      userId: target.id,
+      action: 'STUDENT_ONBOARDING_COMPLETE',
+      entity: 'users',
+      entityId: target.id,
+      metadata: {
+        email: target.email,
+        cor_file_name: corCheck.cleanName,
+        description: `Completed first-login password setup and COR upload for ${target.email}; awaiting Student Affairs Admin verification.`,
+      },
+      req,
+    });
+
+    clearSessionCookie(res, req);
+    return res.json({
+      ok: true,
+      status: 'PENDING',
+      message: 'Your password has been updated and your COR has been submitted for Student Affairs Admin verification. You will be able to access your full portal once approved.',
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[ONBOARDING COMPLETE ERROR]', err);
+    return res.status(500).json({ error: 'Server error while completing account activation.' });
+  } finally {
+    client.release();
   }
 });
 

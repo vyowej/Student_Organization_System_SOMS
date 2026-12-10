@@ -320,6 +320,7 @@ function normalizeMember(row) {
     termStart: row.term_start,
     termEnd: row.term_end,
     status: row.status || 'ACTIVE',
+    userStatus: row.user_status || 'ACTIVE',
     joinedDate: joinedFormatted,
     dateJoined: joinedFormatted,
     approvedDate: joinedFormatted,
@@ -1585,6 +1586,97 @@ export function PortalDataProvider({ children }) {
       return { ok: false, error: err.message || 'Network error enrolling officer.' }
     }
   }, [currentUser, adminOrganizations, refreshPortalData])
+
+  const previewBulkEnrollStudents = useCallback(async (organizationId, students = []) => {
+    try {
+      const response = await fetch('/api/members/bulk-enroll/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organization_id: organizationId,
+          students,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        return { ok: false, error: data.error || 'Unable to preview bulk student enrollment.' }
+      }
+      return data
+    } catch (err) {
+      return { ok: false, error: err.message || 'Network error while previewing bulk enrollment.' }
+    }
+  }, [])
+
+  const commitBulkEnrollStudents = useCallback(async (organizationId, students = [], options = {}) => {
+    const chunkSize = 20
+    const sendEmails = options.sendEmails !== false
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null
+    const aggregated = {
+      ok: true,
+      mailerConfigured: false,
+      created: [],
+      linked: [],
+      updated: [],
+      failed: [],
+    }
+    try {
+      for (let offset = 0; offset < students.length; offset += chunkSize) {
+        const chunk = students.slice(offset, offset + chunkSize)
+        const response = await fetch('/api/members/bulk-enroll', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            organization_id: organizationId,
+            students: chunk,
+            send_emails: sendEmails,
+          }),
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          chunk.forEach((row, idx) => {
+            aggregated.failed.push({
+              rowIndex: offset + idx,
+              rowNumber: offset + idx + 1,
+              studentNumber: row.studentNumber || row.student_number || '',
+              email: row.email || '',
+              name: [row.firstName || row.first_name, row.lastName || row.last_name].filter(Boolean).join(' '),
+              error: data.error || 'Batch request failed.',
+            })
+          })
+        } else {
+          if (data.mailerConfigured) aggregated.mailerConfigured = true
+          if (Array.isArray(data.created)) aggregated.created.push(...data.created)
+          if (Array.isArray(data.linked)) aggregated.linked.push(...data.linked)
+          if (Array.isArray(data.updated)) aggregated.updated.push(...data.updated)
+          if (Array.isArray(data.failed)) {
+            aggregated.failed.push(
+              ...data.failed.map((f) => ({
+                ...f,
+                rowNumber: offset + (f.rowIndex ?? 0) + 1,
+              }))
+            )
+          }
+        }
+        onProgress?.({
+          completed: Math.min(offset + chunk.length, students.length),
+          total: students.length,
+        })
+      }
+      await refreshPortalData()
+      return {
+        ...aggregated,
+        summary: {
+          total: students.length,
+          createdCount: aggregated.created.length,
+          linkedCount: aggregated.linked.length,
+          updatedCount: aggregated.updated.length,
+          failedCount: aggregated.failed.length,
+        },
+      }
+    } catch (err) {
+      return { ok: false, error: err.message || 'Network error while committing bulk enrollment.' }
+    }
+  }, [refreshPortalData])
 
   const updateOfficerMemberStatus = useCallback(async (membershipId, nextStatus) => {
     const response = await fetch(`/api/members/${membershipId}/position`, {
@@ -3118,6 +3210,8 @@ export function PortalDataProvider({ children }) {
     demoteOfficerMember,
     removeOfficerMember,
     addOfficerMember,
+    previewBulkEnrollStudents,
+    commitBulkEnrollStudents,
     updateOfficerMemberStatus,
     registerForEvent,
     registerParticipantForEvent,
@@ -3232,6 +3326,8 @@ export function PortalDataProvider({ children }) {
     demoteOfficerMember,
     removeOfficerMember,
     addOfficerMember,
+    previewBulkEnrollStudents,
+    commitBulkEnrollStudents,
     updateOfficerMemberStatus,
     registerForEvent,
     registerParticipantForEvent,

@@ -129,6 +129,8 @@ function mapUserRow(row) {
     role: resolvedRole,
     roles: Array.from(roles),
     status: row.status || 'ACTIVE',
+    mustChangePassword: Boolean(row.mustChangePassword || row.must_change_password),
+    onboardingRequired: Boolean(row.onboardingRequired || row.status === 'INACTIVE'),
     yearLevel: row.yearLevel
       ? normalizeYearLevelOption(row.yearLevel)
       : row.year_level

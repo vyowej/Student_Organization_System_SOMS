@@ -196,9 +196,9 @@ function mockQuery(sql, params = []) {
   }
 
   // GET /pending-students
-  if (text.includes("WHERE u.role = 'STUDENT' AND u.status IN ('PENDING', 'REJECTED')")) {
+  if (text.includes("WHERE u.role IN ('STUDENT', 'OFFICER') AND u.status IN ('PENDING', 'REJECTED')")) {
     const rows = state.users
-      .filter((u) => u.role === 'STUDENT' && ['PENDING', 'REJECTED'].includes(u.status))
+      .filter((u) => ['STUDENT', 'OFFICER'].includes(u.role) && ['PENDING', 'REJECTED'].includes(u.status))
       .map((u) => {
         const s = state.students.find((x) => x.user_id === u.id) || {};
         return {
@@ -230,11 +230,10 @@ function mockQuery(sql, params = []) {
   }
 
   // PUT /:id/verify-student UPDATE users
-  if (text.startsWith("UPDATE users SET status = 'ACTIVE'::user_status, role = 'STUDENT'::user_role")) {
+  if (text.startsWith("UPDATE users SET status = 'ACTIVE'::user_status")) {
     const u = state.users.find((x) => x.id === Number(params[0]));
     if (u) {
       u.status = 'ACTIVE';
-      u.role = 'STUDENT';
     }
     return Promise.resolve({ rows: [], rowCount: u ? 1 : 0 });
   }

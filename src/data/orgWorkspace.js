@@ -44,6 +44,9 @@ export function hasStudentAccess(user) {
 
 export function resolveUserLandingPath(user, dashboardByRole) {
   if (!user) return '/login'
+  if (user.status === 'INACTIVE' || user.onboardingRequired) {
+    return '/activate-account'
+  }
   if (user.role === 'OFFICER' && !hasOrganizationWorkspace(user)) {
     return '/organizations'
   }

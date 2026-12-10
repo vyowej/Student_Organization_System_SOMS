@@ -154,7 +154,99 @@ async function sendPasswordResetOtpEmail({ to, recipientName, otpCode, expiresIn
   }
 }
 
+async function sendStudentAccountProvisionedEmail({
+  to,
+  recipientName,
+  studentNumber,
+  tempPassword,
+  organizationName,
+  positionTitle,
+}) {
+  const cfg = readMailerConfig();
+  const transporter = getTransporter();
+  if (!transporter) {
+    return { skipped: true, reason: 'SMTP_NOT_CONFIGURED' };
+  }
+
+  const recipient = String(to || '').trim();
+  const safeName = escapeHtml(recipientName || 'WMSU Student');
+  const safeStudentNumber = escapeHtml(studentNumber || '');
+  const safePassword = escapeHtml(tempPassword || '');
+  const safeOrg = escapeHtml(organizationName || 'your student organization');
+  const safeRole = escapeHtml(positionTitle || 'Regular Member');
+  const subject = `Your UNIDOS Student Account for ${organizationName || 'WMSU Organization'}`;
+
+  const text = [
+    `Hello ${recipientName || 'WMSU Student'},`,
+    '',
+    `Your faculty adviser has prepared your UNIDOS student account and enrolled you in ${organizationName || 'your organization'} as ${positionTitle || 'Regular Member'}.`,
+    '',
+    `WMSU Email: ${recipient}`,
+    `Student Number: ${studentNumber || ''}`,
+    `Temporary Password: ${tempPassword || ''}`,
+    '',
+    'To activate your account:',
+    '1. Sign in to UNIDOS using your WMSU email or student number and the temporary password above.',
+    '2. Set your new personal password and upload a clear photo of your Certificate of Registration (COR).',
+    '3. Wait for Student Affairs Admin to verify your COR to unlock full portal access.',
+    '',
+    '— UNIDOS Student Organization Management System (WMSU)',
+  ].join('\n');
+
+  const html = `
+    <div style="margin:0;padding:24px;background:#f7f2f4;font-family:Segoe UI,Arial,sans-serif;color:#24191e;">
+      <div style="max-width:540px;margin:0 auto;background:#ffffff;border:1px solid #eadce0;border-radius:14px;overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#8f1538,#5c0d23);padding:20px 24px;color:#ffffff;">
+          <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.86;">Western Mindanao State University</div>
+          <div style="font-size:20px;font-weight:700;margin-top:4px;">UNIDOS Student Account Ready</div>
+        </div>
+        <div style="padding:24px;">
+          <p style="margin:0 0 12px;font-size:15px;">Hello <strong>${safeName}</strong>,</p>
+          <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#4e4046;">
+            Your faculty adviser has created your UNIDOS student account and added you to <strong>${safeOrg}</strong> as <strong>${safeRole}</strong>.
+          </p>
+          <div style="margin:0 0 18px;padding:16px 18px;background:#fdf6f8;border:1px solid #e7ccd5;border-radius:12px;">
+            <div style="font-size:12px;color:#6b5c62;margin-bottom:6px;"><strong>WMSU Email:</strong> ${escapeHtml(recipient)}</div>
+            <div style="font-size:12px;color:#6b5c62;margin-bottom:6px;"><strong>Student Number:</strong> ${safeStudentNumber}</div>
+            <div style="font-size:12px;color:#8f1538;font-weight:700;margin-top:10px;text-transform:uppercase;letter-spacing:0.06em;">Temporary Password</div>
+            <div style="font-size:22px;font-weight:800;letter-spacing:0.12em;color:#4a0b1f;font-family:'Consolas','Courier New',monospace;margin-top:4px;">${safePassword}</div>
+          </div>
+          <p style="margin:0 0 10px;font-size:13.5px;line-height:1.6;color:#4e4046;">
+            <strong>Next steps to activate your account:</strong><br/>
+            1. Sign in to UNIDOS using your WMSU email or student number and the temporary password above.<br/>
+            2. Change your password and upload a clear photo of your Certificate of Registration (COR).<br/>
+            3. Once Student Affairs verifies your COR, your full portal access will be unlocked.
+          </p>
+        </div>
+        <div style="padding:14px 24px;background:#faf5f6;border-top:1px solid #efe5e8;font-size:12px;color:#7a6a71;">
+          UNIDOS — Student Organization Management System · WMSU
+        </div>
+      </div>
+    </div>
+  `.trim();
+
+  try {
+    const info = await transporter.sendMail({
+      from: `"${cfg.fromName}" <${cfg.fromAddress}>`,
+      to: recipient,
+      subject,
+      text,
+      html,
+    });
+    return {
+      sent: true,
+      messageId: info.messageId,
+    };
+  } catch (err) {
+    return {
+      sent: false,
+      error: err.response || err.message || 'SMTP delivery error',
+    };
+  }
+}
+
 module.exports = {
   isMailerConfigured,
   sendPasswordResetOtpEmail,
+  sendStudentAccountProvisionedEmail,
 };

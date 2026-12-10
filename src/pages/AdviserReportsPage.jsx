@@ -8,7 +8,7 @@ import FilterSelect from '../components/ui/FilterSelect.jsx'
 import Icon from '../components/ui/Icon.jsx'
 import PageHeader from '../components/layout/PageHeader.jsx'
 import SearchBar from '../components/ui/SearchBar.jsx'
-import { undoAction, useToast } from '../components/ui/useToast.js'
+import { useToast } from '../components/ui/useToast.js'
 import { useAuth } from '../context/useAuth.js'
 import { formatDisplayName } from '../data/displayName.js'
 import { getAdviserPermissions } from '../data/officerPermissions.js'
@@ -42,7 +42,7 @@ function getTurnout(report) {
 }
 
 export default function AdviserReportsPage() {
-  const { adminOrganizations = [], adviserReports = [], captureUndo, rbacByOrganization = {}, reviewAccomplishmentReport } = useOutletContext()
+  const { adminOrganizations = [], adviserReports = [], rbacByOrganization = {}, reviewAccomplishmentReport } = useOutletContext()
   const { currentUser } = useAuth()
   const { showToast } = useToast()
   const [selected, setSelected] = useState(null)
@@ -103,11 +103,10 @@ export default function AdviserReportsPage() {
 
   async function decide(decision, comment) {
     if (!selected) return false
-    const undo = captureUndo()
     const saved = await reviewAccomplishmentReport(selected.id, decision, comment)
     if (saved) showToast(decision === 'VERIFIED'
       ? 'Accomplishment report verified successfully.'
-      : `${selected.eventTitle} report returned for revision.`, 'success', undoAction(undo))
+      : `${selected.eventTitle} report returned for revision.`, 'success')
     else showToast('The report decision could not be saved.', 'error')
     return saved
   }

@@ -5,8 +5,10 @@
  * and respects the `trg_members_eligibility` / `trg_applications_eligibility`
  * database triggers in ../database/student_org_db.sql.
  */
+const crypto = require('node:crypto');
 const express = require('express');
 const router = express.Router();
+const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { resolvePositiveInt } = require('../utils');
 const {
@@ -24,6 +26,16 @@ const {
   notifyAdvisersForOrg,
   recordAuditLog,
 } = require('../notificationsHelper');
+const {
+  isMailerConfigured,
+  sendStudentAccountProvisionedEmail,
+} = require('../mailer');
+const {
+  isWmsuEmail,
+  parseStrictYearLevel,
+  resolveStrictAcademicProfile,
+  checkDirectEnrollmentEligibility,
+} = require('../memberEligibility');
 
 const VALID_POSITIONS = [
   'PRESIDENT',
@@ -245,6 +257,7 @@ const MEMBER_SELECT_QUERY = `
          u.middle_name,
          u.last_name,
          u.suffix,
+         u.status AS user_status,
          (u.last_name || ', ' || u.first_name || COALESCE(' ' || u.suffix, '')) AS name,
          u.email,
          p.name AS program_name,
@@ -697,6 +710,7 @@ const APPLICATION_SELECT_QUERY = `
          u.middle_name,
          u.last_name,
          u.suffix,
+         u.status AS user_status,
          (u.last_name || ', ' || u.first_name || COALESCE(' ' || u.suffix, '')) AS name,
          u.email,
          p.name AS program_name,
@@ -1383,6 +1397,601 @@ router.get('/applications/:id/cor', requireAuth, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+const BULK_PREVIEW_MAX_ROWS = 200;
+const BULK_COMMIT_MAX_ROWS = 25;
+const TEMP_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+
+function generateTempPassword(length = 10) {
+  const bytes = crypto.randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += TEMP_PASSWORD_ALPHABET[bytes[i] % TEMP_PASSWORD_ALPHABET.length];
+  }
+  return out;
+}
+
+async function loadOrganizationForBulk(organizationId, queryable = db, forUpdate = false) {
+  const sql = `
+    SELECT o.id, o.name, o.acronym, o.status, o.scope, o.college_id, o.department_id,
+           o.eligible_level, o.min_year_level, o.max_year_level,
+           COALESCE(o.membership_type, 'WIDE') AS membership_type,
+           c.name AS college_name,
+           d.name AS department_name
+      FROM organizations o
+ LEFT JOIN colleges c ON c.id = o.college_id
+ LEFT JOIN departments d ON d.id = o.department_id
+     WHERE o.id = $1
+     LIMIT 1
+     ${forUpdate ? 'FOR UPDATE OF o' : ''}
+  `;
+  const res = await queryable.query(sql, [organizationId]);
+  return res.rows[0] || null;
+}
+
+async function evaluateBulkRows({ org, rows, queryable = db }) {
+  const holdersRes = await queryable.query(
+    `SELECT om.position, om.student_id,
+            (u.last_name || ', ' || u.first_name || COALESCE(' ' || u.suffix, '')) AS name
+       FROM organization_members om
+       JOIN students s ON s.id = om.student_id
+       JOIN users u ON u.id = s.user_id
+      WHERE om.organization_id = $1
+        AND om.status = 'ACTIVE'
+        AND om.position = ANY($2::member_position[])`,
+    [org.id, SINGLE_SEAT_ROLES]
+  );
+  const currentHolders = new Map();
+  for (const h of holdersRes.rows || []) {
+    currentHolders.set(h.position, { studentId: Number(h.student_id), name: h.name });
+  }
+
+  const seenStudentNumbers = new Set();
+  const seenEmails = new Set();
+  const seenSingleSeats = new Map();
+  const evaluated = [];
+
+  for (let idx = 0; idx < rows.length; idx += 1) {
+    const raw = rows[idx] || {};
+    const rowNumber = idx + 1;
+    const studentNumber = String(raw.student_number ?? raw.studentNumber ?? raw.studentId ?? '').trim();
+    const email = String(raw.email ?? '').trim().toLowerCase();
+    const firstName = String(raw.first_name ?? raw.firstName ?? '').trim();
+    const middleName = String(raw.middle_name ?? raw.middleName ?? '').trim() || null;
+    const lastName = String(raw.last_name ?? raw.lastName ?? '').trim();
+    const suffix = String(raw.suffix ?? '').trim() || null;
+
+    const rawPosition = raw.position ?? raw.role ?? 'MEMBER';
+    const rawCustomTitle = raw.custom_title ?? raw.customTitle ?? null;
+    const { position, custom_title: customTitle } = normalizePositionAndTitle(rawPosition, rawCustomTitle);
+    const committee = String(raw.committee ?? '').trim() || DEFAULT_POSITION_COMMITTEES[position] || 'General Membership';
+
+    const baseResult = {
+      rowIndex: idx,
+      rowNumber,
+      studentNumber,
+      email,
+      firstName,
+      middleName,
+      lastName,
+      suffix,
+      position,
+      positionTitle: customTitle || getPositionTitle(position),
+      customTitle,
+      committee,
+      action: 'ERROR',
+      error: null,
+      warnings: [],
+    };
+
+    if (String(org.status || '').toUpperCase() !== 'ACTIVE') {
+      baseResult.error = 'Cannot enroll students into an inactive organization.';
+      evaluated.push(baseResult);
+      continue;
+    }
+
+    if (!studentNumber || !/^\d+$/.test(studentNumber)) {
+      baseResult.error = 'Student number is required and must contain digits only.';
+      evaluated.push(baseResult);
+      continue;
+    }
+
+    if (seenStudentNumbers.has(studentNumber)) {
+      baseResult.error = `Duplicate student number "${studentNumber}" inside this batch.`;
+      evaluated.push(baseResult);
+      continue;
+    }
+    seenStudentNumbers.add(studentNumber);
+
+    if (email) {
+      if (seenEmails.has(email)) {
+        baseResult.error = `Duplicate email "${email}" inside this batch.`;
+        evaluated.push(baseResult);
+        continue;
+      }
+      seenEmails.add(email);
+    }
+
+    if (SINGLE_SEAT_ROLES.includes(position)) {
+      if (seenSingleSeats.has(position)) {
+        baseResult.error = `Multiple rows in this batch assign the single-seat role ${getPositionTitle(position)} (first assigned on row ${seenSingleSeats.get(position)}).`;
+        evaluated.push(baseResult);
+        continue;
+      }
+      seenSingleSeats.set(position, rowNumber);
+    }
+
+    // Exact lookup by student_number and by lower(email) separately
+    const byStudentNumRes = await queryable.query(
+      `SELECT u.id AS user_id, u.email, u.role, u.status, u.first_name, u.middle_name, u.last_name, u.suffix,
+              s.id AS student_id, s.student_number, s.program_id, s.year_level,
+              p.name AS program_name, p.acronym AS program_acronym, p.level AS program_level,
+              d.id AS department_id, d.name AS department_name,
+              c.id AS college_id, c.name AS college_name, c.acronym AS college_acronym
+         FROM students s
+         JOIN users u ON u.id = s.user_id
+         JOIN programs p ON p.id = s.program_id
+         JOIN departments d ON d.id = p.department_id
+         JOIN colleges c ON c.id = d.college_id
+        WHERE lower(s.student_number) = lower($1)
+        LIMIT 1`,
+      [studentNumber]
+    );
+    const byEmailRes = email
+      ? await queryable.query(
+          `SELECT u.id AS user_id, u.email, u.role, u.status, u.first_name, u.middle_name, u.last_name, u.suffix,
+                  s.id AS student_id, s.student_number, s.program_id, s.year_level,
+                  p.name AS program_name, p.acronym AS program_acronym, p.level AS program_level,
+                  d.id AS department_id, d.name AS department_name,
+                  c.id AS college_id, c.name AS college_name, c.acronym AS college_acronym
+             FROM users u
+        LEFT JOIN students s ON s.user_id = u.id
+        LEFT JOIN programs p ON p.id = s.program_id
+        LEFT JOIN departments d ON d.id = p.department_id
+        LEFT JOIN colleges c ON c.id = d.college_id
+            WHERE lower(u.email) = lower($1)
+            LIMIT 1`,
+          [email]
+        )
+      : { rows: [] };
+
+    const matchByNum = byStudentNumRes.rows[0] || null;
+    const matchByEmail = byEmailRes.rows[0] || null;
+
+    if (matchByNum && matchByEmail && Number(matchByNum.user_id) !== Number(matchByEmail.user_id)) {
+      baseResult.error = 'Student number and email belong to two different existing accounts.';
+      evaluated.push(baseResult);
+      continue;
+    }
+
+    const existing = matchByNum || matchByEmail;
+    if (existing) {
+      if (!['STUDENT', 'OFFICER'].includes(String(existing.role || '').toUpperCase())) {
+        baseResult.error = `Email "${existing.email}" belongs to a ${existing.role} account and cannot be enrolled as a student.`;
+        evaluated.push(baseResult);
+        continue;
+      }
+      if (!existing.student_id) {
+        baseResult.error = 'Existing user record has no linked student academic profile.';
+        evaluated.push(baseResult);
+        continue;
+      }
+      const existingStatus = String(existing.status || '').toUpperCase();
+      if (existingStatus !== 'ACTIVE') {
+        baseResult.error = `Existing student account is ${existingStatus} and cannot be linked until verified and active.`;
+        evaluated.push(baseResult);
+        continue;
+      }
+
+      const existingProfile = {
+        collegeId: Number(existing.college_id),
+        collegeName: existing.college_name,
+        departmentId: Number(existing.department_id),
+        departmentName: existing.department_name,
+        programId: Number(existing.program_id),
+        programName: existing.program_name,
+        programAcronym: existing.program_acronym,
+        programLevel: String(existing.program_level || 'UNDERGRADUATE').toUpperCase(),
+        yearLevel: Number(existing.year_level),
+      };
+      const elig = checkDirectEnrollmentEligibility(org, existingProfile, position);
+      if (!elig.ok) {
+        baseResult.error = elig.error;
+        evaluated.push(baseResult);
+        continue;
+      }
+
+      const existingMemRes = await queryable.query(
+        `SELECT id, position, status FROM organization_members WHERE organization_id = $1 AND student_id = $2 LIMIT 1`,
+        [org.id, existing.student_id]
+      );
+      const existingMem = existingMemRes.rows[0] || null;
+
+      if (SINGLE_SEAT_ROLES.includes(position)) {
+        const holder = currentHolders.get(position);
+        if (holder && Number(holder.studentId) !== Number(existing.student_id)) {
+          baseResult.warnings.push(`Replaces current ${getPositionTitle(position)}: ${holder.name}`);
+        }
+      }
+
+      evaluated.push({
+        ...baseResult,
+        email: existing.email,
+        firstName: existing.first_name,
+        middleName: existing.middle_name,
+        lastName: existing.last_name,
+        suffix: existing.suffix,
+        studentNumber: existing.student_number,
+        existingUserId: Number(existing.user_id),
+        existingStudentId: Number(existing.student_id),
+        academic: existingProfile,
+        action: existingMem && existingMem.status === 'ACTIVE' ? 'UPDATE_ROLE' : 'LINK_EXISTING',
+        previousPosition: existingMem?.position || null,
+        error: null,
+      });
+      continue;
+    }
+
+    // New student account creation path — strict validation
+    if (!firstName || !lastName) {
+      baseResult.error = 'First name and last name are required to create a new student account.';
+      evaluated.push(baseResult);
+      continue;
+    }
+    if (!email || !isWmsuEmail(email)) {
+      baseResult.error = 'A valid @wmsu.edu.ph email address is required for new student accounts.';
+      evaluated.push(baseResult);
+      continue;
+    }
+
+    const parsedYear = parseStrictYearLevel(raw.year_level ?? raw.yearLevel);
+    if (!parsedYear) {
+      baseResult.error = 'Year level must be a valid number from 1 to 6.';
+      evaluated.push(baseResult);
+      continue;
+    }
+
+    const academic = await resolveStrictAcademicProfile(raw, queryable);
+    if (!academic.ok) {
+      baseResult.error = academic.error;
+      evaluated.push(baseResult);
+      continue;
+    }
+
+    const newProfile = { ...academic, yearLevel: parsedYear };
+    const elig = checkDirectEnrollmentEligibility(org, newProfile, position);
+    if (!elig.ok) {
+      baseResult.error = elig.error;
+      evaluated.push(baseResult);
+      continue;
+    }
+
+    if (SINGLE_SEAT_ROLES.includes(position)) {
+      const holder = currentHolders.get(position);
+      if (holder) {
+        baseResult.warnings.push(`Replaces current ${getPositionTitle(position)}: ${holder.name}`);
+      }
+    }
+
+    evaluated.push({
+      ...baseResult,
+      academic: newProfile,
+      yearLevel: parsedYear,
+      action: 'CREATE_ACCOUNT',
+      error: null,
+    });
+  }
+
+  return evaluated;
+}
+
+// POST /api/members/bulk-enroll/preview — Dry-run validation for adviser/officer bulk student enrollment
+router.post('/bulk-enroll/preview', requireAuth, async (req, res) => {
+  try {
+    const orgId = resolvePositiveInt(req.body?.organization_id ?? req.body?.organizationId);
+    const rows = Array.isArray(req.body?.students) ? req.body.students : [];
+
+    if (!orgId) {
+      return res.status(400).json({ error: 'Valid organization_id is required.' });
+    }
+    if (rows.length === 0) {
+      return res.status(400).json({ error: 'Provide at least one student row to preview.' });
+    }
+    if (rows.length > BULK_PREVIEW_MAX_ROWS) {
+      return res.status(400).json({ error: `Preview supports up to ${BULK_PREVIEW_MAX_ROWS} rows at a time.` });
+    }
+
+    const actorUserId = extractActorUserId(req);
+    const permCheck = await requireOfficerPermission({
+      actorUserId,
+      organizationId: orgId,
+      permission: 'enrollOfficers',
+      allowAdviser: true,
+    });
+    if (!permCheck.allowed) {
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
+    const org = await loadOrganizationForBulk(orgId, db, false);
+    if (!org) {
+      return res.status(404).json({ error: 'Organization not found.' });
+    }
+
+    const evaluated = await evaluateBulkRows({ org, rows, queryable: db });
+    const summary = {
+      total: evaluated.length,
+      createCount: evaluated.filter((r) => r.action === 'CREATE_ACCOUNT').length,
+      linkCount: evaluated.filter((r) => r.action === 'LINK_EXISTING').length,
+      updateCount: evaluated.filter((r) => r.action === 'UPDATE_ROLE').length,
+      errorCount: evaluated.filter((r) => r.action === 'ERROR').length,
+      warningCount: evaluated.filter((r) => r.warnings.length > 0).length,
+    };
+
+    return res.json({
+      ok: true,
+      mailerConfigured: isMailerConfigured(),
+      organization: {
+        id: org.id,
+        name: org.name,
+        acronym: org.acronym,
+        membershipType: org.membership_type,
+        scope: org.scope,
+      },
+      summary,
+      rows: evaluated,
+    });
+  } catch (err) {
+    console.error('[BULK ENROLL PREVIEW ERROR]', err);
+    return res.status(500).json({ error: 'Server error while previewing bulk enrollment.' });
+  }
+});
+
+// POST /api/members/bulk-enroll — Transactional batch creation (INACTIVE) & linking of students/officers
+router.post('/bulk-enroll', requireAuth, async (req, res) => {
+  const orgId = resolvePositiveInt(req.body?.organization_id ?? req.body?.organizationId);
+  const rows = Array.isArray(req.body?.students) ? req.body.students : [];
+  const sendEmails = req.body?.send_emails !== false && req.body?.sendEmails !== false;
+
+  if (!orgId) {
+    return res.status(400).json({ error: 'Valid organization_id is required.' });
+  }
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'Provide at least one student row to enroll.' });
+  }
+  if (rows.length > BULK_COMMIT_MAX_ROWS) {
+    return res.status(400).json({
+      error: `Please submit at most ${BULK_COMMIT_MAX_ROWS} rows per batch request.`,
+    });
+  }
+
+  const actorUserId = extractActorUserId(req);
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const permCheck = await requireOfficerPermission({
+      actorUserId,
+      organizationId: orgId,
+      permission: 'enrollOfficers',
+      allowAdviser: true,
+      queryable: client,
+    });
+    if (!permCheck.allowed) {
+      await client.query('ROLLBACK');
+      return res.status(permCheck.status).json({ error: permCheck.error });
+    }
+
+    const org = await loadOrganizationForBulk(orgId, client, true);
+    if (!org) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Organization not found.' });
+    }
+
+    const evaluated = await evaluateBulkRows({ org, rows, queryable: client });
+
+    const created = [];
+    const linked = [];
+    const updated = [];
+    const failed = [];
+
+    for (const item of evaluated) {
+      if (item.action === 'ERROR') {
+        failed.push({
+          rowIndex: item.rowIndex,
+          rowNumber: item.rowNumber,
+          studentNumber: item.studentNumber,
+          email: item.email,
+          name: [item.firstName, item.lastName].filter(Boolean).join(' '),
+          error: item.error,
+        });
+        continue;
+      }
+
+      const spName = `sp_bulk_row_${item.rowIndex}`;
+      await client.query(`SAVEPOINT ${spName}`);
+      try {
+        let targetStudentId = item.existingStudentId || null;
+        let targetUserId = item.existingUserId || null;
+        let tempPassword = null;
+
+        if (item.action === 'CREATE_ACCOUNT') {
+          tempPassword = generateTempPassword(10);
+          const passwordHash = await bcrypt.hash(tempPassword, 10);
+          const initialRole = item.position === 'MEMBER' ? 'STUDENT' : 'OFFICER';
+
+          const userInsert = await client.query(
+            `INSERT INTO users (
+               email, password_hash, first_name, middle_name, last_name, suffix,
+               role, status, must_change_password, created_by
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7::user_role, 'INACTIVE'::user_status, true, $8)
+             RETURNING id`,
+            [
+              item.email,
+              passwordHash,
+              item.firstName,
+              item.middleName,
+              item.lastName,
+              item.suffix,
+              initialRole,
+              actorUserId || null,
+            ]
+          );
+          targetUserId = userInsert.rows[0].id;
+
+          const studentInsert = await client.query(
+            `INSERT INTO students (user_id, student_number, program_id, year_level)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id`,
+            [targetUserId, item.studentNumber, item.academic.programId, item.yearLevel]
+          );
+          targetStudentId = studentInsert.rows[0].id;
+        }
+
+        const displacedStudentIds = [];
+        if (SINGLE_SEAT_ROLES.includes(item.position)) {
+          const displacedRes = await client.query(
+            `UPDATE organization_members
+                SET position = 'MEMBER'::member_position,
+                    custom_title = NULL
+              WHERE organization_id = $1
+                AND position = $2::member_position
+                AND student_id != $3
+                AND status = 'ACTIVE'
+              RETURNING student_id`,
+            [org.id, item.position, targetStudentId]
+          );
+          for (const d of displacedRes.rows || []) {
+            if (d.student_id) displacedStudentIds.push(d.student_id);
+          }
+        }
+
+        await client.query(
+          `INSERT INTO organization_members (organization_id, student_id, position, custom_title, committee, status)
+           VALUES ($1, $2, $3::member_position, $4, $5, 'ACTIVE')
+           ON CONFLICT (organization_id, student_id)
+           DO UPDATE SET position = EXCLUDED.position,
+                         custom_title = EXCLUDED.custom_title,
+                         committee = COALESCE(EXCLUDED.committee, organization_members.committee),
+                         status = 'ACTIVE',
+                         left_at = NULL`,
+          [org.id, targetStudentId, item.position, item.customTitle, item.committee]
+        );
+
+        await syncUserOfficerRole(targetStudentId, client);
+        for (const displacedId of displacedStudentIds) {
+          await syncUserOfficerRole(displacedId, client);
+        }
+
+        await client.query(`RELEASE SAVEPOINT ${spName}`);
+
+        const entry = {
+          rowIndex: item.rowIndex,
+          rowNumber: item.rowNumber,
+          userId: targetUserId,
+          studentId: targetStudentId,
+          studentNumber: item.studentNumber,
+          email: item.email,
+          name: `${item.lastName}, ${item.firstName}${item.suffix ? ` ${item.suffix}` : ''}`,
+          position: item.position,
+          positionTitle: item.positionTitle,
+          committee: item.committee,
+          accountStatus: item.action === 'CREATE_ACCOUNT' ? 'INACTIVE' : 'ACTIVE',
+          ...(tempPassword ? { tempPassword } : {}),
+        };
+
+        if (item.action === 'CREATE_ACCOUNT') created.push(entry);
+        else if (item.action === 'UPDATE_ROLE') updated.push(entry);
+        else linked.push(entry);
+      } catch (rowErr) {
+        await client.query(`ROLLBACK TO SAVEPOINT ${spName}`).catch(() => {});
+        failed.push({
+          rowIndex: item.rowIndex,
+          rowNumber: item.rowNumber,
+          studentNumber: item.studentNumber,
+          email: item.email,
+          name: [item.firstName, item.lastName].filter(Boolean).join(' '),
+          error: rowErr.message || 'Database error while enrolling row.',
+        });
+      }
+    }
+
+    await client.query('COMMIT');
+
+    // Option B: Automatically email temporary credentials for newly created accounts when SMTP is configured
+    const mailerReady = isMailerConfigured();
+    if (sendEmails && mailerReady && created.length > 0) {
+      for (const acc of created) {
+        const mailRes = await sendStudentAccountProvisionedEmail({
+          to: acc.email,
+          recipientName: acc.name,
+          studentNumber: acc.studentNumber,
+          tempPassword: acc.tempPassword,
+          organizationName: org.name,
+          positionTitle: acc.positionTitle,
+        });
+        acc.emailSent = Boolean(mailRes?.sent);
+        if (!mailRes?.sent && mailRes?.error) {
+          acc.emailError = mailRes.error;
+        }
+      }
+    } else {
+      for (const acc of created) {
+        acc.emailSent = false;
+      }
+    }
+
+    // Notify linked / updated existing students
+    for (const acc of [...linked, ...updated]) {
+      if (acc.userId) {
+        await notifyUser(acc.userId, {
+          type: 'MEMBERSHIP',
+          title: `Organization Enrollment: ${org.name}`,
+          message: `You have been ${updated.includes(acc) ? 'updated' : 'enrolled'} in "${org.name}" as ${acc.positionTitle}${acc.committee ? ` (${acc.committee})` : ''}.`,
+        });
+      }
+    }
+
+    await recordAuditLog({
+      userId: actorUserId || null,
+      action: 'BULK_ENROLL_MEMBERS',
+      entity: 'organization_members',
+      entityId: org.id,
+      metadata: {
+        organization_id: org.id,
+        created_count: created.length,
+        linked_count: linked.length,
+        updated_count: updated.length,
+        failed_count: failed.length,
+        student_numbers: [...created, ...linked, ...updated].map((x) => x.studentNumber),
+        description: `Bulk enrolled ${created.length + linked.length + updated.length} student(s) into "${org.name}" (${created.length} new INACTIVE accounts, ${linked.length} linked, ${updated.length} updated, ${failed.length} failed).`,
+      },
+      req,
+    });
+
+    return res.status(201).json({
+      ok: true,
+      mailerConfigured: mailerReady,
+      summary: {
+        total: evaluated.length,
+        createdCount: created.length,
+        linkedCount: linked.length,
+        updatedCount: updated.length,
+        failedCount: failed.length,
+      },
+      created,
+      linked,
+      updated,
+      failed,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[BULK ENROLL COMMIT ERROR]', err);
+    return res.status(500).json({ error: 'Server error while committing bulk enrollment.' });
+  } finally {
+    client.release();
   }
 });
 

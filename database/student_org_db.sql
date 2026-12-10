@@ -8,7 +8,7 @@
 -- 1. ENUM TYPES (Roles, Statuses, Scopes, and Categories)
 -- ============================================================
 CREATE TYPE user_role              AS ENUM ('STUDENT', 'OFFICER', 'ADVISER', 'ADMIN');
-CREATE TYPE user_status            AS ENUM ('ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED');
+CREATE TYPE user_status            AS ENUM ('ACTIVE', 'SUSPENDED', 'PENDING', 'REJECTED', 'INACTIVE');
 
 CREATE TYPE org_scope              AS ENUM ('UNIVERSITY', 'COLLEGE', 'DEPARTMENT');
 CREATE TYPE org_type               AS ENUM ('STUDENT_COUNCIL', 'ACADEMIC', 'TECHNOLOGY', 'LEADERSHIP',
@@ -42,6 +42,8 @@ CREATE TABLE users (
     suffix        VARCHAR(50),
     role          user_role    NOT NULL DEFAULT 'STUDENT',
     status        user_status  NOT NULL DEFAULT 'PENDING',
+    must_change_password BOOLEAN NOT NULL DEFAULT false,
+    created_by    INTEGER      REFERENCES users(id) ON DELETE SET NULL,
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );

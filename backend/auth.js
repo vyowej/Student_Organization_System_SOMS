@@ -213,6 +213,26 @@ async function requireAuth(req, res, next) {
   }
 }
 
+async function requireAuthAllowInactive(req, res, next) {
+  try {
+    if (!req.auth?.userId) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    }
+    const actor = await loadAuthenticatedActor(req.auth.userId);
+    if (!actor) {
+      return res.status(401).json({ error: 'Session is invalid. Please sign in again.' });
+    }
+    if (!['ACTIVE', 'INACTIVE'].includes(actor.status)) {
+      return res.status(403).json({ error: 'Your account is not active.' });
+    }
+    req.actor = actor;
+    return next();
+  } catch (err) {
+    console.error('[AUTH ERROR]', err);
+    return res.status(500).json({ error: 'Authentication verification failed.' });
+  }
+}
+
 async function requireAdmin(req, res, next) {
   return requireAuth(req, res, () => {
     if (!req.actor?.isAdminOrCoordinator) {
@@ -242,6 +262,7 @@ module.exports = {
   clearSessionCookie,
   loadAuthenticatedActor,
   requireAuth,
+  requireAuthAllowInactive,
   requireAdmin,
   requireAdviserOrAdmin,
 };

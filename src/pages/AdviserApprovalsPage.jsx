@@ -123,6 +123,7 @@ export default function AdviserApprovalsPage() {
     if (filter === 'Pending') return ['PENDING', 'SUBMITTED', 'UNDER_REVIEW', 'PENDING_VERIFICATION'].includes(item.status)
     if (filter === 'Returned') return ['RETURNED', 'RETURNED_FOR_REVISION'].includes(item.status)
     if (filter === 'Approved') return approvedStatuses.includes(item.status)
+    if (filter === 'Rejected') return ['REJECTED', 'CANCELLED'].includes(item.status)
     return item.status === filter.toUpperCase()
   }
 
@@ -203,6 +204,7 @@ export default function AdviserApprovalsPage() {
               if (item === 'Pending') return ['PENDING', 'SUBMITTED', 'UNDER_REVIEW', 'PENDING_VERIFICATION'].includes(entry.status)
               if (item === 'Returned') return ['RETURNED', 'RETURNED_FOR_REVISION'].includes(entry.status)
               if (item === 'Approved') return approvedStatuses.includes(entry.status)
+              if (item === 'Rejected') return ['REJECTED', 'CANCELLED'].includes(entry.status)
               return entry.status === item.toUpperCase()
             }).length
             return (

@@ -20,6 +20,7 @@ import {
 import { getAdviserPermissions } from '../data/officerPermissions.js'
 import { getMembershipTypeMeta } from '../data/organizationTypes.js'
 import RbacPermissionsManager from '../components/officer/RbacPermissionsManager.jsx'
+import BulkEnrollStudentsModal from '../components/adviser/BulkEnrollStudentsModal.jsx'
 import { useToast } from '../components/ui/useToast.js'
 
 function adviserInitials(name = '') {
@@ -589,8 +590,8 @@ export function AdviserOrganizationsPage() {
                 </div>
               </div>
               <div className="adviser-org-facts">
-                <span><strong>{organization.memberCount ?? 0}</strong> Officers</span>
-                <span><strong>{events.filter((event) => ['APPROVED', 'PUBLISHED'].includes(event.status)).length}</strong> Upcoming events</span>
+                <span><strong>{organization.memberCount ?? 0}</strong> Members &amp; Officers</span>
+                <span><strong>{events.filter((event) => ['APPROVED', 'PUBLISHED', 'ONGOING'].includes(event.status)).length}</strong> Upcoming events</span>
               </div>
               <Link className="button button-primary" to={`/adviser/organizations/${organization.id}`}>
                 View Organization
@@ -739,19 +740,28 @@ export function AdviserOrganizationsPage() {
 export function AdviserOrganizationDetailsPage() {
   const { id } = useParams()
   const {
+    academicColleges = [],
+    academicDepartments = [],
+    academicPrograms = [],
     adminOrganizations = [],
     adviserActivity = [],
     adviserDocuments = [],
     assignOfficerPosition,
+    commitBulkEnrollStudents,
     currentUser,
     demoteOfficerMember,
     officerEvents = [],
     officerMembers = [],
+    previewBulkEnrollStudents,
     rbacByOrganization = {},
     removeOfficerMember,
     updateOrganizationRolePermissions,
   } = useOutletContext()
   const { showToast } = useToast()
+
+  const [bulkEnrollOpen, setBulkEnrollOpen] = useState(false)
+  const [rosterSearch, setRosterSearch] = useState('')
+  const [rosterFilter, setRosterFilter] = useState('ALL')
 
   const [positionModalMember, setPositionModalMember] = useState(null)
   const [selectedPosition, setSelectedPosition] = useState('OTHER_OFFICER')
@@ -879,76 +889,180 @@ export function AdviserOrganizationDetailsPage() {
 
       <div className="adviser-detail-grid">
         <Card className="adviser-panel adviser-detail-wide">
-          <h2>Officer Hierarchy &amp; Committees</h2>
-          {members.length ? (
-            <div className="adviser-people-list">
-              {members.map((member) => {
-                const entry = getHierarchyEntry(member.rawPosition || member.position)
-                const isLowestRank = entry.rank >= OFFICER_HIERARCHY[OFFICER_HIERARCHY.length - 1].rank
-                return (
-                  <div
-                    key={member.id}
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '10px',
-                      padding: '10px 0',
-                      borderBottom: '1px solid #f0edf0',
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong>{formatDisplayName(member)}</strong>
-                        <Badge tone={entry.code === 'MEMBER' ? 'neutral' : entry.rank <= 2 ? 'crimson' : 'info'}>
-                          {entry.code === 'MEMBER' ? 'Regular Member' : `Rank ${entry.rank} · ${member.customTitle || entry.title}`}
-                        </Badge>
-                      </div>
-                      <small style={{ color: '#6d6570' }}>
-                        ID: {member.studentId} · Committee: <strong>{member.committee || entry.defaultCommittee}</strong>
-                      </small>
-                    </div>
-                    {adviserPerms.can.manageOfficerHierarchy ? (
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <Button
-                          onClick={() => {
-                            setPositionModalMember(member)
-                            setSelectedPosition(entry.code)
-                            setSelectedCommittee(member.committee || entry.defaultCommittee)
-                            setCustomTitle(member.customTitle || '')
-                          }}
-                          variant="secondary"
-                        >
-                          Role &amp; Committee
-                        </Button>
-                        <Button
-                          disabled={isLowestRank}
-                          onClick={() => {
-                            const opts = getDemotionOptions(entry.code)
-                            const next = opts[0]
-                            setDemoteTarget(member)
-                            setDemotePosition(next.code)
-                            setDemoteCommittee(next.defaultCommittee)
-                          }}
-                          variant="outline"
-                        >
-                          Demote
-                        </Button>
-                        <Button onClick={() => setRemoveTarget(member)} variant="danger">
-                          Remove
-                        </Button>
-                      </div>
-                    ) : (
-                      <Badge tone="neutral">View Only (RBAC)</Badge>
-                    )}
-                  </div>
-                )
-              })}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '12px' }}>
+            <div>
+              <h2 style={{ margin: 0 }}>Officers &amp; Members Roster</h2>
+              <small style={{ color: '#6d6570' }}>
+                {activeOfficersCount} officer{activeOfficersCount === 1 ? '' : 's'} · {regularMembersCount} regular member{regularMembersCount === 1 ? '' : 's'}
+              </small>
             </div>
-          ) : (
-            <p>No active officers are recorded for this organization.</p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {members.length > 0 && (
+                <Button
+                  onClick={() => {
+                    const headers = ['Student ID', 'Name', 'Email', 'Program', 'Year Level', 'Position', 'Committee', 'Account Status']
+                    const csvRows = members.map((m) => [
+                      m.studentId,
+                      formatDisplayName(m),
+                      m.email || '',
+                      m.program || '',
+                      m.yearLevel || '',
+                      m.customTitle || m.position,
+                      m.committee || '',
+                      m.userStatus || 'ACTIVE',
+                    ])
+                    const escapeCell = (v) => (/[",\r\n]/.test(String(v ?? '')) ? `"${String(v ?? '').replaceAll('"', '""')}"` : String(v ?? ''))
+                    const content = `\uFEFF${[headers, ...csvRows].map((r) => r.map(escapeCell).join(',')).join('\r\n')}`
+                    const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement('a')
+                    a.href = url
+                    a.download = `${organization.acronym || 'org'}-roster.csv`
+                    document.body.appendChild(a)
+                    a.click()
+                    document.body.removeChild(a)
+                    URL.revokeObjectURL(url)
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  <Icon name="document" size={14} /> Export Roster CSV
+                </Button>
+              )}
+              {adviserPerms.can.enrollOfficers && (
+                <Button onClick={() => setBulkEnrollOpen(true)} size="sm" type="button" variant="primary">
+                  <Icon name="plus" size={14} /> Add Students / Officers
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {members.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+              <div className="adviser-filter-row" role="group" aria-label="Filter organization roster">
+                {[
+                  { id: 'ALL', label: 'All', count: members.length },
+                  { id: 'OFFICERS', label: 'Officers', count: activeOfficersCount },
+                  { id: 'MEMBERS', label: 'Regular Members', count: regularMembersCount },
+                ].map((tab) => (
+                  <button
+                    aria-pressed={rosterFilter === tab.id}
+                    className={rosterFilter === tab.id ? 'is-active' : ''}
+                    key={tab.id}
+                    onClick={() => setRosterFilter(tab.id)}
+                    type="button"
+                  >
+                    {tab.label}<span>{tab.count}</span>
+                  </button>
+                ))}
+              </div>
+              <div style={{ minWidth: '220px', flex: '1 1 240px', maxWidth: '340px' }}>
+                <SearchBar
+                  label="Search roster"
+                  onChange={setRosterSearch}
+                  placeholder="Search by name, student ID, committee…"
+                  value={rosterSearch}
+                />
+              </div>
+            </div>
           )}
+
+          {(() => {
+            const visibleMembers = members
+              .filter((m) =>
+                rosterFilter === 'OFFICERS'
+                  ? m.rawPosition !== 'MEMBER'
+                  : rosterFilter === 'MEMBERS'
+                    ? m.rawPosition === 'MEMBER'
+                    : true
+              )
+              .filter((m) =>
+                matchesQuery(rosterSearch, formatDisplayName(m), m.studentId, m.email, m.committee, m.position, m.program)
+              )
+
+            return visibleMembers.length ? (
+              <div className="adviser-people-list">
+                {visibleMembers.map((member) => {
+                  const entry = getHierarchyEntry(member.rawPosition || member.position)
+                  const isLowestRank = entry.rank >= OFFICER_HIERARCHY[OFFICER_HIERARCHY.length - 1].rank
+                  const accountStatus = String(member.userStatus || 'ACTIVE').toUpperCase()
+                  return (
+                    <div
+                      key={member.id}
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        padding: '10px 0',
+                        borderBottom: '1px solid #f0edf0',
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong>{formatDisplayName(member)}</strong>
+                          <Badge tone={entry.code === 'MEMBER' ? 'neutral' : entry.rank <= 2 ? 'crimson' : 'info'}>
+                            {entry.code === 'MEMBER' ? 'Regular Member' : `Rank ${entry.rank} · ${member.customTitle || entry.title}`}
+                          </Badge>
+                          {accountStatus === 'INACTIVE' && (
+                            <Badge tone="warning">Pending Activation</Badge>
+                          )}
+                          {accountStatus === 'PENDING' && (
+                            <Badge tone="warning">Pending COR Approval</Badge>
+                          )}
+                        </div>
+                        <small style={{ color: '#6d6570' }}>
+                          ID: {member.studentId} · Committee: <strong>{member.committee || entry.defaultCommittee}</strong>
+                          {member.program ? ` · ${member.program}` : ''}
+                        </small>
+                      </div>
+                      {adviserPerms.can.manageOfficerHierarchy ? (
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <Button
+                            onClick={() => {
+                              setPositionModalMember(member)
+                              setSelectedPosition(entry.code)
+                              setSelectedCommittee(member.committee || entry.defaultCommittee)
+                              setCustomTitle(member.customTitle || '')
+                            }}
+                            variant="secondary"
+                          >
+                            Role &amp; Committee
+                          </Button>
+                          <Button
+                            disabled={isLowestRank}
+                            onClick={() => {
+                              const opts = getDemotionOptions(entry.code)
+                              const next = opts[0]
+                              setDemoteTarget(member)
+                              setDemotePosition(next.code)
+                              setDemoteCommittee(next.defaultCommittee)
+                            }}
+                            variant="outline"
+                          >
+                            Demote
+                          </Button>
+                          <Button onClick={() => setRemoveTarget(member)} variant="danger">
+                            Remove
+                          </Button>
+                        </div>
+                      ) : (
+                        <Badge tone="neutral">View Only (RBAC)</Badge>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="muted-copy">
+                {members.length > 0
+                  ? 'No members match your current filter or search.'
+                  : 'No active officers or members are recorded for this organization yet.'}
+              </p>
+            )
+          })()}
         </Card>
 
         <Card className="adviser-panel">
@@ -989,13 +1103,29 @@ export function AdviserOrganizationDetailsPage() {
 
         <Card className="adviser-panel">
           <h2>Activity Log</h2>
-          <ul className="adviser-simple-list">
-            {adviserActivity.slice(0, 4).map((activity) => (
-              <li key={activity.id}>
-                <span>{activity.description || activity.message}<small>{activity.timestamp || activity.time}</small></span>
-              </li>
-            ))}
-          </ul>
+          {(() => {
+            const scopedActivity = adviserActivity.filter((activity) => {
+              if (activity.organizationId !== undefined && activity.organizationId !== null && String(activity.organizationId) !== '') {
+                return String(activity.organizationId) === String(organization.id)
+              }
+              const text = String(activity.description || activity.message || '').toLowerCase()
+              return Boolean(
+                (organization.name && text.includes(organization.name.toLowerCase())) ||
+                (organization.acronym && text.includes(organization.acronym.toLowerCase()))
+              )
+            })
+            return scopedActivity.length > 0 ? (
+              <ul className="adviser-simple-list">
+                {scopedActivity.slice(0, 4).map((activity) => (
+                  <li key={activity.id}>
+                    <span>{activity.description || activity.message}<small>{activity.timestamp || activity.time}</small></span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted-copy">No recent activity recorded for this organization.</p>
+            )
+          })()}
         </Card>
       </div>
 
@@ -1172,7 +1302,7 @@ export function AdviserOrganizationDetailsPage() {
         onClose={() => setRemoveTarget(null)}
         open={Boolean(removeTarget)}
         size="sm"
-        title="Remove Officer"
+        title={removeTarget?.rawPosition === 'MEMBER' ? 'Remove Member' : 'Remove Officer'}
         tone="danger"
       >
         {removeTarget && (
@@ -1189,17 +1319,27 @@ export function AdviserOrganizationDetailsPage() {
                     showToast(`${formatDisplayName(removeTarget)} removed from ${organization.name}.`, 'success')
                     setRemoveTarget(null)
                   } else {
-                    showToast(res?.reason || 'Unable to remove officer.', 'error')
+                    showToast(res?.reason || `Unable to remove ${removeTarget.rawPosition === 'MEMBER' ? 'member' : 'officer'}.`, 'error')
                   }
                 }}
                 variant="danger"
               >
-                Remove Officer
+                {removeTarget.rawPosition === 'MEMBER' ? 'Remove Member' : 'Remove Officer'}
               </Button>
             </div>
           </>
         )}
       </Modal>
+      <BulkEnrollStudentsModal
+        academicColleges={academicColleges}
+        academicDepartments={academicDepartments}
+        academicPrograms={academicPrograms}
+        onClose={() => setBulkEnrollOpen(false)}
+        onCommit={commitBulkEnrollStudents}
+        onPreview={previewBulkEnrollStudents}
+        open={bulkEnrollOpen}
+        organization={organization}
+      />
     </div>
   )
 }

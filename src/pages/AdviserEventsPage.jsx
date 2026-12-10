@@ -10,23 +10,23 @@ import SearchBar from '../components/ui/SearchBar.jsx'
 import { matchesQuery } from '../components/ui/searchUtils.js'
 import { getAdviserPermissions } from '../data/officerPermissions.js'
 import { CalendarOfEvents } from './AdviserOrganizationsPages.jsx'
-import { undoAction, useToast } from '../components/ui/useToast.js'
+import { useToast } from '../components/ui/useToast.js'
 
 const filters = ['All', 'Pending Review', 'Approved', 'Returned', 'Rejected', 'Upcoming', 'Completed']
-const eventTone = { DRAFT: 'neutral', SUBMITTED: 'warning', UNDER_REVIEW: 'warning', APPROVED: 'success', PUBLISHED: 'success', RETURNED_FOR_REVISION: 'danger', REJECTED: 'danger', ONGOING: 'crimson', COMPLETED: 'neutral', ARCHIVED: 'neutral' }
+const eventTone = { DRAFT: 'neutral', SUBMITTED: 'warning', UNDER_REVIEW: 'warning', APPROVED: 'success', PUBLISHED: 'success', RETURNED_FOR_REVISION: 'danger', REJECTED: 'danger', CANCELLED: 'danger', ONGOING: 'crimson', COMPLETED: 'neutral', ARCHIVED: 'neutral' }
 
 function matchesEventFilter(event, filter) {
   if (filter === 'All') return true
   if (filter === 'Pending Review') return ['SUBMITTED', 'UNDER_REVIEW', 'PENDING'].includes(event.status)
   if (filter === 'Approved') return ['APPROVED', 'PUBLISHED'].includes(event.status)
-  if (filter === 'Returned') return ['RETURNED_FOR_REVISION', 'CANCELLED'].includes(event.status)
-  if (filter === 'Rejected') return event.status === 'REJECTED'
+  if (filter === 'Returned') return event.status === 'RETURNED_FOR_REVISION'
+  if (filter === 'Rejected') return ['REJECTED', 'CANCELLED'].includes(event.status)
   if (filter === 'Upcoming') return ['APPROVED', 'PUBLISHED', 'ONGOING'].includes(event.status)
   return ['COMPLETED', 'ARCHIVED'].includes(event.status)
 }
 
 export default function AdviserEventsPage() {
-  const { adminOrganizations = [], captureUndo, currentUser, officerEvents = [], rbacByOrganization = {}, reviewAdviserRequest } = useOutletContext()
+  const { adminOrganizations = [], currentUser, officerEvents = [], rbacByOrganization = {}, reviewAdviserRequest } = useOutletContext()
   const { showToast } = useToast()
   const [filter, setFilter] = useState('All')
   const [selected, setSelected] = useState(null)
@@ -52,13 +52,12 @@ export default function AdviserEventsPage() {
 
   async function decide(decision, comment) {
     if (!selected) return false
-    const undo = captureUndo()
     const saved = await reviewAdviserRequest('EVENT', selected.id, decision, comment)
     if (saved) showToast(decision === 'APPROVED'
       ? 'Event proposal approved successfully.'
       : decision === 'RETURNED'
         ? `${selected.title} returned to the officer for revision.`
-        : `${selected.title} proposal rejected.`, 'success', undoAction(undo))
+        : `${selected.title} proposal rejected.`, 'success')
     else showToast('The event decision could not be saved.', 'error')
     return saved
   }

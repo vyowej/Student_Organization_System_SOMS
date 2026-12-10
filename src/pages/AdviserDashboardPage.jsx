@@ -74,7 +74,7 @@ export default function AdviserDashboardPage() {
   const approvalsCount = pendingEvents.length + pendingDocuments.length + pendingReports.length + pendingApplications.length
   const upcomingEvents = officerEvents
     .filter((event) => !event.organizationId || assignedOrgIds.has(String(event.organizationId)))
-    .filter((event) => ['APPROVED', 'PUBLISHED'].includes(event.status))
+    .filter((event) => ['APPROVED', 'PUBLISHED', 'ONGOING'].includes(event.status))
 
   const pending = [
     ...pendingEvents.map((event) => ({ ...event, type: 'Event Proposal', title: event.title, submittedDate: event.submittedDate || event.date, to: '/adviser/events' })),
