@@ -7,16 +7,36 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & Build
 node_modules
+backend/node_modules
 dist
 dist-ssr
+coverage
+*.tsbuildinfo
+.netlify
+.vercel
+.render
+
+# Environment variables & secrets (never push real credentials)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
 *.local
 
-# Editor directories and files
-.vscode/*
+# Runtime generated files
+backend/attendance_codes.json
+
+# Local agent / editor / OS folders
+.agents/
+.vscode/
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj

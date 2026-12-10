@@ -1,176 +1,331 @@
-import { useEffect, useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
-import { formatDisplayName } from '../data/displayName.js'
+import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import Badge from '../components/ui/Badge.jsx'
-import {
-  studentDashboardEvents,
-  studentDashboardMetrics,
-  studentDashboardNotifications,
-  studentDashboardOrganizations,
-} from '../data/studentDashboard.js'
+import Button from '../components/ui/Button.jsx'
+import Card from '../components/ui/Card.jsx'
+import CorDocumentPreview from '../components/ui/CorDocumentPreview.jsx'
+import EmptyState from '../components/ui/EmptyState.jsx'
+import Icon from '../components/ui/Icon.jsx'
+import PageHeader from '../components/layout/PageHeader.jsx'
+import { UserProfileBanner } from '../components/ui/UserAvatar.jsx'
+import { useAuth } from '../context/useAuth.js'
+import { formatDisplayName, formatGreetingName } from '../data/displayName.js'
+import { getMembershipTypeMeta } from '../data/organizationTypes.js'
 
-const iconPaths = {
-  organization: <><path d="M3 21h18" /><path d="M5 21V7l7-4 7 4v14" /><path d="M9 21v-5h6v5" /><path d="M9 9h.01M15 9h.01" /></>,
-  calendar: <><rect height="17" rx="2" width="18" x="3" y="5" /><path d="M16 3v4M8 3v4M3 11h18" /><path d="m9 16 2 2 4-4" /></>,
-  ticket: <><path d="M3 8a2 2 0 0 0 0 4v5h18v-5a2 2 0 0 1 0-4V3H3z" /><path d="M13 3v2M13 9v2M13 15v2" /></>,
-  check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
-  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
-  arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
-}
-
-function Icon({ name, className = '' }) {
+function StatCard({ label, value, note, to }) {
   return (
-    <svg aria-hidden="true" className={className} fill="none" viewBox="0 0 24 24">
-      {iconPaths[name]}
-    </svg>
+    <Link className="adviser-stat-link" to={to}>
+      <Card className="adviser-stat-card">
+        <span className="stat-label">{label}</span>
+        <strong className="stat-value tabular-nums">{value}</strong>
+        <small className="stat-note">
+          {note} <Icon name="arrow-right" size={13} />
+        </small>
+      </Card>
+    </Link>
   )
 }
 
-function SectionHeading({ id, title, to, linkLabel }) {
-  return (
-    <div className="student-dashboard-section-heading">
-      <h2 id={id}>{title}</h2>
-      <Link to={to}>{linkLabel}<Icon name="arrow" /></Link>
-    </div>
-  )
+function matchesStudentUser(record, currentUser) {
+  if (!record || !currentUser) return false
+  if (currentUser.studentRecordId && String(record.studentRecordId) === String(currentUser.studentRecordId)) return true
+  if (currentUser.studentDbId && String(record.studentDbId) === String(currentUser.studentDbId)) return true
+  if (currentUser.userId && String(record.userId) === String(currentUser.userId)) return true
+  if (currentUser.id && String(record.userId) === String(currentUser.id)) return true
+  if (
+    currentUser.studentNumber &&
+    record.studentId &&
+    String(record.studentId).toLowerCase() === String(currentUser.studentNumber).toLowerCase()
+  ) {
+    return true
+  }
+  if (
+    currentUser.studentId &&
+    record.studentId &&
+    String(record.studentId).toLowerCase() === String(currentUser.studentId).toLowerCase()
+  ) {
+    return true
+  }
+  return false
 }
 
 export default function StudentDashboardPage() {
-  const { currentUser, markNotificationRead, readNotificationIds } = useOutletContext()
-  const [metricCounts, setMetricCounts] = useState(() => {
-    const reducedMotion = typeof window !== 'undefined'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    return studentDashboardMetrics.map((metric) => reducedMotion ? Number(metric.value) : 0)
-  })
-  useEffect(() => {
-    const targets = studentDashboardMetrics.map((metric) => Number(metric.value))
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
+  const { currentUser, setActiveRole } = useAuth()
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext() || {}
+  const events = (outletCtx.officerEvents || []).filter(
+    (e) => e.status === 'PUBLISHED' || e.status === 'APPROVED',
+  )
+  const registrations = (outletCtx.studentRegistrations || []).filter(
+    (r) =>
+      r.status !== 'CANCELLED' &&
+      (String(r.userId) === String(currentUser?.id) ||
+        (currentUser?.studentNumber && String(r.studentId) === String(currentUser.studentNumber))),
+  )
+  const attendedCount = registrations.filter((r) => r.attendanceStatus === 'ATTENDED').length
+  const myMemberships = (outletCtx.studentMemberships || []).filter((m) =>
+    matchesStudentUser(m, currentUser),
+  )
+  const myRejectedApps = (outletCtx.studentApplications || []).filter(
+    (app) =>
+      app.status === 'REJECTED' &&
+      !myMemberships.some((m) => String(m.organizationId) === String(app.organizationId))
+  )
+  const activeMembershipCount = myMemberships.filter((m) => m.status === 'ACTIVE').length
+  const pendingMembershipCount = myMemberships.filter((m) => m.status === 'PENDING').length
+  const activeOrgs = (outletCtx.adminOrganizations || []).filter((o) => o.status === 'ACTIVE')
 
-    let frameId
-    const duration = 900
-    const startTime = performance.now()
-
-    function updateCounts(now) {
-      const progress = Math.min((now - startTime) / duration, 1)
-      const easedProgress = 1 - ((1 - progress) ** 3)
-      setMetricCounts(targets.map((target) => Math.round(target * easedProgress)))
-      if (progress < 1) frameId = requestAnimationFrame(updateCounts)
-    }
-
-    frameId = requestAnimationFrame(updateCounts)
-    return () => cancelAnimationFrame(frameId)
-  }, [])
+  const profileRows = [
+    { label: 'Full Name', value: formatDisplayName(currentUser) || '—' },
+    { label: 'WMSU Email', value: currentUser?.email || '—' },
+    { label: 'Student Number', value: currentUser?.studentNumber || '—' },
+    { label: 'Program & Year', value: [currentUser?.program, currentUser?.yearLevel].filter(Boolean).join(' · ') || '—' },
+    { label: 'COR on File', value: currentUser?.corFileName || 'Verified' },
+  ]
 
   return (
-    <div className="student-dashboard">
-      <section aria-labelledby="student-welcome-title" className="student-welcome dashboard-enter">
-        <div>
-          <span className="student-dashboard-eyebrow">UNIDOS Student Portal</span>
-          <h1 id="student-welcome-title">Good morning, {formatDisplayName(currentUser)}!</h1>
-          <p>Stay connected with your organizations, events, and campus activities.</p>
+    <div className="adviser-page">
+      <PageHeader
+        actions={(
+          <>
+            <Link className="button button-secondary" to="/student/profile">
+              My Profile
+            </Link>
+            <Link className="button button-secondary" to="/student/organizations">
+              Browse Organizations
+            </Link>
+            <Link className="button button-primary" to="/student/events">
+              Explore Events
+            </Link>
+          </>
+        )}
+        breadcrumbs={[{ label: 'Student Dashboard' }]}
+        description="Track your joined organizations, campus activities, and verified WMSU student account."
+        title={`Welcome, ${formatGreetingName(currentUser) || 'Student'}`}
+      >
+        <div className="adviser-stat-grid">
+          <StatCard
+            label="My Organizations"
+            note={
+              pendingMembershipCount > 0
+                ? `${activeMembershipCount} active · ${pendingMembershipCount} pending`
+                : 'View organizations'
+            }
+            to="/student/organizations"
+            value={myMemberships.length}
+          />
+          <StatCard
+            label="My Activities"
+            note={`${attendedCount} attended`}
+            to="/student/events"
+            value={registrations.length}
+          />
+          <StatCard
+            label="Open Campus Events"
+            note="Explore & register"
+            to="/student/events"
+            value={events.length}
+          />
+          <StatCard
+            label="Accredited Orgs"
+            note={currentUser?.program || 'WMSU'}
+            to="/student/organizations"
+            value={activeOrgs.length}
+          />
         </div>
-        <div aria-hidden="true" className="student-welcome-mark">W</div>
-      </section>
+      </PageHeader>
 
-      <section aria-label="Your activity overview" className="student-metrics">
-        {studentDashboardMetrics.map((metric, index) => (
-          <article className={`student-metric metric-${metric.tone}`} key={metric.label} style={{ '--metric-index': index }}>
-            <div className="student-metric-icon"><Icon name={metric.icon} /></div>
+      <div className="adviser-dashboard-columns">
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
             <div>
-              <strong aria-label={`${metric.value} ${metric.label}`}>{metricCounts[index]}</strong>
-              <span>{metric.label}</span>
+              <h2>My Organizations</h2>
+              <p>Organizations you have joined or applied to join.</p>
             </div>
-          </article>
-        ))}
-      </section>
-
-      <div className="student-dashboard-columns">
-        <section aria-labelledby="my-organizations-title" className="student-dashboard-panel">
-          <SectionHeading id="my-organizations-title" linkLabel="View all organizations" title="My Organizations" to="/student/my-organizations" />
-          <div className="student-organization-list">
-            {studentDashboardOrganizations.map((organization) => (
-              <Link
-                aria-label={`${organization.name}, ${organization.role}`}
-                className="student-organization-card"
-                key={organization.id}
-                to={`/student/organizations/${organization.id}`}
-              >
-                <div aria-hidden="true" className={`student-organization-avatar avatar-${organization.tone}`}>
-                  {organization.initials}
-                </div>
-                <div className="student-organization-copy">
-                  <h3>{organization.name}</h3>
-                  <span>{organization.role}</span>
-                </div>
-                <span aria-hidden="true" className="student-card-link"><Icon name="arrow" /></span>
-              </Link>
-            ))}
+            <Link to="/student/organizations">
+              Browse all <Icon name="arrow-right" size={12} />
+            </Link>
           </div>
-        </section>
-
-        <section aria-labelledby="upcoming-events-title" className="student-dashboard-panel">
-          <SectionHeading id="upcoming-events-title" linkLabel="View all events" title="Upcoming Events" to="/student/events" />
-          <div className="student-event-list">
-            {studentDashboardEvents.map((event) => (
-              <Link
-                aria-label={`View event: ${event.title}`}
-                className="student-event-card"
-                key={event.id}
-                to={`/student/events/${event.id}`}
-              >
-                <div aria-hidden="true" className="student-event-date">
-                  <span>{event.date.split(' ')[0].slice(0, 3)}</span>
-                  <strong>{event.date.match(/\d+/)?.[0]}</strong>
-                </div>
-                <div className="student-event-copy">
-                  <div className="student-event-title-line">
-                    <h3>{event.title}</h3>
-                    <Badge tone={event.status === 'Almost Full' ? 'warning' : 'success'}>{event.status}</Badge>
+          {myMemberships.length > 0 || myRejectedApps.length > 0 ? (
+            <>
+              {myMemberships.slice(0, 6).map((membership) => {
+                const isOfficerSeat = membership.status === 'ACTIVE' && (membership.isOfficer || (membership.rawPosition && membership.rawPosition !== 'MEMBER'))
+                const typeMeta = getMembershipTypeMeta(membership.organizationMembershipType)
+                return (
+                  <article className="adviser-list-row" key={membership.id}>
+                    <div>
+                      <strong>{membership.organizationName || `Organization #${membership.organizationId}`}</strong>
+                      <span>
+                        {membership.status === 'PENDING'
+                          ? (membership.applicationType === 'OFFICER' ? `Officer Application (${membership.position})` : 'Regular Member Application')
+                          : (isOfficerSeat ? `Officer · ${membership.position}` : 'Regular Member')}
+                        {' · '}
+                        {typeMeta.shortLabel}
+                      </span>
+                      <small>
+                        {membership.status === 'PENDING'
+                          ? `Applied ${membership.applicationDate || 'Recently'}`
+                          : `Joined ${membership.approvedDate || membership.dateJoined || membership.applicationDate || 'Active'}`}
+                      </small>
+                    </div>
+                    <Badge tone={membership.status === 'ACTIVE' ? (isOfficerSeat ? 'crimson' : 'success') : 'warning'}>
+                      {membership.status === 'ACTIVE' ? (isOfficerSeat ? 'OFFICER' : 'REGULAR MEMBER') : 'PENDING'}
+                    </Badge>
+                    {isOfficerSeat && (
+                      <Button
+                        onClick={() => {
+                          setActiveRole('OFFICER', membership.organizationId)
+                          navigate('/officer/dashboard')
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="primary"
+                      >
+                        Officer Portal
+                      </Button>
+                    )}
+                    <Link className="button button-secondary" to={`/student/organizations/${membership.organizationId}`}>
+                      View
+                    </Link>
+                  </article>
+                )
+              })}
+              {myRejectedApps.slice(0, 3).map((app) => (
+                <article className="adviser-list-row" key={`rej-${app.id}`}>
+                  <div>
+                    <strong>{app.organizationName || `Organization #${app.organizationId}`}</strong>
+                    <span>{app.applicationType === 'OFFICER' ? `Officer Application (${app.desiredRole})` : 'Regular Member Application'}</span>
+                    <small>
+                      Rejected {app.decisionDate || ''}
+                      {app.reviewRemarks ? ` · Remarks: ${app.reviewRemarks}` : ''}
+                    </small>
                   </div>
-                  <p>{event.organization}</p>
-                  <span>{event.time} <i aria-hidden="true">·</i> {event.location}</span>
+                  <Badge tone="danger">REJECTED</Badge>
+                  <Link className="button button-secondary" to={`/student/organizations/${app.organizationId}`}>
+                    View
+                  </Link>
+                </article>
+              ))}
+            </>
+          ) : (
+            <EmptyState
+              description="You haven't joined or applied to any student organization yet. Browse accredited WMSU organizations to apply."
+              icon="users"
+              title="No organizations joined yet"
+            >
+              <Link className="button button-primary button-sm" to="/student/organizations">
+                Browse Organizations
+              </Link>
+            </EmptyState>
+          )}
+        </Card>
+
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
+            <div>
+              <h2>My Activities &amp; Registrations</h2>
+              <p>Events you registered for and your attendance status.</p>
+            </div>
+            <Link to="/student/events">
+              View all <Icon name="arrow-right" size={12} />
+            </Link>
+          </div>
+          {registrations.length > 0 ? (
+            registrations.slice(0, 6).map((reg) => (
+              <article className="adviser-list-row" key={reg.id}>
+                <div>
+                  <strong>{reg.eventTitle || `Event #${reg.eventId}`}</strong>
+                  <span>{reg.organizationName || 'Campus Event'}</span>
+                  {reg.eventDate && <small>{reg.eventDate}</small>}
                 </div>
-                <span aria-hidden="true" className="student-event-arrow"><Icon name="arrow" /></span>
+                <Badge tone={reg.attendanceStatus === 'ATTENDED' ? 'success' : 'info'}>
+                  {reg.attendanceStatus === 'ATTENDED' ? 'Attended' : reg.status || 'Registered'}
+                </Badge>
+                <Link className="button button-secondary" to={`/student/events/${reg.eventId}`}>
+                  View
+                </Link>
+              </article>
+            ))
+          ) : (
+            <EmptyState
+              description="Register for upcoming campus events to view your Event Pass and attendance history here."
+              icon="calendar"
+              title="No activities registered yet"
+            >
+              <Link className="button button-primary button-sm" to="/student/events">
+                Browse Campus Events
               </Link>
-            ))}
-          </div>
-        </section>
-      </div>
+            </EmptyState>
+          )}
+        </Card>
 
-      <div className="student-dashboard-lower">
-        <section aria-labelledby="recent-notifications-title" className="student-dashboard-panel">
-          <SectionHeading id="recent-notifications-title" linkLabel="View all notifications" title="Recent Notifications" to="/student/notifications" />
-          <div className="student-notification-list">
-            {studentDashboardNotifications.map((notification) => (
-              <Link
-                className={`student-notification${notification.unread && !readNotificationIds.includes(notification.id) ? ' is-unread' : ''}`}
-                key={notification.id}
-                onClick={() => markNotificationRead(notification.id)}
-                to="/student/notifications"
-              >
-                <span className="student-notification-icon"><Icon name={notification.icon} /></span>
-                <span className="student-notification-copy">
-                  <span className="student-notification-meta">
-                    <strong>{notification.type}</strong>
-                    {notification.unread && !readNotificationIds.includes(notification.id) && <span className="student-unread-label">New</span>}
-                  </span>
-                  <span>{notification.message}</span>
-                  <small>{notification.time}</small>
-                </span>
-                {notification.unread && !readNotificationIds.includes(notification.id) && <span aria-label="Unread" className="student-unread-dot" />}
-              </Link>
-            ))}
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
+            <div>
+              <h2>Upcoming Campus Events</h2>
+              <p>Published campus activities open for student participation.</p>
+            </div>
+            <Link to="/student/events">
+              Explore all <Icon name="arrow-right" size={12} />
+            </Link>
           </div>
-        </section>
+          {events.length > 0 ? (
+            events.slice(0, 5).map((event) => (
+              <article className="adviser-list-row" key={event.id}>
+                <div>
+                  <strong>{event.title}</strong>
+                  <span>{event.organizationName || 'Campus Event'}</span>
+                  <small>{[event.date, event.venue || event.location].filter(Boolean).join(' · ')}</small>
+                </div>
+                <Badge tone="success">{event.status}</Badge>
+                <Link className="button button-secondary" to={`/student/events/${event.id}`}>
+                  View
+                </Link>
+              </article>
+            ))
+          ) : (
+            <EmptyState
+              description="Check back later for newly published university and organization activities."
+              icon="calendar"
+              title="No open campus events right now"
+            />
+          )}
+        </Card>
 
-        <section aria-labelledby="quick-actions-title" className="student-dashboard-panel student-quick-actions">
-          <div className="student-dashboard-section-heading">
-            <h2 id="quick-actions-title">Quick Actions</h2>
+        <Card className="adviser-panel">
+          <div className="adviser-panel-heading">
+            <div>
+              <h2>Student Profile &amp; Verification</h2>
+              <p>Verified WMSU student credentials on file.</p>
+            </div>
+            <Link to="/student/profile">
+              Manage profile <Icon name="arrow-right" size={12} />
+            </Link>
           </div>
-          <Link to="/student/organizations"><span className="quick-action-icon"><Icon name="organization" /></span><span>Explore Organizations</span><Icon className="quick-action-arrow" name="arrow" /></Link>
-          <Link to="/student/events"><span className="quick-action-icon"><Icon name="calendar" /></span><span>Browse Events</span><Icon className="quick-action-arrow" name="arrow" /></Link>
-          <Link to="/student/registrations"><span className="quick-action-icon"><Icon name="ticket" /></span><span>My Registrations</span><Icon className="quick-action-arrow" name="arrow" /></Link>
-        </section>
+          <UserProfileBanner
+            activePortalRole="Student"
+            compact
+            user={currentUser}
+          />
+          {profileRows.map((row) => (
+            <article className="adviser-list-row" key={row.label}>
+              <div style={{ minWidth: 0 }}>
+                <small>{row.label}</small>
+                <strong className="text-wrap-anywhere">{row.value}</strong>
+              </div>
+            </article>
+          ))}
+          {(currentUser?.dbUserId || currentUser?.id) && (
+            <div style={{ marginTop: '12px' }}>
+              <CorDocumentPreview
+                compact
+                endpoint={`/api/users/${currentUser.dbUserId || currentUser.id}/cor`}
+                fileName={currentUser?.corFileName || 'COR-document'}
+                hasCor={Boolean(currentUser?.hasCor || currentUser?.corFileName)}
+                studentName={formatDisplayName(currentUser) || 'Student'}
+              />
+            </div>
+          )}
+        </Card>
       </div>
     </div>
   )

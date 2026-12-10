@@ -1,5 +1,9 @@
-export default function Badge({ children, tone = 'neutral', className = '' }) {
+export default function Badge({ children, tone = 'neutral', className = '', ...props }) {
   const toneClass = tone === 'neutral' ? '' : ` badge-${tone}`
 
-  return <span className={`badge${toneClass} ${className}`.trim()}>{children}</span>
+  return (
+    <span className={`badge${toneClass} ${className}`.trim()} {...props}>
+      {children}
+    </span>
+  )
 }
