@@ -9,7 +9,10 @@
  * `Authorization: Bearer <token>` (for cross-origin split deploys) are attached
  * to every `/api` request automatically.
  */
-const rawBase = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+const rawBase = String(import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '')
 const TOKEN_STORAGE_KEY = 'unidos-auth-token-v2'
 
 export function getAuthToken() {

@@ -100,11 +100,11 @@ function getDbConfig() {
   const host = process.env.DB_HOST || 'localhost';
   return {
     ...poolDefaults,
-    user: process.env.DB_USER || 'postgres',
+    user: process.env.DB_USER || process.env.DB_USERNAME || 'postgres',
     password: process.env.DB_PASSWORD || 'postgres',
     host,
     port: parseInt(process.env.DB_PORT, 10) || 5432,
-    database: process.env.DB_NAME || 'student_org_db',
+    database: process.env.DB_NAME || process.env.DB_DATABASE || 'student_org_db',
     ...(shouldUseSsl('', host) ? { ssl: { rejectUnauthorized: false } } : {}),
   };
 }
