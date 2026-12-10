@@ -12,7 +12,7 @@ const express = require('express');
 const cors = require('cors');
 const { pool, testConnection, SCHEMA_PATH, getDbConfig } = require('./db');
 const { ensureDatabaseReady, formatDatabaseHint } = require('./init-db');
-const { isMailerConfigured } = require('./mailer');
+const { isMailerConfigured, getMailerProvider } = require('./mailer');
 const { attachAuth } = require('./auth');
 
 const app = express();
@@ -71,7 +71,7 @@ app.get('/api/health', async (req, res) => {
     api: 'running',
     database: dbStatus,
     mailer: {
-      provider: 'GMAIL_SMTP',
+      provider: getMailerProvider(),
       configured: isMailerConfigured(),
     },
   });

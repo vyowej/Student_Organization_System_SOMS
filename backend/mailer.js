@@ -10,6 +10,11 @@ const nodemailer = require('nodemailer');
  */
 
 function readMailerConfig() {
+  const brevoApiKey = String(process.env.BREVO_API_KEY || '').trim();
+  const resendApiKey = String(process.env.RESEND_API_KEY || '').trim();
+  const appsScriptUrl = String(process.env.GMAIL_APPS_SCRIPT_URL || process.env.EMAIL_WEBHOOK_URL || '').trim();
+  const webhookSecret = String(process.env.EMAIL_WEBHOOK_SECRET || '').trim();
+
   const user = String(process.env.GMAIL_USER || process.env.SMTP_USER || '').trim();
   // Google displays 16-character App Passwords in 4-character groups with spaces; strip whitespace.
   const pass = String(process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS || '').replace(/\s+/g, '').trim();
@@ -21,12 +26,32 @@ function readMailerConfig() {
   const fromName = String(process.env.MAIL_FROM_NAME || 'UNIDOS | WMSU Student Organizations').trim();
   const fromAddress = String(process.env.MAIL_FROM_ADDRESS || user).trim();
 
-  return { user, pass, host, port, secure, fromName, fromAddress };
+  return {
+    brevoApiKey,
+    resendApiKey,
+    appsScriptUrl,
+    webhookSecret,
+    user,
+    pass,
+    host,
+    port,
+    secure,
+    fromName,
+    fromAddress,
+  };
+}
+
+function getMailerProvider() {
+  const cfg = readMailerConfig();
+  if (cfg.brevoApiKey && cfg.fromAddress) return 'BREVO_API';
+  if (cfg.resendApiKey && cfg.fromAddress) return 'RESEND_API';
+  if (cfg.appsScriptUrl) return 'GMAIL_APPS_SCRIPT';
+  if (cfg.user && cfg.pass) return 'GMAIL_SMTP';
+  return 'NONE';
 }
 
 function isMailerConfigured() {
-  const { user, pass } = readMailerConfig();
-  return Boolean(user && pass);
+  return getMailerProvider() !== 'NONE';
 }
 
 let cachedTransporter = null;
@@ -36,7 +61,7 @@ function getTransporter() {
   const cfg = readMailerConfig();
   if (!cfg.user || !cfg.pass) {
     const err = new Error(
-      'Gmail SMTP is not configured. Set GMAIL_USER and GMAIL_APP_PASSWORD in backend/.env to send real OTP emails.'
+      'Email mailer is not configured. Set BREVO_API_KEY, GMAIL_APPS_SCRIPT_URL, or GMAIL_USER + GMAIL_APP_PASSWORD.'
     );
     err.code = 'MAILER_NOT_CONFIGURED';
     throw err;
@@ -63,6 +88,115 @@ function getTransporter() {
   return { transporter: cachedTransporter, cfg };
 }
 
+/**
+ * Unified email delivery across HTTPS APIs (Render Free compatible, port 443)
+ * and Gmail SMTP (local dev / unrestricted hosts).
+ */
+async function deliverEmail({ to, subject, text, html }) {
+  const cfg = readMailerConfig();
+  const provider = getMailerProvider();
+
+  if (provider === 'NONE') {
+    const err = new Error(
+      'Email delivery is not configured. Set BREVO_API_KEY, GMAIL_APPS_SCRIPT_URL, or GMAIL_USER + GMAIL_APP_PASSWORD.'
+    );
+    err.code = 'MAILER_NOT_CONFIGURED';
+    throw err;
+  }
+
+  if (provider === 'BREVO_API') {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'content-type': 'application/json',
+        'api-key': cfg.brevoApiKey,
+      },
+      body: JSON.stringify({
+        sender: { name: cfg.fromName, email: cfg.fromAddress },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+        textContent: text,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const bodyText = await res.text();
+    if (!res.ok) {
+      throw new Error(`Brevo API error (${res.status}): ${bodyText}`);
+    }
+    let parsed = {};
+    try { parsed = JSON.parse(bodyText); } catch { /* ignore */ }
+    return { messageId: parsed.messageId || 'brevo-ok', accepted: [to], rejected: [] };
+  }
+
+  if (provider === 'RESEND_API') {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'authorization': `Bearer ${cfg.resendApiKey}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: `${cfg.fromName} <${cfg.fromAddress}>`,
+        to: [to],
+        subject,
+        html,
+        text,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const bodyText = await res.text();
+    if (!res.ok) {
+      throw new Error(`Resend API error (${res.status}): ${bodyText}`);
+    }
+    let parsed = {};
+    try { parsed = JSON.parse(bodyText); } catch { /* ignore */ }
+    return { messageId: parsed.id || 'resend-ok', accepted: [to], rejected: [] };
+  }
+
+  if (provider === 'GMAIL_APPS_SCRIPT') {
+    const res = await fetch(cfg.appsScriptUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        secret: cfg.webhookSecret || undefined,
+        to,
+        subject,
+        text,
+        html,
+        fromName: cfg.fromName,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const bodyText = await res.text();
+    if (!res.ok) {
+      throw new Error(`Gmail Apps Script error (${res.status}): ${bodyText.slice(0, 200)}`);
+    }
+    let parsed = {};
+    try { parsed = JSON.parse(bodyText); } catch { /* ignore */ }
+    if (parsed && parsed.ok === false) {
+      throw new Error(parsed.error || 'Gmail Apps Script rejected the email request.');
+    }
+    return { messageId: parsed.messageId || 'apps-script-ok', accepted: [to], rejected: [] };
+  }
+
+  const { transporter } = getTransporter();
+  const info = await transporter.sendMail({
+    from: `"${cfg.fromName}" <${cfg.fromAddress}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
+  return {
+    messageId: info.messageId,
+    accepted: info.accepted || [],
+    rejected: info.rejected || [],
+  };
+}
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -80,7 +214,6 @@ async function sendPasswordResetOtpEmail({ to, recipientName, otpCode, expiresIn
     throw err;
   }
 
-  const { transporter, cfg } = getTransporter();
   const safeName = escapeHtml(recipientName || 'WMSU Member');
   const safeCode = escapeHtml(otpCode);
   const safeMinutes = Number(expiresInMinutes) || 10;
@@ -132,21 +265,16 @@ async function sendPasswordResetOtpEmail({ to, recipientName, otpCode, expiresIn
   `.trim();
 
   try {
-    const info = await transporter.sendMail({
-      from: `"${cfg.fromName}" <${cfg.fromAddress}>`,
+    return await deliverEmail({
       to: recipient,
       subject,
       text,
       html,
     });
-    return {
-      messageId: info.messageId,
-      accepted: info.accepted || [],
-      rejected: info.rejected || [],
-    };
   } catch (err) {
+    if (err.code === 'MAILER_NOT_CONFIGURED') throw err;
     const sendErr = new Error(
-      `Failed to send OTP email via Gmail SMTP: ${err.response || err.message || 'SMTP delivery error'}`
+      `Failed to send OTP email (${getMailerProvider()}): ${err.response || err.message || 'Email delivery error'}`
     );
     sendErr.code = 'MAILER_SEND_FAILED';
     sendErr.cause = err;
@@ -165,7 +293,6 @@ async function sendStudentAccountProvisionedEmail({
   if (!isMailerConfigured()) {
     return { skipped: true, reason: 'SMTP_NOT_CONFIGURED' };
   }
-  const { transporter, cfg } = getTransporter();
 
   const recipient = String(to || '').trim();
   const safeName = escapeHtml(recipientName || 'WMSU Student');
@@ -225,8 +352,7 @@ async function sendStudentAccountProvisionedEmail({
   `.trim();
 
   try {
-    const info = await transporter.sendMail({
-      from: `"${cfg.fromName}" <${cfg.fromAddress}>`,
+    const info = await deliverEmail({
       to: recipient,
       subject,
       text,
@@ -239,12 +365,13 @@ async function sendStudentAccountProvisionedEmail({
   } catch (err) {
     return {
       sent: false,
-      error: err.response || err.message || 'SMTP delivery error',
+      error: err.response || err.message || 'Email delivery error',
     };
   }
 }
 
 module.exports = {
+  getMailerProvider,
   isMailerConfigured,
   sendPasswordResetOtpEmail,
   sendStudentAccountProvisionedEmail,
