@@ -37,12 +37,12 @@ export const adviserPages = [
 
 export const adminPages = [
   { path: 'dashboard', title: 'Admin Dashboard', icon: 'category', section: 'Overview', description: 'Global overview of organizations, officers, advisers, and pending work.', to: '/admin/dashboard' },
-  { path: 'users', title: 'Users & Advisers', icon: 'members', section: 'People & organizations', description: 'Manage global accounts and pre-generate faculty adviser accounts.', to: '/admin/users' },
+  { path: 'users', title: 'Users', icon: 'members', section: 'People & organizations', description: 'Manage global accounts and pre-generate faculty adviser accounts.', to: '/admin/users' },
   { path: 'organizations', title: 'Organizations', icon: 'organization', section: 'People & organizations', description: 'Manage accredited organizations, advisers, and institutional standing.', to: '/admin/organizations' },
   { path: 'organization-applications', title: 'Organization Applications', icon: 'requests', section: 'Activities & approvals', description: 'Review organizations applying for accreditation.', to: '/admin/organization-applications' },
   { path: 'events', title: 'Campus Events', icon: 'event', section: 'Activities & approvals', description: 'View and oversee events across the university.', to: '/admin/events' },
   { path: 'approvals', title: 'Approval Center', icon: 'check-circle', section: 'Activities & approvals', description: 'Global approval center across all workflows and submissions.', to: '/admin/approvals' },
-  { path: 'documents', title: 'Documents', icon: 'document', section: 'Reports & settings', description: 'Review organizational and event compliance documents.', to: '/admin/documents' },
+  { path: 'documents', title: 'Documents', icon: 'document', section: 'Activities & approvals', description: 'Review organizational and event compliance documents.', to: '/admin/documents' },
   { path: 'reports', title: 'Reports', icon: 'submissions', section: 'Reports & settings', description: 'Review administrative summaries and organization reports.', to: '/admin/reports' },
   { path: 'analytics', title: 'Analytics', icon: 'reports', section: 'Reports & settings', description: 'Explore monthly interval analytics, participation metrics, and data exports.', to: '/admin/analytics' },
   { path: 'audit-logs', title: 'Audit Logs', icon: 'shield', section: 'Reports & settings', description: 'Review the history of important system actions.', to: '/admin/audit-logs' },
