@@ -6,47 +6,47 @@ export const dashboardByRole = {
 }
 
 export const studentPages = [
-  { path: 'dashboard', title: 'Student Dashboard', description: 'Your verified student profile, campus events, and organization directory.', to: '/student/dashboard' },
-  { path: 'organizations', title: 'Organizations Directory', description: 'Browse accredited student organizations across WMSU and apply to join.', to: '/student/organizations' },
-  { path: 'events', title: 'Campus Events', description: 'Explore upcoming campus events and manage your registrations.', to: '/student/events' },
-  { path: 'profile', title: 'My Profile', description: 'Manage your student profile, academic details, COR verification, and account security.', to: '/student/profile' },
+  { path: 'dashboard', title: 'Student Dashboard', icon: 'category', description: 'Your verified student profile, campus events, and organization directory.', to: '/student/dashboard' },
+  { path: 'organizations', title: 'Organizations Directory', icon: 'organization', description: 'Browse accredited student organizations across WMSU and apply to join.', to: '/student/organizations' },
+  { path: 'events', title: 'Campus Events', icon: 'event', description: 'Explore upcoming campus events and manage your registrations.', to: '/student/events' },
+  { path: 'profile', title: 'My Profile', icon: 'user', description: 'Manage your student profile, academic details, COR verification, and account security.', to: '/student/profile' },
 ]
 
 export const officerPages = [
-  { path: 'dashboard', title: 'Officer Dashboard', shortTitle: 'Dashboard', description: 'An overview of your organization’s activity and requests.', to: '/officer/dashboard', requiredPermissions: [] },
-  { path: 'organization', title: 'Organization Profile', shortTitle: 'Profile', description: 'Manage the profile and public information for your organization.', to: '/officer/organization', requiredPermissions: [] },
-  { path: 'members', title: 'Officers & RBAC', shortTitle: 'Officers & RBAC', description: 'Manage officer hierarchy, regular members, and role-based permissions.', to: '/officer/members', requiredPermissions: ['manageOfficerHierarchy', 'enrollOfficers', 'manageRolePermissions'] },
-  { path: 'membership-requests', title: 'Applications', shortTitle: 'Applications', description: 'Review incoming regular member and officer position applications.', to: '/officer/membership-requests', requiredPermissions: ['reviewApplications'] },
-  { path: 'events', title: 'Events', shortTitle: 'Events', description: 'Manage event proposals and your organization’s activities.', to: '/officer/events', requiredPermissions: ['draftEvents', 'submitEvents', 'deleteEvents', 'editEventBudget'] },
-  { path: 'attendance', title: 'Attendance', shortTitle: 'Attendance', description: 'Record and review check-ins for your organization’s events.', to: '/officer/attendance', requiredPermissions: ['manageAttendanceSession', 'recordAttendance', 'exportAttendance'] },
-  { path: 'events/create', title: 'Create Event Proposal', shortTitle: 'New Event', description: 'Prepare an event proposal and compliance upload for review.', to: '/officer/events/create', requiredPermissions: ['draftEvents', 'submitEvents'] },
-  { path: 'announcements', title: 'Announcements', shortTitle: 'Announcements', description: 'Create, draft, and publish official organization announcements.', to: '/officer/announcements', requiredPermissions: ['manageAnnouncements'] },
-  { path: 'documents', title: 'Documents', shortTitle: 'Documents', description: 'Upload and track organizational compliance documents.', to: '/officer/documents', requiredPermissions: ['uploadSecretariatDocs', 'uploadFinancialDocs', 'submitReports'] },
-  { path: 'reports', title: 'Activity Reports', shortTitle: 'Reports', description: 'Submit and review activity and accomplishment reports.', to: '/officer/reports', requiredPermissions: ['submitReports', 'exportAttendance'] },
-  { path: 'settings', title: 'Organization Settings', shortTitle: 'Settings', description: 'Configure organization preferences, access policies, and RBAC settings.', to: '/officer/settings', requiredPermissions: ['manageOrgSettings', 'requestGovernanceChanges', 'manageRolePermissions'] },
+  { path: 'dashboard', title: 'Officer Dashboard', shortTitle: 'Dashboard', icon: 'category', description: 'An overview of your organization’s activity and requests.', to: '/officer/dashboard', requiredPermissions: [] },
+  { path: 'organization', title: 'Organization Profile', shortTitle: 'Profile', icon: 'organization', description: 'Manage the profile and public information for your organization.', to: '/officer/organization', requiredPermissions: [] },
+  { path: 'members', title: 'Officers & RBAC', shortTitle: 'Officers & RBAC', icon: 'members', description: 'Manage officer hierarchy, regular members, and role-based permissions.', to: '/officer/members', requiredPermissions: ['manageOfficerHierarchy', 'enrollOfficers', 'manageRolePermissions'] },
+  { path: 'membership-requests', title: 'Applications', shortTitle: 'Applications', icon: 'requests', description: 'Review incoming regular member and officer position applications.', to: '/officer/membership-requests', requiredPermissions: ['reviewApplications'] },
+  { path: 'events', title: 'Events', shortTitle: 'Events', icon: 'event', description: 'Manage event proposals and your organization’s activities.', to: '/officer/events', requiredPermissions: ['draftEvents', 'submitEvents', 'deleteEvents', 'editEventBudget'] },
+  { path: 'attendance', title: 'Attendance', shortTitle: 'Attendance', icon: 'check-circle', description: 'Record and review check-ins for your organization’s events.', to: '/officer/attendance', requiredPermissions: ['manageAttendanceSession', 'recordAttendance', 'exportAttendance'] },
+  { path: 'events/create', title: 'Create Event Proposal', shortTitle: 'New Event', icon: 'plus', description: 'Prepare an event proposal and compliance upload for review.', to: '/officer/events/create', requiredPermissions: ['draftEvents', 'submitEvents'] },
+  { path: 'announcements', title: 'Announcements', shortTitle: 'Announcements', icon: 'announcement', description: 'Create, draft, and publish official organization announcements.', to: '/officer/announcements', requiredPermissions: ['manageAnnouncements'] },
+  { path: 'documents', title: 'Documents', shortTitle: 'Documents', icon: 'document', description: 'Upload and track organizational compliance documents.', to: '/officer/documents', requiredPermissions: ['uploadSecretariatDocs', 'uploadFinancialDocs', 'submitReports'] },
+  { path: 'reports', title: 'Activity Reports', shortTitle: 'Reports', icon: 'reports', description: 'Submit and review activity and accomplishment reports.', to: '/officer/reports', requiredPermissions: ['submitReports', 'exportAttendance'] },
+  { path: 'settings', title: 'Organization Settings', shortTitle: 'Settings', icon: 'settings', description: 'Configure organization preferences, access policies, and RBAC settings.', to: '/officer/settings', requiredPermissions: ['manageOrgSettings', 'requestGovernanceChanges', 'manageRolePermissions'] },
 ]
 
 export const adviserPages = [
-  { path: 'dashboard', title: 'Adviser Dashboard', description: 'An overview of organizations and items awaiting your review.', to: '/adviser/dashboard' },
-  { path: 'organizations', title: 'My Organizations', description: 'View student organizations assigned to you and prepare adviser accounts.', to: '/adviser/organizations' },
-  { path: 'approvals', title: 'Approvals', description: 'Review proposals, compliance files, and reports submitted by organizations.', to: '/adviser/approvals' },
-  { path: 'events', title: 'Events', description: 'Review the schedule of activities for your organizations.', to: '/adviser/events' },
-  { path: 'reports', title: 'Activity Reports', description: 'Review submitted accomplishment reports.', to: '/adviser/reports' },
-  { path: 'profile', title: 'My Profile', description: 'Manage your faculty adviser profile, college affiliation, assigned organizations, and account security.', to: '/adviser/profile' },
+  { path: 'dashboard', title: 'Adviser Dashboard', icon: 'category', description: 'An overview of organizations and items awaiting your review.', to: '/adviser/dashboard' },
+  { path: 'organizations', title: 'My Organizations', icon: 'organization', description: 'View student organizations assigned to you and prepare adviser accounts.', to: '/adviser/organizations' },
+  { path: 'approvals', title: 'Approvals', icon: 'check-circle', description: 'Review proposals, compliance files, and reports submitted by organizations.', to: '/adviser/approvals' },
+  { path: 'events', title: 'Events', icon: 'event', description: 'Review the schedule of activities for your organizations.', to: '/adviser/events' },
+  { path: 'reports', title: 'Activity Reports', icon: 'reports', description: 'Review submitted accomplishment reports.', to: '/adviser/reports' },
+  { path: 'profile', title: 'My Profile', icon: 'user', description: 'Manage your faculty adviser profile, college affiliation, assigned organizations, and account security.', to: '/adviser/profile' },
 ]
 
 export const adminPages = [
-  { path: 'dashboard', title: 'Admin Dashboard', description: 'Global overview of organizations, officers, advisers, and pending work.', to: '/admin/dashboard' },
-  { path: 'users', title: 'Users & Advisers', description: 'Manage global accounts and pre-generate faculty adviser accounts.', to: '/admin/users' },
-  { path: 'organizations', title: 'Organizations', description: 'Manage accredited organizations, advisers, and institutional standing.', to: '/admin/organizations' },
-  { path: 'organization-applications', title: 'Organization Applications', description: 'Review organizations applying for accreditation.', to: '/admin/organization-applications' },
-  { path: 'events', title: 'Campus Events', description: 'View and oversee events across the university.', to: '/admin/events' },
-  { path: 'approvals', title: 'Approval Center', description: 'Global approval center across all workflows and submissions.', to: '/admin/approvals' },
-  { path: 'documents', title: 'Documents', description: 'Review organizational and event compliance documents.', to: '/admin/documents' },
-  { path: 'reports', title: 'Reports', description: 'Review administrative summaries and organization reports.', to: '/admin/reports' },
-  { path: 'analytics', title: 'Analytics', description: 'Explore monthly interval analytics, participation metrics, and data exports.', to: '/admin/analytics' },
-  { path: 'audit-logs', title: 'Audit Logs', description: 'Review the history of important system actions.', to: '/admin/audit-logs' },
-  { path: 'settings', title: 'System Settings', description: 'Review system configuration and category settings.', to: '/admin/settings' },
+  { path: 'dashboard', title: 'Admin Dashboard', icon: 'category', section: 'Overview', description: 'Global overview of organizations, officers, advisers, and pending work.', to: '/admin/dashboard' },
+  { path: 'users', title: 'Users & Advisers', icon: 'members', section: 'People & organizations', description: 'Manage global accounts and pre-generate faculty adviser accounts.', to: '/admin/users' },
+  { path: 'organizations', title: 'Organizations', icon: 'organization', section: 'People & organizations', description: 'Manage accredited organizations, advisers, and institutional standing.', to: '/admin/organizations' },
+  { path: 'organization-applications', title: 'Organization Applications', icon: 'requests', section: 'Activities & approvals', description: 'Review organizations applying for accreditation.', to: '/admin/organization-applications' },
+  { path: 'events', title: 'Campus Events', icon: 'event', section: 'Activities & approvals', description: 'View and oversee events across the university.', to: '/admin/events' },
+  { path: 'approvals', title: 'Approval Center', icon: 'check-circle', section: 'Activities & approvals', description: 'Global approval center across all workflows and submissions.', to: '/admin/approvals' },
+  { path: 'documents', title: 'Documents', icon: 'document', section: 'Reports & settings', description: 'Review organizational and event compliance documents.', to: '/admin/documents' },
+  { path: 'reports', title: 'Reports', icon: 'submissions', section: 'Reports & settings', description: 'Review administrative summaries and organization reports.', to: '/admin/reports' },
+  { path: 'analytics', title: 'Analytics', icon: 'reports', section: 'Reports & settings', description: 'Explore monthly interval analytics, participation metrics, and data exports.', to: '/admin/analytics' },
+  { path: 'audit-logs', title: 'Audit Logs', icon: 'shield', section: 'Reports & settings', description: 'Review the history of important system actions.', to: '/admin/audit-logs' },
+  { path: 'settings', title: 'System Settings', icon: 'settings', section: 'Reports & settings', description: 'Review system configuration and category settings.', to: '/admin/settings' },
 ]
 
 export const roleNavigation = {

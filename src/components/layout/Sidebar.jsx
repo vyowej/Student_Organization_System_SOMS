@@ -4,12 +4,16 @@
  * Renders role-specific navigation links, optional section groupings for
  * the Student Affairs Admin portal, and mobile-only account/portal switchers.
  */
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth.js'
+import Icon from '../ui/Icon.jsx'
 import { UserAvatar } from '../ui/UserAvatar.jsx'
 import { getUserProfileSummary } from '../../data/displayName.js'
 import { hasOfficerAccess, hasStudentAccess, isGlobalAdminUser } from '../../data/orgWorkspace.js'
+
+const SIDEBAR_STORAGE_KEY = 'soms_sidebar_collapsed'
+const LEGACY_ADMIN_SIDEBAR_STORAGE_KEY = 'soms_admin_sidebar_collapsed'
 
 function sectionForPage(title) {
   if (title.includes('Dashboard')) return 'Overview'
@@ -23,6 +27,8 @@ export default function Sidebar({
   pages,
   onNavigate,
   notificationCount = 0,
+  badgeCounts = {},
+  academicTermLabel = '',
   organizations = [],
   activeOrganizationId = '',
   onSelectOrganization,
@@ -30,6 +36,19 @@ export default function Sidebar({
 }) {
   const navigate = useNavigate()
   const { currentUser, setActiveRole } = useAuth()
+  const isAdminPortal = role === 'Student Affairs Admin'
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === 'undefined') return false
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY)
+      if (saved !== null) return saved === 'true'
+      return window.localStorage.getItem(LEGACY_ADMIN_SIDEBAR_STORAGE_KEY) === 'true'
+    } catch {
+      return false
+    }
+  })
+  const isCollapsed = collapsed
+
   const isGlobalAdmin = isGlobalAdminUser(currentUser)
   const isCoordinator = Boolean(currentUser?.isCoordinator)
   const canOpenOfficerPortal = hasOfficerAccess(currentUser)
@@ -39,10 +58,10 @@ export default function Sidebar({
     officerPositionLabel,
   })
 
-  const groupedNavigation = role === 'Student Affairs Admin'
+  const groupedNavigation = isAdminPortal
   const navigationItems = pages.map((page) => ({
     ...page,
-    section: sectionForPage(page.title),
+    section: page.section || sectionForPage(page.title),
   }))
 
   const officerOrgIds = new Set(
@@ -63,13 +82,29 @@ export default function Sidebar({
     navigate(path)
   }
 
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next))
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
+
   return (
-    <aside aria-label={`${role} navigation`} className="sidebar" id="portal-sidebar">
+    <aside
+      aria-label={`${role} navigation`}
+      className={`sidebar${isCollapsed ? ' is-collapsed' : ''}`}
+      id="portal-sidebar"
+    >
       {currentUser && (
         <div className="sidebar-mobile-context">
           <div className="sidebar-mobile-user">
             <UserAvatar person={currentUser} size="sm" />
-            <div style={{ minWidth: 0 }}>
+            <div className="sidebar-mobile-user-copy">
               <strong className="text-wrap-anywhere">{userProfile.fullName}</strong>
               <span>{userProfile.roleLabel}</span>
             </div>
@@ -126,31 +161,69 @@ export default function Sidebar({
         </div>
       )}
 
-      <p className="sidebar-label">Navigation</p>
+      <div className="sidebar-header-row">
+        <button
+          aria-expanded={!isCollapsed}
+          aria-label={isCollapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'}
+          className="sidebar-collapse-btn"
+          onClick={toggleCollapsed}
+          title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          type="button"
+        >
+          <Icon name={isCollapsed ? 'arrow-right' : 'chevron-left'} size={15} />
+        </button>
+      </div>
       <nav className="sidebar-nav">
-        {navigationItems.map((page, index) => (
-          <Fragment key={`${page.to}-${page.title}`}>
-            {groupedNavigation && page.section !== navigationItems[index - 1]?.section && (
-              <span className="sidebar-group-label">{page.section}</span>
-            )}
-            <NavLink
-              className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
-              onClick={onNavigate}
-              to={page.to}
-            >
-              <span aria-hidden="true" className="nav-mark" />
-              <span>{page.title}</span>
-              {page.path === 'notifications' && notificationCount > 0 && (
-                <span className="sidebar-notif-pill">{notificationCount}</span>
+        {navigationItems.map((page, index) => {
+          const badgeCount =
+            Number(badgeCounts?.[page.path]) ||
+            (page.path === 'notifications' ? notificationCount : 0)
+          const formattedBadge = badgeCount > 99 ? '99+' : badgeCount
+          return (
+            <Fragment key={`${page.to}-${page.title}`}>
+              {groupedNavigation && page.section !== navigationItems[index - 1]?.section && (
+                <span className="sidebar-group-label">{page.section}</span>
               )}
-            </NavLink>
-          </Fragment>
-        ))}
+              <NavLink
+                aria-label={
+                  isCollapsed
+                    ? `${page.title}${badgeCount > 0 ? ` (${badgeCount} pending)` : ''}`
+                    : undefined
+                }
+                className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
+                onClick={onNavigate}
+                title={
+                  isCollapsed
+                    ? `${page.title}${badgeCount > 0 ? ` (${badgeCount} pending)` : ''}`
+                    : undefined
+                }
+                to={page.to}
+              >
+                {page.icon ? (
+                  <Icon className="sidebar-link-icon" name={page.icon} size={17} />
+                ) : (
+                  <span aria-hidden="true" className="nav-mark" />
+                )}
+                <span className="sidebar-link-text">{page.title}</span>
+                {badgeCount > 0 && (
+                  <span className="sidebar-notif-pill">{formattedBadge}</span>
+                )}
+              </NavLink>
+            </Fragment>
+          )
+        })}
       </nav>
       <div className="sidebar-bottom">
-        Western Mindanao State University
-        <br />
-        Student Organization Management System
+        {academicTermLabel && (
+          <div className="sidebar-term-pill" title="Active Academic Term">
+            <Icon name="calendar" size={13} />
+            <span>{academicTermLabel}</span>
+          </div>
+        )}
+        <div className="sidebar-bottom-meta">
+          <strong>Western Mindanao State University</strong>
+          <span>Student Organization Management System</span>
+        </div>
       </div>
     </aside>
   )

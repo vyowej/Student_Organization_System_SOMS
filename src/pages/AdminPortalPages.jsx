@@ -338,7 +338,14 @@ function buildRecordModalFields(item) {
     }, [])
 }
 
-function RecordModalContent({ item, onClose, onDecision, canDecide = false, decisionLabels = {} }) {
+function RecordModalContent({
+  item,
+  onClose,
+  onDecision,
+  canDecide = false,
+  decisionLabels = {},
+  allowedDecisions = decisionOptions,
+}) {
   const [decision, setDecision] = useState('')
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
@@ -514,7 +521,7 @@ function RecordModalContent({ item, onClose, onDecision, canDecide = false, deci
               <span>Decision</span>
               <select onChange={(event) => setDecision(event.target.value)} value={decision}>
                 <option value="">Choose a decision</option>
-                {decisionOptions.map((option) => (
+                {allowedDecisions.map((option) => (
                   <option key={option} value={option}>
                     {decisionLabels[option] ?? option.replace('_', ' ')}
                   </option>
@@ -1738,11 +1745,26 @@ function TimeframedAnalyticsChart({
   emptyNoun = 'records',
   defaultMode = 'YEAR',
   fullWidth = false,
+  selectedMonthInterval = 'ALL_12M',
 }) {
   const [now] = useState(() => new Date())
   const [mode, setMode] = useState(defaultMode)
   const [targetMonth, setTargetMonth] = useState(null)
   const [hoveredIndex, setHoveredIndex] = useState(null)
+  const [prevInterval, setPrevInterval] = useState(selectedMonthInterval)
+
+  if (selectedMonthInterval !== prevInterval) {
+    setPrevInterval(selectedMonthInterval)
+    setHoveredIndex(null)
+    if (selectedMonthInterval && selectedMonthInterval !== 'ALL_12M' && /^\d{4}-\d{2}$/.test(selectedMonthInterval)) {
+      const [y, m] = selectedMonthInterval.split('-').map(Number)
+      setTargetMonth({ year: y, month: m - 1 })
+      setMode('MONTH')
+    } else {
+      setTargetMonth(null)
+      setMode(defaultMode)
+    }
+  }
 
   const defaultWeekStart = useMemo(() => getMondayOfWeek(now), [now])
   const [draftFrom, setDraftFrom] = useState({
@@ -2835,6 +2857,12 @@ function OrganizationStandingChart({ rows, total, organizations = [] }) {
                   className={`admin-standing-legend-item ${hoveredStatus === segment.label ? 'highlighted' : ''} ${statusFilter === segment.label ? 'selected' : ''}`}
                   key={segment.label}
                   onClick={() => setStatusFilter(statusFilter === segment.label ? 'ALL' : segment.label)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setStatusFilter(statusFilter === segment.label ? 'ALL' : segment.label)
+                    }
+                  }}
                   onMouseEnter={() => setHoveredStatus(segment.label)}
                   onMouseLeave={() => setHoveredStatus(null)}
                   role="button"
@@ -3195,13 +3223,14 @@ export default function AdminPortalPage() {
     }
     const updatedCategories = [...currentCats, category]
     const updatedSettings = { ...settings, organizationCategories: updatedCategories }
-    setSettings(updatedSettings)
-    setNewCategory('')
     const ok = await data.saveAdminSettings(updatedSettings)
-    showToast(
-      ok ? `Category "${category}" added and saved.` : `Category "${category}" added.`,
-      ok ? 'success' : 'info'
-    )
+    if (ok) {
+      setSettings(updatedSettings)
+      setNewCategory('')
+      showToast(`Category "${category}" added and saved.`, 'success')
+    } else {
+      showToast('Unable to save new category. Verify administrator access and try again.', 'error')
+    }
   }
 
   const handleRemoveCategory = async (catToRemove) => {
@@ -3211,10 +3240,12 @@ export default function AdminPortalPage() {
       adminDefaultSettings.organizationCategories
     const updatedCategories = currentCats.filter((item) => item !== catToRemove)
     const updatedSettings = { ...settings, organizationCategories: updatedCategories }
-    setSettings(updatedSettings)
     const ok = await data.saveAdminSettings(updatedSettings)
     if (ok) {
+      setSettings(updatedSettings)
       showToast(`Category "${catToRemove}" removed and saved.`, 'info')
+    } else {
+      showToast('Unable to remove category. Verify administrator access and try again.', 'error')
     }
   }
 
@@ -3377,7 +3408,7 @@ export default function AdminPortalPage() {
           <FilterSelect
             label="Account status"
             onChange={setStatusFilter}
-            options={['All', 'ACTIVE', 'PENDING', 'REJECTED', 'SUSPENDED']}
+            options={['All', 'ACTIVE', 'PENDING', 'INACTIVE', 'REJECTED', 'SUSPENDED']}
             value={statusFilter}
           />
         </FilterBar>
@@ -3969,13 +4000,13 @@ export default function AdminPortalPage() {
             <>
               <p>
                 Change <strong>{target.name}</strong> status?
-                {target.status !== 'SUSPENDED' && (
-                  <label className="admin-modal-label">
-                    Reason for suspension
-                    <textarea onChange={(event) => setReason(event.target.value)} value={reason} />
-                  </label>
-                )}
               </p>
+              {target.status !== 'SUSPENDED' && (
+                <label className="admin-modal-label">
+                  Reason for suspension
+                  <textarea onChange={(event) => setReason(event.target.value)} value={reason} />
+                </label>
+              )}
               <div className="modal-actions">
                 <Button onClick={() => setTarget(null)} variant="secondary">Cancel</Button>
                 <Button
@@ -4007,6 +4038,22 @@ export default function AdminPortalPage() {
           onSave={async (changes) => {
             if (!changes?.name?.trim()) {
               showToast('Organization name is required before saving.', 'error')
+              return
+            }
+            if (changes.scope === 'COLLEGE' && !changes.collegeId) {
+              showToast('Please select a college for a College-scoped organization.', 'error')
+              return
+            }
+            if (changes.scope === 'DEPARTMENT' && (!changes.collegeId || !changes.departmentId)) {
+              showToast('Please select both a college and department for a Department-scoped organization.', 'error')
+              return
+            }
+            if (
+              changes.minYearLevel &&
+              changes.maxYearLevel &&
+              Number(changes.minYearLevel) > Number(changes.maxYearLevel)
+            ) {
+              showToast('Minimum year level cannot exceed maximum year level.', 'error')
               return
             }
             if (
@@ -4147,14 +4194,10 @@ export default function AdminPortalPage() {
               'All',
               'DRAFT',
               'SUBMITTED',
-              'UNDER_REVIEW',
               'APPROVED',
               'PUBLISHED',
-              'ONGOING',
               'COMPLETED',
-              'ARCHIVED',
-              'RETURNED_FOR_REVISION',
-              'REJECTED',
+              'CANCELLED',
             ]}
             value={statusFilter}
           />
@@ -4320,6 +4363,11 @@ export default function AdminPortalPage() {
           )}
         </Card>
         <RecordModal
+          allowedDecisions={
+            ['adviser_change', 'org_request', 'document'].includes(selected?.__approval)
+              ? ['APPROVED', 'REJECTED']
+              : decisionOptions
+          }
           canDecide={Boolean(selected?.__approval)}
           decisionLabels={{
             APPROVED: 'Approve',
@@ -4369,7 +4417,7 @@ export default function AdminPortalPage() {
               value={statusFilter}
             >
               <option>All</option>
-              {['PENDING', 'APPROVED', 'RETURNED', 'REJECTED'].map((value) => (
+              {['PENDING', 'APPROVED', 'REJECTED'].map((value) => (
                 <option key={value}>{value}</option>
               ))}
             </select>
@@ -4403,6 +4451,7 @@ export default function AdminPortalPage() {
           )}
         </Card>
         <RecordModal
+          allowedDecisions={['APPROVED', 'REJECTED']}
           canDecide={Boolean(selected?.__document)}
           item={selected}
           onClose={() => setSelected(null)}
@@ -4912,6 +4961,7 @@ export default function AdminPortalPage() {
             getDate={(ev) => ev.startDatetime || ev.date || ev.submittedDate || ev.createdAt}
             lineColor="#8f1538"
             records={orgEvents}
+            selectedMonthInterval={analyticsMonthInterval}
             streams={[
               { label: 'Published', color: '#8f1538', match: (ev) => ev.status === 'PUBLISHED' },
               { label: 'Approved', color: '#18794e', match: (ev) => ev.status === 'APPROVED' },
@@ -4928,6 +4978,7 @@ export default function AdminPortalPage() {
             getDate={(reg) => reg.checkInDate || reg.registrationDate}
             lineColor="#4a0b1f"
             records={attendedRegistrations}
+            selectedMonthInterval={analyticsMonthInterval}
             streams={[
               { label: 'QR Scan', color: '#4a0b1f', match: (r) => r.method === 'QR_SCAN' },
               { label: 'Manual', color: '#18794e', match: (r) => r.method === 'MANUAL' },
@@ -4944,6 +4995,7 @@ export default function AdminPortalPage() {
             getDate={(m) => m.joinedDate || m.approvedDate || m.dateJoined}
             lineColor="#c08346"
             records={data.officerMembers || []}
+            selectedMonthInterval={analyticsMonthInterval}
             streams={[
               {
                 label: 'Executive',

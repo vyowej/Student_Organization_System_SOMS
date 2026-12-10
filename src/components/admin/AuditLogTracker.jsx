@@ -97,13 +97,19 @@ function humanizeAction(action = '') {
     .replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
+function sanitizeSpreadsheetCell(value) {
+  const str = String(value ?? '')
+  // Prefix formula-trigger characters so exported spreadsheets never evaluate formulas
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str
+}
+
 function downloadCsv(filename, rows) {
   if (!rows || !rows.length) return false
-  const escape = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
+  const escape = (value) => `"${sanitizeSpreadsheetCell(value).replaceAll('"', '""')}"`
   const headings = Object.keys(rows[0])
-  const content = [headings, ...rows.map((row) => headings.map((h) => row[h]))]
+  const content = `\uFEFF${[headings, ...rows.map((row) => headings.map((h) => row[h]))]
     .map((row) => row.map(escape).join(','))
-    .join('\r\n')
+    .join('\r\n')}`
   const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url
@@ -116,7 +122,7 @@ function downloadCsv(filename, rows) {
 function downloadExcel(filename, rows) {
   if (!rows || !rows.length) return false
   const escape = (value) =>
-    String(value ?? '')
+    sanitizeSpreadsheetCell(value)
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
@@ -261,7 +267,7 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
       setNowMs(Date.now())
       showToast('Audit logs refreshed live from system records', 'success')
     } catch {
-      showToast('Could not refresh logs at this time', 'danger')
+      showToast('Could not refresh logs at this time', 'error')
     } finally {
       setIsRefreshing(false)
     }

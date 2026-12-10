@@ -147,6 +147,91 @@ export default function PortalLayout({ role }) {
     ).length
   }, [role, officerPermissions.can?.reviewApplications, sharedPortalData.officerMembershipRequests, activeOrganizationId])
 
+  const sidebarBadgeCounts = useMemo(() => {
+    if (role === 'Organization Officer') {
+      return pendingApplicationsCount > 0
+        ? { 'membership-requests': pendingApplicationsCount }
+        : {}
+    }
+
+    if (role === 'Organization Adviser') {
+      const pendingEvents = (sharedPortalData.officerEvents || []).filter((item) =>
+        ['SUBMITTED', 'UNDER_REVIEW', 'PENDING'].includes(item.status),
+      ).length
+      const pendingDocs = (sharedPortalData.adviserDocuments || []).filter((item) =>
+        ['PENDING', 'SUBMITTED', 'UNDER_REVIEW'].includes(item.status),
+      ).length
+      const pendingReports = (sharedPortalData.adviserReports || []).filter(
+        (item) => item.status === 'PENDING_VERIFICATION',
+      ).length
+      return {
+        approvals: pendingEvents + pendingDocs + pendingReports,
+      }
+    }
+
+    if (role !== 'Student Affairs Admin') return {}
+
+    const pendingOrgApps = (sharedPortalData.organizationApplications || []).filter(
+      (item) => item.status === 'PENDING',
+    ).length
+    const pendingEvents = (sharedPortalData.officerEvents || []).filter(
+      (item) =>
+        ['SUBMITTED', 'UNDER_REVIEW', 'PENDING', 'APPROVED'].includes(item.status) &&
+        !item.adminApprovedAt,
+    ).length
+    const pendingUsers =
+      (sharedPortalData.adminUsers || []).filter(
+        (item) => item.rawRole === 'STUDENT' && item.status === 'PENDING',
+      ).length +
+      (sharedPortalData.passwordResetRequests || []).filter((r) => r.status === 'PENDING').length
+    const pendingAdviserChanges = (sharedPortalData.adviserChangeRequests || []).filter(
+      (r) => (r.status || 'PENDING') === 'PENDING',
+    ).length
+    const pendingOrgRequests = (sharedPortalData.organizationRequests || []).filter(
+      (r) => (r.status || 'PENDING') === 'PENDING',
+    ).length
+    const pendingDocs = (sharedPortalData.adviserDocuments || []).filter(
+      (item) =>
+        ['PENDING', 'SUBMITTED', 'UNDER_REVIEW'].includes(item.status) ||
+        (item.adminReviewRequired && item.status === 'APPROVED'),
+    ).length
+
+    return {
+      users: pendingUsers,
+      'organization-applications': pendingOrgApps,
+      events: pendingEvents,
+      approvals:
+        pendingOrgApps +
+        pendingAdviserChanges +
+        pendingOrgRequests +
+        pendingEvents +
+        pendingDocs,
+    }
+  }, [
+    role,
+    pendingApplicationsCount,
+    sharedPortalData.organizationApplications,
+    sharedPortalData.officerEvents,
+    sharedPortalData.adminUsers,
+    sharedPortalData.passwordResetRequests,
+    sharedPortalData.adviserChangeRequests,
+    sharedPortalData.organizationRequests,
+    sharedPortalData.adviserDocuments,
+    sharedPortalData.adviserReports,
+  ])
+
+  const academicTermLabel = useMemo(() => {
+    return [
+      sharedPortalData.adminSettings?.academicYear,
+      sharedPortalData.adminSettings?.semester,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }, [
+    sharedPortalData.adminSettings?.academicYear,
+    sharedPortalData.adminSettings?.semester,
+  ])
+
   const getAdviserPermissionsForOrg = useMemo(
     () => (organizationId) =>
       getAdviserPermissions(currentUser, organizationId, sharedPortalData.rbacByOrganization),
@@ -345,7 +430,9 @@ export default function PortalLayout({ role }) {
           />
         )}
         <Sidebar
+          academicTermLabel={academicTermLabel}
           activeOrganizationId={activeOrganizationId}
+          badgeCounts={sidebarBadgeCounts}
           notificationCount={unreadNotificationCount}
           officerPositionLabel={role === 'Organization Officer' ? officerPermissions.shortLabel : ''}
           onNavigate={() => setMenuOpen(false)}

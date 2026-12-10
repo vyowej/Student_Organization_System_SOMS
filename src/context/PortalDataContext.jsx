@@ -2978,6 +2978,7 @@ export function PortalDataProvider({ children }) {
   }, [currentUser, refreshPortalData])
 
   const saveAdminSettings = useCallback(async (nextSettings) => {
+    const previousSettings = adminSettings
     const updated = { ...adminSettings, ...nextSettings }
     setAdminSettings(updated)
     try {
@@ -3001,10 +3002,14 @@ export function PortalDataProvider({ children }) {
           userId: currentUser?.dbUserId || currentUser?.id || null,
         }),
       })
-      if (!response.ok) return false
+      if (!response.ok) {
+        setAdminSettings(previousSettings)
+        return false
+      }
       await refreshPortalData()
       return true
     } catch {
+      setAdminSettings(previousSettings)
       return false
     }
   }, [adminSettings, currentUser, refreshPortalData])
