@@ -25,6 +25,7 @@ import { useToast } from '../components/ui/useToast.js'
 import { adminDefaultSettings } from '../data/navigation.js'
 import { formatDisplayName, isValidEmail } from '../data/displayName.js'
 import { downloadFileFromEndpoint } from '../data/fileDownload.js'
+import { buildHorizontalBarsPngDataUrl, svgElementToPngDataUrl } from '../data/exportUtils.js'
 import {
   ORGANIZATION_MEMBERSHIP_TYPES,
   PRIVATE_ACCESS_MODES,
@@ -34,6 +35,7 @@ import {
 import AcademicStructureCard from '../components/admin/AcademicStructureCard.jsx'
 import AuditLogTracker from '../components/admin/AuditLogTracker.jsx'
 import ChangePasswordModal from '../components/auth/ChangePasswordModal.jsx'
+import ExportPreviewModal from '../components/ui/ExportPreviewModal.jsx'
 import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 
 const decisionOptions = ['APPROVED', 'RETURNED', 'REJECTED']
@@ -139,59 +141,6 @@ function FilterBar({ search, setSearch, className = '', children }) {
       {children}
     </div>
   )
-}
-
-function sanitizeSpreadsheetCell(value) {
-  const str = String(value ?? '')
-  // Prefix formula-trigger characters so exported spreadsheets never evaluate formulas
-  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str
-}
-
-function downloadCsv(filename, rows) {
-  if (!rows.length) return false
-  const headings = Array.from(
-    rows.reduce((set, row) => {
-      Object.keys(row).forEach((k) => set.add(k))
-      return set
-    }, new Set())
-  )
-  const escape = (value) => `"${sanitizeSpreadsheetCell(value).replaceAll('"', '""')}"`
-  const content = `\uFEFF${[headings, ...rows.map((row) => headings.map((h) => row[h] ?? ''))]
-    .map((row) => row.map(escape).join(','))
-    .join('\r\n')}`
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-  return true
-}
-
-function downloadExcel(filename, rows) {
-  if (!rows.length) return false
-  const escape = (value) =>
-    sanitizeSpreadsheetCell(value)
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-  const headings = Array.from(
-    rows.reduce((set, row) => {
-      Object.keys(row).forEach((k) => set.add(k))
-      return set
-    }, new Set())
-  )
-  const html = `<table><thead><tr>${headings.map((heading) => `<th>${escape(heading)}</th>`).join('')}</tr></thead><tbody>${rows
-    .map((row) => `<tr>${headings.map((heading) => `<td>${escape(row[heading] ?? '')}</td>`).join('')}</tr>`)
-    .join('')}</tbody></table>`
-  const url = URL.createObjectURL(new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-  return true
 }
 
 function RecordModal(props) {
@@ -3146,6 +3095,7 @@ export default function AdminPortalPage() {
   const [corReviewTarget, setCorReviewTarget] = useState(null)
   const [corRejectionReason, setCorRejectionReason] = useState('')
   const [corSubmitting, setCorSubmitting] = useState(false)
+  const [exportPreview, setExportPreview] = useState(null)
 
   // Clean 1-month interval dropdown states for Analytics
   const [analyticsMonthInterval, setAnalyticsMonthInterval] = useState('ALL_12M')
@@ -4516,27 +4466,51 @@ export default function AdminPortalPage() {
           actions={
             <div className="admin-analytics-toolbar">
               <Button
-                onClick={() =>
-                  showToast(
-                    downloadCsv('unidos-campus-report.csv', reportRows)
-                      ? 'CSV report downloaded.'
-                      : 'There is no report data to export.',
-                    reportRows.length ? 'success' : 'error'
-                  )
-                }
+                onClick={() => {
+                  if (!reportRows.length) {
+                    showToast('There is no report data to export.', 'error')
+                    return
+                  }
+                  const exportRows = reportRows.map((row) => ({
+                    'Record Type': row.type,
+                    Name: row.name,
+                    Status: row.status,
+                    'Officers / Registrations': row.count,
+                    Category: row.category || '—',
+                    College: row.college || '—',
+                  }))
+                  setExportPreview({
+                    format: 'csv',
+                    baseFilename: 'unidos-campus-report',
+                    title: 'Campus Report Export Preview',
+                    rows: exportRows,
+                  })
+                }}
                 variant="secondary"
               >
                 <Icon name="download" size={14} /> Download CSV
               </Button>
               <Button
-                onClick={() =>
-                  showToast(
-                    downloadExcel('unidos-campus-report.xls', reportRows)
-                      ? 'Excel-compatible report downloaded.'
-                      : 'There is no report data to export.',
-                    reportRows.length ? 'success' : 'error'
-                  )
-                }
+                onClick={() => {
+                  if (!reportRows.length) {
+                    showToast('There is no report data to export.', 'error')
+                    return
+                  }
+                  const exportRows = reportRows.map((row) => ({
+                    'Record Type': row.type,
+                    Name: row.name,
+                    Status: row.status,
+                    'Officers / Registrations': row.count,
+                    Category: row.category || '—',
+                    College: row.college || '—',
+                  }))
+                  setExportPreview({
+                    format: 'excel',
+                    baseFilename: 'unidos-campus-report',
+                    title: 'Campus Report Export Preview',
+                    rows: exportRows,
+                  })
+                }}
                 variant="primary"
               >
                 <Icon name="download" size={14} /> Download Excel
@@ -4652,6 +4626,27 @@ export default function AdminPortalPage() {
             <EmptyState title="No report records" />
           )}
         </Card>
+        <ExportPreviewModal
+          baseFilename={exportPreview?.baseFilename || 'unidos-campus-report'}
+          format={exportPreview?.format || 'csv'}
+          onClose={() => setExportPreview(null)}
+          onDownloaded={({ ok, format }) => {
+            showToast(
+              ok
+                ? format === 'excel'
+                  ? 'Excel-compatible report downloaded.'
+                  : 'CSV report downloaded.'
+                : 'There is no report data to export.',
+              ok ? 'success' : 'error'
+            )
+          }}
+          onFormatChange={(nextFormat) =>
+            setExportPreview((prev) => (prev ? { ...prev, format: nextFormat } : prev))
+          }
+          open={Boolean(exportPreview)}
+          rows={exportPreview?.rows || []}
+          title={exportPreview?.title || 'Campus Report Export Preview'}
+        />
       </div>
     )
   }
@@ -4892,6 +4887,86 @@ export default function AdminPortalPage() {
 
     const exportSlug = selectedMonthObj ? selectedMonthObj.key : 'last-12-months'
 
+    const openAnalyticsExportPreview = async (format) => {
+      const rows = buildAnalyticsExportRows()
+      if (!rows.length) {
+        showToast('No analytics rows to export.', 'error')
+        return
+      }
+
+      const charts = []
+      const categoryChartUrl = await buildHorizontalBarsPngDataUrl(categoryRows)
+      if (categoryChartUrl) {
+        const sortedCats = [...categoryRows].sort((a, b) => (b.value || 0) - (a.value || 0))
+        const totalCatOrgs = sortedCats.reduce((sum, r) => sum + (r.value || 0), 0)
+        charts.push({
+          title: selectedMonthObj
+            ? `Active categories (${selectedMonthObj.shortLabel})`
+            : 'Organization category distribution',
+          subtitle: selectedMonthObj
+            ? `Active organizations across categories during ${selectedMonthObj.label}`
+            : 'Distribution of recognized WMSU organizations across all categories',
+          summary: `${totalCatOrgs} organizations across ${sortedCats.length} categories`,
+          insights: sortedCats.slice(0, 4).map((cat) => `${cat.label}: ${cat.value} organization(s)`),
+          dataUrl: categoryChartUrl,
+        })
+      }
+
+      if (typeof document !== 'undefined') {
+        const tfCards = document.querySelectorAll('.admin-analytics-grid .admin-tf-card')
+        for (const card of tfCards) {
+          const titleEl = card.querySelector('.admin-tf-title span') || card.querySelector('h2')
+          const subtitleEl = card.querySelector('.admin-chart-subtitle')
+          const totalEl = card.querySelector('.admin-tf-total-line')
+          const pillEls = [...card.querySelectorAll('.admin-tf-pill')]
+          const svgEl = card.querySelector('svg.admin-analytics-chart-graphic')
+          if (svgEl) {
+            const dataUrl = await svgElementToPngDataUrl(svgEl)
+            if (dataUrl) {
+              charts.push({
+                title: titleEl?.textContent?.trim() || 'Analytics Chart',
+                subtitle: subtitleEl?.textContent?.trim() || '',
+                summary: totalEl?.textContent?.replace(/\s+/g, ' ').trim() || '',
+                insights: pillEls.map((pill) => pill.textContent?.replace(/\s+/g, ' ').trim()).filter(Boolean),
+                dataUrl,
+              })
+            }
+          }
+        }
+
+        const standingSvg = document.querySelector('.admin-standing-card svg.admin-standing-donut')
+        if (standingSvg) {
+          const standingUrl = await svgElementToPngDataUrl(standingSvg)
+          if (standingUrl) {
+            const standingRate = orgTotal ? Math.round((activeOrgsCount / orgTotal) * 100) : 0
+            charts.push({
+              title: 'Organization standing & accreditation',
+              subtitle: 'Institutional standing and active officer footprint across campus organizations.',
+              summary: `${standingRate}% good standing (${activeOrgsCount} of ${orgTotal} organizations active)`,
+              insights: organizationStanding.map((row) => `${humanize(row.label)}: ${row.value} organization(s)`),
+              dataUrl: standingUrl,
+            })
+          }
+        }
+      }
+
+      setExportPreview({
+        format,
+        baseFilename: `unidos-analytics-${exportSlug}`,
+        title: 'Analytics Export Preview',
+        rows,
+        charts,
+        reportMeta: {
+          reportTitle: 'Institutional Analytics & Organization Standing Report',
+          subtitle: 'Office of Student Affairs · Campus-Wide Organization, Event & Attendance Summary',
+          periodLabel: selectedMonthObj ? selectedMonthObj.label : 'Last 12 Months (1-Month Intervals)',
+          academicTerm: [data.adminSettings?.academicYear, data.adminSettings?.semester].filter(Boolean).join(' · '),
+          preparedBy: formatDisplayName(data.currentUser) || 'Student Affairs Admin',
+          summaryStats: stats,
+        },
+      })
+    }
+
     return (
       <div className="admin-page">
         <PageHeader
@@ -4904,19 +4979,13 @@ export default function AdminPortalPage() {
                 value={analyticsMonthInterval}
               />
               <Button
-                onClick={() => {
-                  const ok = downloadCsv(`unidos-analytics-${exportSlug}.csv`, buildAnalyticsExportRows())
-                  showToast(ok ? 'Analytics CSV exported.' : 'No analytics rows to export.', ok ? 'success' : 'error')
-                }}
+                onClick={() => openAnalyticsExportPreview('csv')}
                 variant="secondary"
               >
                 <Icon name="download" size={14} /> Export CSV
               </Button>
               <Button
-                onClick={() => {
-                  const ok = downloadExcel(`unidos-analytics-${exportSlug}.xls`, buildAnalyticsExportRows())
-                  showToast(ok ? 'Analytics Excel (.xls) exported.' : 'No analytics rows to export.', ok ? 'success' : 'error')
-                }}
+                onClick={() => openAnalyticsExportPreview('excel')}
                 variant="primary"
               >
                 <Icon name="download" size={14} /> Export Excel
@@ -5024,6 +5093,29 @@ export default function AdminPortalPage() {
           organizations={data.adminOrganizations}
           rows={organizationStanding}
           total={orgTotal}
+        />
+        <ExportPreviewModal
+          baseFilename={exportPreview?.baseFilename || `unidos-analytics-${exportSlug}`}
+          charts={exportPreview?.charts || []}
+          format={exportPreview?.format || 'csv'}
+          onClose={() => setExportPreview(null)}
+          onDownloaded={({ ok, format }) => {
+            showToast(
+              ok
+                ? format === 'excel'
+                  ? 'Analytics Excel (.xls) exported.'
+                  : 'Analytics CSV exported.'
+                : 'No analytics rows to export.',
+              ok ? 'success' : 'error'
+            )
+          }}
+          onFormatChange={(nextFormat) =>
+            setExportPreview((prev) => (prev ? { ...prev, format: nextFormat } : prev))
+          }
+          open={Boolean(exportPreview)}
+          reportMeta={exportPreview?.reportMeta || null}
+          rows={exportPreview?.rows || []}
+          title={exportPreview?.title || 'Analytics Export Preview'}
         />
       </div>
     )

@@ -13,6 +13,7 @@ import Modal from '../ui/Modal.jsx'
 import Table from '../ui/Table.jsx'
 import Icon from '../ui/Icon.jsx'
 import EmptyState from '../ui/EmptyState.jsx'
+import ExportPreviewModal from '../ui/ExportPreviewModal.jsx'
 import { useToast } from '../ui/useToast.js'
 
 function formatRelativeTime(isoValue) {
@@ -97,47 +98,6 @@ function humanizeAction(action = '') {
     .replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
-function sanitizeSpreadsheetCell(value) {
-  const str = String(value ?? '')
-  // Prefix formula-trigger characters so exported spreadsheets never evaluate formulas
-  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str
-}
-
-function downloadCsv(filename, rows) {
-  if (!rows || !rows.length) return false
-  const escape = (value) => `"${sanitizeSpreadsheetCell(value).replaceAll('"', '""')}"`
-  const headings = Object.keys(rows[0])
-  const content = `\uFEFF${[headings, ...rows.map((row) => headings.map((h) => row[h]))]
-    .map((row) => row.map(escape).join(','))
-    .join('\r\n')}`
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-  return true
-}
-
-function downloadExcel(filename, rows) {
-  if (!rows || !rows.length) return false
-  const escape = (value) =>
-    sanitizeSpreadsheetCell(value)
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-  const headings = Object.keys(rows[0])
-  const html = `<table><thead><tr>${headings.map((h) => `<th>${escape(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${headings.map((h) => `<td>${escape(row[h])}</td>`).join('')}</tr>`).join('')}</tbody></table>`
-  const url = URL.createObjectURL(new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-  return true
-}
-
 export default function AuditLogTracker({ logs = [], onRefresh }) {
   const { showToast } = useToast()
   const [search, setSearch] = useState('')
@@ -148,6 +108,7 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
   const [selectedLog, setSelectedLog] = useState(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [copiedPayload, setCopiedPayload] = useState(false)
+  const [exportPreview, setExportPreview] = useState(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   // KPI Metrics Calculation
@@ -273,49 +234,46 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
     }
   }, [onRefresh, showToast])
 
+  const buildAuditExportData = useCallback(
+    () =>
+      filteredLogs.map((log) => ({
+        'Log ID': log.id,
+        'Date & Time': log.timestamp,
+        Actor: log.actor,
+        Role: log.role,
+        Action: log.action,
+        Entity: log.entityType,
+        'Record ID': log.entityId,
+        Description: log.description,
+        'IP Address': log.ipAddress,
+      })),
+    [filteredLogs],
+  )
+
+  const handleOpenExportPreview = useCallback(
+    (format) => {
+      if (!filteredLogs.length) {
+        showToast('No audit logs available to export', 'warning')
+        return
+      }
+      setExportPreview({
+        format,
+        baseFilename: `soms_audit_logs_${new Date().toISOString().slice(0, 10)}`,
+        rows: buildAuditExportData(),
+      })
+    },
+    [filteredLogs.length, buildAuditExportData, showToast],
+  )
+
   // CSV Export handler
   const handleExportCsv = useCallback(() => {
-    if (!filteredLogs.length) {
-      showToast('No audit logs available to export', 'warning')
-      return
-    }
-    const exportData = filteredLogs.map((log) => ({
-      'Log ID': log.id,
-      'Date & Time': log.timestamp,
-      Actor: log.actor,
-      Role: log.role,
-      Action: log.action,
-      Entity: log.entityType,
-      'Record ID': log.entityId,
-      Description: log.description,
-      'IP Address': log.ipAddress,
-    }))
-    const filename = `soms_audit_logs_${new Date().toISOString().slice(0, 10)}.csv`
-    downloadCsv(filename, exportData)
-    showToast(`Exported ${exportData.length} audit records to CSV`, 'success')
-  }, [filteredLogs, showToast])
+    handleOpenExportPreview('csv')
+  }, [handleOpenExportPreview])
 
   // Excel Export handler
   const handleExportExcel = useCallback(() => {
-    if (!filteredLogs.length) {
-      showToast('No audit logs available to export', 'warning')
-      return
-    }
-    const exportData = filteredLogs.map((log) => ({
-      'Log ID': log.id,
-      'Date & Time': log.timestamp,
-      Actor: log.actor,
-      Role: log.role,
-      Action: log.action,
-      Entity: log.entityType,
-      'Record ID': log.entityId,
-      Description: log.description,
-      'IP Address': log.ipAddress,
-    }))
-    const filename = `soms_audit_logs_${new Date().toISOString().slice(0, 10)}.xls`
-    downloadExcel(filename, exportData)
-    showToast(`Exported ${exportData.length} audit records to Excel`, 'success')
-  }, [filteredLogs, showToast])
+    handleOpenExportPreview('excel')
+  }, [handleOpenExportPreview])
 
   // Reset filters
   const hasActiveFilters =
@@ -741,6 +699,25 @@ export default function AuditLogTracker({ logs = [], onRefresh }) {
           </div>
         </Modal>
       )}
+      <ExportPreviewModal
+        baseFilename={exportPreview?.baseFilename || 'soms_audit_logs'}
+        format={exportPreview?.format || 'csv'}
+        onClose={() => setExportPreview(null)}
+        onDownloaded={({ ok, format, count }) => {
+          showToast(
+            ok
+              ? `Exported ${count} audit records to ${format === 'excel' ? 'Excel' : 'CSV'}`
+              : 'No audit logs available to export',
+            ok ? 'success' : 'warning',
+          )
+        }}
+        onFormatChange={(nextFormat) =>
+          setExportPreview((prev) => (prev ? { ...prev, format: nextFormat } : prev))
+        }
+        open={Boolean(exportPreview)}
+        rows={exportPreview?.rows || []}
+        title="Audit Logs Export Preview"
+      />
     </div>
   )
 }

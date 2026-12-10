@@ -36,7 +36,6 @@ export default function Sidebar({
 }) {
   const navigate = useNavigate()
   const { currentUser, setActiveRole } = useAuth()
-  const isAdminPortal = role === 'Student Affairs Admin'
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false
     try {
@@ -58,7 +57,7 @@ export default function Sidebar({
     officerPositionLabel,
   })
 
-  const groupedNavigation = isAdminPortal
+  const groupedNavigation = true
   const navigationItems = pages.map((page) => ({
     ...page,
     section: page.section || sectionForPage(page.title),

@@ -6,33 +6,33 @@ export const dashboardByRole = {
 }
 
 export const studentPages = [
-  { path: 'dashboard', title: 'Student Dashboard', icon: 'category', description: 'Your verified student profile, campus events, and organization directory.', to: '/student/dashboard' },
-  { path: 'organizations', title: 'Organizations Directory', icon: 'organization', description: 'Browse accredited student organizations across WMSU and apply to join.', to: '/student/organizations' },
-  { path: 'events', title: 'Campus Events', icon: 'event', description: 'Explore upcoming campus events and manage your registrations.', to: '/student/events' },
-  { path: 'profile', title: 'My Profile', icon: 'user', description: 'Manage your student profile, academic details, COR verification, and account security.', to: '/student/profile' },
+  { path: 'dashboard', title: 'Student Dashboard', icon: 'category', section: 'Overview', description: 'Your verified student profile, campus events, and organization directory.', to: '/student/dashboard' },
+  { path: 'organizations', title: 'Organizations Directory', icon: 'organization', section: 'Explore', description: 'Browse accredited student organizations across WMSU and apply to join.', to: '/student/organizations' },
+  { path: 'events', title: 'Campus Events', icon: 'event', section: 'Explore', description: 'Explore upcoming campus events and manage your registrations.', to: '/student/events' },
+  { path: 'profile', title: 'My Profile', icon: 'user', section: 'Account', description: 'Manage your student profile, academic details, COR verification, and account security.', to: '/student/profile' },
 ]
 
 export const officerPages = [
-  { path: 'dashboard', title: 'Officer Dashboard', shortTitle: 'Dashboard', icon: 'category', description: 'An overview of your organization’s activity and requests.', to: '/officer/dashboard', requiredPermissions: [] },
-  { path: 'organization', title: 'Organization Profile', shortTitle: 'Profile', icon: 'organization', description: 'Manage the profile and public information for your organization.', to: '/officer/organization', requiredPermissions: [] },
-  { path: 'members', title: 'Officers & RBAC', shortTitle: 'Officers & RBAC', icon: 'members', description: 'Manage officer hierarchy, regular members, and role-based permissions.', to: '/officer/members', requiredPermissions: ['manageOfficerHierarchy', 'enrollOfficers', 'manageRolePermissions'] },
-  { path: 'membership-requests', title: 'Applications', shortTitle: 'Applications', icon: 'requests', description: 'Review incoming regular member and officer position applications.', to: '/officer/membership-requests', requiredPermissions: ['reviewApplications'] },
-  { path: 'events', title: 'Events', shortTitle: 'Events', icon: 'event', description: 'Manage event proposals and your organization’s activities.', to: '/officer/events', requiredPermissions: ['draftEvents', 'submitEvents', 'deleteEvents', 'editEventBudget'] },
-  { path: 'attendance', title: 'Attendance', shortTitle: 'Attendance', icon: 'check-circle', description: 'Record and review check-ins for your organization’s events.', to: '/officer/attendance', requiredPermissions: ['manageAttendanceSession', 'recordAttendance', 'exportAttendance'] },
-  { path: 'events/create', title: 'Create Event Proposal', shortTitle: 'New Event', icon: 'plus', description: 'Prepare an event proposal and compliance upload for review.', to: '/officer/events/create', requiredPermissions: ['draftEvents', 'submitEvents'] },
-  { path: 'announcements', title: 'Announcements', shortTitle: 'Announcements', icon: 'announcement', description: 'Create, draft, and publish official organization announcements.', to: '/officer/announcements', requiredPermissions: ['manageAnnouncements'] },
-  { path: 'documents', title: 'Documents', shortTitle: 'Documents', icon: 'document', description: 'Upload and track organizational compliance documents.', to: '/officer/documents', requiredPermissions: ['uploadSecretariatDocs', 'uploadFinancialDocs', 'submitReports'] },
-  { path: 'reports', title: 'Activity Reports', shortTitle: 'Reports', icon: 'reports', description: 'Submit and review activity and accomplishment reports.', to: '/officer/reports', requiredPermissions: ['submitReports', 'exportAttendance'] },
-  { path: 'settings', title: 'Organization Settings', shortTitle: 'Settings', icon: 'settings', description: 'Configure organization preferences, access policies, and RBAC settings.', to: '/officer/settings', requiredPermissions: ['manageOrgSettings', 'requestGovernanceChanges', 'manageRolePermissions'] },
+  { path: 'dashboard', title: 'Officer Dashboard', shortTitle: 'Dashboard', icon: 'category', section: 'Overview', description: 'An overview of your organization’s activity and requests.', to: '/officer/dashboard', requiredPermissions: [] },
+  { path: 'organization', title: 'Organization Profile', shortTitle: 'Profile', icon: 'organization', section: 'Organization', description: 'Manage the profile and public information for your organization.', to: '/officer/organization', requiredPermissions: [] },
+  { path: 'members', title: 'Officers & RBAC', shortTitle: 'Officers & RBAC', icon: 'members', section: 'Organization', description: 'Manage officer hierarchy, regular members, and role-based permissions.', to: '/officer/members', requiredPermissions: ['manageOfficerHierarchy', 'enrollOfficers', 'manageRolePermissions'] },
+  { path: 'membership-requests', title: 'Applications', shortTitle: 'Applications', icon: 'requests', section: 'Organization', description: 'Review incoming regular member and officer position applications.', to: '/officer/membership-requests', requiredPermissions: ['reviewApplications'] },
+  { path: 'events', title: 'Events', shortTitle: 'Events', icon: 'event', section: 'Activities & communication', description: 'Manage event proposals and your organization’s activities.', to: '/officer/events', requiredPermissions: ['draftEvents', 'submitEvents', 'deleteEvents', 'editEventBudget'] },
+  { path: 'attendance', title: 'Attendance', shortTitle: 'Attendance', icon: 'check-circle', section: 'Activities & communication', description: 'Record and review check-ins for your organization’s events.', to: '/officer/attendance', requiredPermissions: ['manageAttendanceSession', 'recordAttendance', 'exportAttendance'] },
+  { path: 'events/create', title: 'Create Event Proposal', shortTitle: 'New Event', icon: 'plus', section: 'Activities & communication', description: 'Prepare an event proposal and compliance upload for review.', to: '/officer/events/create', requiredPermissions: ['draftEvents', 'submitEvents'] },
+  { path: 'announcements', title: 'Announcements', shortTitle: 'Announcements', icon: 'announcement', section: 'Activities & communication', description: 'Create, draft, and publish official organization announcements.', to: '/officer/announcements', requiredPermissions: ['manageAnnouncements'] },
+  { path: 'documents', title: 'Documents', shortTitle: 'Documents', icon: 'document', section: 'Compliance & settings', description: 'Upload and track organizational compliance documents.', to: '/officer/documents', requiredPermissions: ['uploadSecretariatDocs', 'uploadFinancialDocs', 'submitReports'] },
+  { path: 'reports', title: 'Activity Reports', shortTitle: 'Reports', icon: 'reports', section: 'Compliance & settings', description: 'Submit and review activity and accomplishment reports.', to: '/officer/reports', requiredPermissions: ['submitReports', 'exportAttendance'] },
+  { path: 'settings', title: 'Organization Settings', shortTitle: 'Settings', icon: 'settings', section: 'Compliance & settings', description: 'Configure organization preferences, access policies, and RBAC settings.', to: '/officer/settings', requiredPermissions: ['manageOrgSettings', 'requestGovernanceChanges', 'manageRolePermissions'] },
 ]
 
 export const adviserPages = [
-  { path: 'dashboard', title: 'Adviser Dashboard', icon: 'category', description: 'An overview of organizations and items awaiting your review.', to: '/adviser/dashboard' },
-  { path: 'organizations', title: 'My Organizations', icon: 'organization', description: 'View student organizations assigned to you and prepare adviser accounts.', to: '/adviser/organizations' },
-  { path: 'approvals', title: 'Approvals', icon: 'check-circle', description: 'Review proposals, compliance files, and reports submitted by organizations.', to: '/adviser/approvals' },
-  { path: 'events', title: 'Events', icon: 'event', description: 'Review the schedule of activities for your organizations.', to: '/adviser/events' },
-  { path: 'reports', title: 'Activity Reports', icon: 'reports', description: 'Review submitted accomplishment reports.', to: '/adviser/reports' },
-  { path: 'profile', title: 'My Profile', icon: 'user', description: 'Manage your faculty adviser profile, college affiliation, assigned organizations, and account security.', to: '/adviser/profile' },
+  { path: 'dashboard', title: 'Adviser Dashboard', icon: 'category', section: 'Overview', description: 'An overview of organizations and items awaiting your review.', to: '/adviser/dashboard' },
+  { path: 'organizations', title: 'My Organizations', icon: 'organization', section: 'Advisory', description: 'View student organizations assigned to you and prepare adviser accounts.', to: '/adviser/organizations' },
+  { path: 'approvals', title: 'Approvals', icon: 'check-circle', section: 'Advisory', description: 'Review proposals, compliance files, and reports submitted by organizations.', to: '/adviser/approvals' },
+  { path: 'events', title: 'Events', icon: 'event', section: 'Activities & reports', description: 'Review the schedule of activities for your organizations.', to: '/adviser/events' },
+  { path: 'reports', title: 'Activity Reports', icon: 'reports', section: 'Activities & reports', description: 'Review submitted accomplishment reports.', to: '/adviser/reports' },
+  { path: 'profile', title: 'My Profile', icon: 'user', section: 'Account', description: 'Manage your faculty adviser profile, college affiliation, assigned organizations, and account security.', to: '/adviser/profile' },
 ]
 
 export const adminPages = [

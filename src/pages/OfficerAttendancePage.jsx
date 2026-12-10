@@ -15,7 +15,7 @@ import SearchableSelect from '../components/ui/SearchableSelect.jsx'
 import SearchBar from '../components/ui/SearchBar.jsx'
 import { matchesQuery } from '../components/ui/searchUtils.js'
 import { undoAction, useToast } from '../components/ui/useToast.js'
-import { triggerFileDownload } from '../data/fileDownload.js'
+import ExportPreviewModal from '../components/ui/ExportPreviewModal.jsx'
 import { formatDisplayName, getUserInitials } from '../data/displayName.js'
 import { getOfficerPermissions } from '../data/officerPermissions.js'
 import { FALLBACK_ORGANIZATION, resolveActiveOrganization } from '../data/orgWorkspace.js'
@@ -58,6 +58,7 @@ export default function OfficerAttendancePage() {
   const [isProjectorOpen, setIsProjectorOpen] = useState(false)
   const [qrScannerOpen, setQrScannerOpen] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState(false)
+  const [exportPreview, setExportPreview] = useState(null)
 
   const activeEventId =
     selectedEventId && events.some((event) => String(event.id) === String(selectedEventId))
@@ -225,28 +226,25 @@ export default function OfficerAttendancePage() {
     setTimeout(() => setCopyFeedback(false), 2000)
   }
 
-  // Export roster to CSV
+  // Export roster to CSV (opens preview first)
   function handleExportCSV() {
     if (!attendees.length) {
       showToast('No registrations to export.', 'warning')
       return
     }
-    const headers = ['Student ID', 'Student Name', 'Program', 'Attendance Status', 'Check-In Time', 'Method']
-    const rows = attendees.map((a) => [
-      `"${a.studentNumber || a.studentId || ''}"`,
-      `"${(a.studentName || '').replace(/"/g, '""')}"`,
-      `"${(a.program || '').replace(/"/g, '""')}"`,
-      `"${a.attendanceStatus || 'PENDING'}"`,
-      `"${a.checkInTime || '—'}"`,
-      `"${a.checkInMethod || (a.attendanceStatus === 'ATTENDED' ? 'MANUAL' : '—')}"`,
-    ])
-    const csvString = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n')
-    const blob = new Blob(['\uFEFF' + csvString], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const filename = `Attendance_${(selectedEvent?.title || 'Event').replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().slice(0, 10)}.csv`
-    triggerFileDownload(url, filename)
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    showToast('Attendance roster exported to CSV successfully.', 'success')
+    const rows = attendees.map((a) => ({
+      'Student ID': a.studentNumber || a.studentId || '',
+      'Student Name': a.studentName || '',
+      Program: a.program || '',
+      'Attendance Status': a.attendanceStatus || 'PENDING',
+      'Check-In Time': a.checkInTime || '—',
+      Method: a.checkInMethod || (a.attendanceStatus === 'ATTENDED' ? 'MANUAL' : '—'),
+    }))
+    setExportPreview({
+      format: 'csv',
+      baseFilename: `Attendance_${(selectedEvent?.title || 'Event').replace(/[^a-zA-Z0-9]/g, '_')}_${new Date().toISOString().slice(0, 10)}`,
+      rows,
+    })
   }
 
   function getInitials(name = '') {
@@ -762,6 +760,25 @@ export default function OfficerAttendancePage() {
         onClose={() => setQrScannerOpen(false)}
         onScan={handleQrScan}
         open={qrScannerOpen}
+      />
+      <ExportPreviewModal
+        baseFilename={exportPreview?.baseFilename || 'Attendance'}
+        format={exportPreview?.format || 'csv'}
+        onClose={() => setExportPreview(null)}
+        onDownloaded={({ ok, format }) => {
+          showToast(
+            ok
+              ? `Attendance roster exported to ${format === 'excel' ? 'Excel' : 'CSV'} successfully.`
+              : 'No registrations to export.',
+            ok ? 'success' : 'warning',
+          )
+        }}
+        onFormatChange={(nextFormat) =>
+          setExportPreview((prev) => (prev ? { ...prev, format: nextFormat } : prev))
+        }
+        open={Boolean(exportPreview)}
+        rows={exportPreview?.rows || []}
+        title="Attendance Roster Export Preview"
       />
     </div>
   )
